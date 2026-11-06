@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96">
+  <defs>
+    <linearGradient id="delera" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e62a6f"/>
+      <stop offset="0.48" stop-color="#7e2da8"/>
+      <stop offset="1" stop-color="#4733e0"/>
+    </linearGradient>
+  </defs>
+  <text x="0" y="72" font-family="Sora, sans-serif" font-weight="600" font-size="80" letter-spacing="-2" fill="url(#delera)">Delera</text>
+</svg>

@@ -29,6 +29,11 @@
       "types": "./src/content-security-policy.ts",
       "development": "./src/content-security-policy.ts",
       "default": "./src/content-security-policy.ts"
+    },
+    "./brand": {
+      "types": "./src/brand.ts",
+      "development": "./src/brand.ts",
+      "default": "./src/brand.ts"
     }
   },
   "scripts": {

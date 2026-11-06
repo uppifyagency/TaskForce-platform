@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { brandMessages } from "@rakazo/contracts/brand";
 import { applyUiDirection } from "./apply-ui-direction";
 import { desktopBridge } from "./desktop";
 import { importChunk } from "./preload-recovery";
@@ -46,7 +47,7 @@ export function getActiveUiLocale(): UiLocale {
 
 async function loadCatalog(locale: UiLocale): Promise<CatalogMessages> {
   const { messages } = await importChunk(catalogLoaders[locale]);
-  return messages;
+  return brandMessages(messages);
 }
 
 function activateLoaded(locale: UiLocale, messages: CatalogMessages): UiLocale {

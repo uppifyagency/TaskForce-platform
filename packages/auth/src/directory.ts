@@ -100,7 +100,7 @@ export async function createDirectory(
     };
   };
   return betterAuth({
-    appName: "Rakazo",
+    appName: "Delera",
     logger: options.logger,
     secret: options.secret,
     baseURL: options.baseURL,

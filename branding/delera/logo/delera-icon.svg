@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="delera" x1="0" y1="0.18" x2="1" y2="0.82">
+      <stop offset="0" stop-color="#e62a6f"/>
+      <stop offset="0.48" stop-color="#7e2da8"/>
+      <stop offset="1" stop-color="#4733e0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#delera)"/>
+  <path fill="#fff" fill-rule="evenodd" d="M152 136H240A120 120 0 0 1 240 376H152ZM208 192H238A64 64 0 0 1 238 320H208Z"/>
+</svg>

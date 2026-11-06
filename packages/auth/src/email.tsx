@@ -1,5 +1,6 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
+import { brandText } from "@rakazo/contracts/brand";
 import { displayName, matchUiLocale, textDirectionForLocale, translate } from "@rakazo/core";
 import { webLightTokens as lightTokens, webDarkTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -88,7 +89,7 @@ export type EmailLocaleOf = (
 export function emailText(locale: string) {
   const catalog = CATALOGS[locale];
   return (text: string, values?: Record<string, string | number>) =>
-    translate(catalog, text, values);
+    brandText(translate(catalog, text, values));
 }
 
 export function greeting(say: ReturnType<typeof emailText>, name: string): string {
@@ -141,9 +142,10 @@ export async function message(
                 fontSize: "22px",
                 fontWeight: 600,
                 letterSpacing: "-0.5px",
+                color: "#E62A6F",
               }}
             >
-              rakazo
+              Delera
             </Text>
             {content}
             {unsubscribeUrl ? (

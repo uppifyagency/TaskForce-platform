@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { INVITED_TRIAL_WEEKS } from "@rakazo/contracts";
+import { brandText } from "@rakazo/contracts/brand";
 import { describe, expect, it } from "vitest";
 import {
   accountDeletionEmail,
@@ -161,7 +162,7 @@ describe("email languages", () => {
     for (const message of messages) {
       expect(message.html).toContain('lang="pl"');
       expect(message.html).toContain('dir="ltr"');
-      expect(Object.values(CATALOGS.pl!)).toContain(message.subject);
+      expect(Object.values(CATALOGS.pl!).map(brandText)).toContain(message.subject);
       expect(message.text).not.toMatch(/\{\w+\}/);
     }
     for (const index of [0, 2]) {
@@ -213,9 +214,9 @@ describe("email languages", () => {
 
   it("writes a code email in Spanish", async () => {
     const message = await signInCodeEmail("user@example.test", "123456", "es");
-    expect(message.subject).toBe("Tu código para iniciar sesión en Rakazo");
+    expect(message.subject).toBe("Tu código para iniciar sesión en Delera");
     expect(message.html).toContain('lang="es"');
-    expect(message.text).toContain("Introduce este código para iniciar sesión en Rakazo:");
+    expect(message.text).toContain("Introduce este código para iniciar sesión en Delera:");
     expect(message.html).toContain('dir="ltr"');
   });
 
@@ -231,9 +232,9 @@ describe("email languages", () => {
       "Hola, Ana:",
     );
     const english = await welcomeEmail(user, "https://example.test/u");
-    expect(english.subject).toBe("Welcome to Rakazo");
+    expect(english.subject).toBe("Welcome to Delera");
     expect(english.text).toContain("Hi Ana,");
-    expect(english.text).toContain("Rakazo also has apps for iPhone");
+    expect(english.text).toContain("Delera also has apps for iPhone");
   });
 
   it.each(Object.entries(CATALOGS))(
