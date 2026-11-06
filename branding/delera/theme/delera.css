@@ -1,0 +1,148 @@
+html:root {
+  --delera-cta: linear-gradient(120deg, #c91d5c 0%, #7e2da8 52%, #4733e0 100%);
+  --delera-cta-shadow: 0 12px 30px -12px rgba(199, 29, 92, 0.55);
+  --delera-card-shadow: 0 18px 40px -28px rgba(70, 40, 160, 0.35);
+  --delera-pop-shadow: 0 30px 70px -30px rgba(70, 40, 160, 0.45);
+  --delera-glow-a: rgba(230, 42, 111, 0.07);
+  --delera-glow-b: rgba(71, 51, 224, 0.08);
+  --delera-glass: rgba(255, 255, 255, 0.82);
+  --delera-glass-border: #e7e3f4;
+  --delera-field: #ffffff;
+  --delera-field-border: #ddd8ee;
+  --delera-focus: #4733e0;
+}
+
+html[data-theme="dark"] {
+  --delera-cta-shadow: 0 14px 34px -14px rgba(230, 42, 111, 0.6);
+  --delera-card-shadow: 0 24px 60px -32px rgba(0, 0, 0, 0.7);
+  --delera-pop-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.8);
+  --delera-glow-a: rgba(230, 42, 111, 0.11);
+  --delera-glow-b: rgba(71, 51, 224, 0.16);
+  --delera-glass: rgba(31, 23, 102, 0.42);
+  --delera-glass-border: rgba(242, 239, 253, 0.09);
+  --delera-field: rgba(242, 239, 253, 0.04);
+  --delera-field-border: rgba(242, 239, 253, 0.14);
+  --delera-focus: #8c7dff;
+}
+
+body {
+  font-feature-settings: "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-rakazo-surface="auth"],
+main[data-space-switch="main"] {
+  background-image:
+    radial-gradient(60rem 40rem at 12% -10%, var(--delera-glow-a), transparent 60%),
+    radial-gradient(56rem 44rem at 100% 110%, var(--delera-glow-b), transparent 62%);
+  background-attachment: fixed;
+}
+
+[data-rakazo-surface="auth"] form {
+  max-width: 420px;
+  padding: 40px 36px 32px;
+  border: 1px solid var(--delera-glass-border);
+  border-radius: 22px;
+  background: var(--delera-glass);
+  box-shadow: var(--delera-pop-shadow);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+[data-rakazo-surface="auth"] h1 {
+  margin: 28px 0 28px;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+[data-rakazo-surface="auth"] label {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+[data-rakazo-surface="auth"] input[data-slot="input"] {
+  height: 46px;
+  margin-top: 6px;
+  border-radius: 12px;
+  border-color: var(--delera-field-border);
+  background: var(--delera-field);
+  font-size: 15px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+[data-rakazo-surface="auth"] input[data-slot="input"]:focus-visible {
+  border-color: var(--delera-focus);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--delera-focus) 22%, transparent);
+}
+
+[data-rakazo-surface="auth"] button[type="submit"] {
+  height: 48px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.005em;
+}
+
+[data-rakazo-surface="auth"] p.mt-8 {
+  margin-top: 24px;
+  font-size: 14px;
+}
+
+[data-rakazo-surface="auth"] a {
+  color: var(--link);
+}
+
+button.bg-primary,
+a.bg-primary,
+[data-slot="button"].bg-primary {
+  background-image: var(--delera-cta);
+  box-shadow: var(--delera-cta-shadow);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    filter 0.18s ease;
+}
+
+button.bg-primary:hover:not(:disabled),
+a.bg-primary:hover,
+[data-slot="button"].bg-primary:hover:not(:disabled) {
+  filter: brightness(1.06) saturate(1.05);
+  box-shadow: 0 16px 36px -12px rgba(199, 29, 92, 0.65);
+}
+
+button.bg-primary:disabled,
+[data-slot="button"].bg-primary:disabled {
+  box-shadow: none;
+}
+
+[data-slot="card"],
+[role="dialog"] {
+  box-shadow: var(--delera-card-shadow);
+}
+
+[role="dialog"] {
+  border: 1px solid var(--delera-glass-border);
+}
+
+@media (max-width: 480px) {
+  [data-rakazo-surface="auth"] form {
+    padding: 28px 20px 24px;
+    border-radius: 18px;
+  }
+}
+
+[data-testid^="board-card-"] {
+  border-color: var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--delera-card-shadow);
+}
+
+[data-testid^="board-card-"]:hover {
+  border-color: color-mix(in srgb, var(--ring) 40%, var(--border));
+}

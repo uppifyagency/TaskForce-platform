@@ -150,6 +150,21 @@ describe("instance theme", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("outside the theme's folder"));
   });
 
+  it("appends the theme's own stylesheet after the tokens", () => {
+    const file = themeFolder(
+      { dark: { background: "#101418" }, stylesheet: "extra.css" },
+      { "extra.css": "main { color: red; }" },
+    );
+    const css = String(serve(file, "/instance-theme.css").res.end.mock.calls[0]?.[0]);
+    expect(css.indexOf("main { color: red; }")).toBeGreaterThan(css.indexOf("--background"));
+    expect(() => parseInstanceTheme('{"stylesheet":"../x.css"}', dir)).toThrow(
+      "stylesheet must be a .css file inside the theme's folder",
+    );
+    expect(() => parseInstanceTheme('{"stylesheet":"theme.json"}', dir)).toThrow(
+      "stylesheet must be a .css file inside the theme's folder",
+    );
+  });
+
   it("logs a broken theme and serves nothing rather than failing the page", () => {
     const file = themeFolder({ dark: { background: "nope" } });
     const { res, warn } = serve(file, "/instance-theme.css");

@@ -31,6 +31,7 @@ export type InstanceTheme = {
   fonts: { sans?: string; mono?: string; files: FontFile[] };
   /** The base corner size; the `rounded-sm` to `rounded-2xl` scale is derived from it. */
   radius?: string;
+  stylesheet?: string;
 };
 
 function readOverlay(value: unknown, where: string): Overlay {
@@ -88,12 +89,16 @@ function inside(dir: string, file: string): boolean {
 export function parseInstanceTheme(source: string, themeDir: string): InstanceTheme {
   const raw: unknown = JSON.parse(source);
   if (!raw || typeof raw !== "object") throw new Error("theme must be an object");
-  const { dark, light, fonts, radius, ...rest } = raw as Record<string, unknown>;
+  const { dark, light, fonts, radius, stylesheet, ...rest } = raw as Record<string, unknown>;
   const unknownKey = Object.keys(rest)[0];
   if (unknownKey) throw new Error(`${unknownKey} is not a theme field`);
   const fontObject = (fonts ?? {}) as Record<string, unknown>;
   if (radius !== undefined && (typeof radius !== "string" || !LENGTH.test(radius))) {
     throw new Error('radius must look like "12px" or "0.5rem"');
+  }
+  const sheet = typeof stylesheet === "string" ? path.resolve(themeDir, stylesheet) : undefined;
+  if (stylesheet !== undefined && (!sheet?.endsWith(".css") || !inside(themeDir, sheet))) {
+    throw new Error("stylesheet must be a .css file inside the theme's folder");
   }
   return {
     dark: readOverlay(dark, "dark"),
@@ -104,6 +109,7 @@ export function parseInstanceTheme(source: string, themeDir: string): InstanceTh
       files: readFontFiles(fontObject.files, themeDir),
     },
     radius,
+    stylesheet: sheet,
   };
 }
 
@@ -170,6 +176,14 @@ export function instanceThemeIndexMiddleware(outDir: string) {
   };
 }
 
+/** A symlink in the theme folder must not reach outside it either. */
+function readThemeFile(themeFile: string, file: string): Buffer {
+  const themeDir = realpathSync(path.dirname(path.resolve(themeFile)));
+  const real = realpathSync(file);
+  if (!inside(themeDir, real)) throw new Error(`${file} is outside the theme's folder`);
+  return readFileSync(real);
+}
+
 function loadTheme(file: string): InstanceTheme {
   return parseInstanceTheme(readFileSync(file, "utf8"), path.dirname(path.resolve(file)));
 }
@@ -186,7 +200,10 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
       res.setHeader("cache-control", "no-cache");
       let css = "";
       try {
-        css = renderInstanceThemeCss(loadTheme(themeFile));
+        const theme = loadTheme(themeFile);
+        css = renderInstanceThemeCss(theme);
+        if (theme.stylesheet)
+          css += `\n\n${readThemeFile(themeFile, theme.stylesheet).toString("utf8")}`;
       } catch (error) {
         warn(error instanceof Error ? error.message : String(error));
       }
@@ -199,11 +216,7 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
     try {
       const font = loadTheme(themeFile).fonts.files[index];
       if (!font) return next();
-      // A symlink in the theme folder must not reach outside it either.
-      const themeDir = realpathSync(path.dirname(path.resolve(themeFile)));
-      const real = realpathSync(font.file);
-      if (!inside(themeDir, real)) throw new Error(`${font.file} is outside the theme's folder`);
-      const body = readFileSync(real);
+      const body = readThemeFile(themeFile, font.file);
       res.setHeader("content-type", FONT_TYPES[path.extname(font.file).toLowerCase()]?.mime ?? "");
       res.setHeader("cache-control", "no-cache");
       res.end(body);

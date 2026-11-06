@@ -150,7 +150,9 @@ default look either way.
 font-family lists. `radius` is the base corner size in `px` or `rem` (default `0.75rem`); smaller
 and larger corners scale from it. A font that isn't installed on every device needs its file listed under `files`
 (`.woff2`, `.woff`, `.ttf` or `.otf`, relative to the theme file); the web service serves it from
-your own domain. The web service re-reads the file on each page load, so a reload shows your edits.
+your own domain. `stylesheet` names an optional `.css` file, also relative to the theme file, that
+the web service appends after the colors for styling the tokens can't express. The web service
+re-reads the file on each page load, so a reload shows your edits.
 Font files must sit inside the theme's folder. A file it can't use is skipped with a
 `web.instance_theme_ignored` warning naming the problem.
 
