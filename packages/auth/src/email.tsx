@@ -1,6 +1,6 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { brandText } from "@rakazo/contracts/brand";
+import { BRAND, brandText } from "@rakazo/contracts/brand";
 import { displayName, matchUiLocale, textDirectionForLocale, translate } from "@rakazo/core";
 import { webLightTokens as lightTokens, webDarkTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
@@ -142,10 +142,10 @@ export async function message(
                 fontSize: "22px",
                 fontWeight: 600,
                 letterSpacing: "-0.5px",
-                color: "#E62A6F",
+                color: BRAND.mark.gradient[0],
               }}
             >
-              Delera
+              {BRAND.name}
             </Text>
             {content}
             {unsubscribeUrl ? (

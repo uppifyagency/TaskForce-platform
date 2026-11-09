@@ -1,7 +1,7 @@
 import { BRAND } from "@rakazo/contracts/brand";
 import { useId } from "react";
 
-export function BrandMark({ className = "size-8" }: { className?: string }) {
+function BrandMark({ className }: { className: string }) {
   const gradientId = useId();
   const { width, height, path, gradient } = BRAND.mark;
   return (
@@ -30,7 +30,6 @@ export function BrandLockup({ size = "md" }: { size?: "sm" | "md" }) {
   return (
     <div
       className={`flex items-center ${small ? "gap-2" : "gap-3"}`}
-      data-rakazo-brand={size}
       aria-label={BRAND.name}
       role="img"
     >
