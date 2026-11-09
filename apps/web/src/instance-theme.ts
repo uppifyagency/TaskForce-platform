@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { ResolvedAppearance, WebColorTokens } from "@rakazo/ui-tokens";
 import { cssVariableName, webDarkTokens } from "@rakazo/ui-tokens";
+import { MANIFEST_FILE, webManifest } from "./pwa/plugin";
 
 export const INSTANCE_THEME_PATH = "/instance-theme.css";
 const FONT_PATH = "/instance-theme/font/";
@@ -208,6 +209,21 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
         warn(error instanceof Error ? error.message : String(error));
       }
       res.end(css);
+      return;
+    }
+    if (pathname === `/${MANIFEST_FILE}`) {
+      let manifest = webManifest();
+      try {
+        const background = loadTheme(themeFile).dark.background;
+        if (background) {
+          manifest = { ...manifest, background_color: background, theme_color: background };
+        }
+      } catch (error) {
+        warn(error instanceof Error ? error.message : String(error));
+      }
+      res.setHeader("content-type", "application/manifest+json; charset=utf-8");
+      res.setHeader("cache-control", "no-cache");
+      res.end(JSON.stringify(manifest, null, 2));
       return;
     }
     if (!pathname.startsWith(FONT_PATH)) return next();

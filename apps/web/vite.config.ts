@@ -631,6 +631,8 @@ export default defineConfig(({ command, mode }) => {
       {
         // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
         name: "rakazo-instance-theme",
+        // Ahead of the PWA plugin, so the dev server answers the manifest with the theme's colors.
+        enforce: "pre",
         transformIndexHtml: (html) =>
           command === "serve" && instanceTheme ? withInstanceThemeLink(html) : html,
         configureServer: (server) => {

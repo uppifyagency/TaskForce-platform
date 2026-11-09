@@ -2,6 +2,7 @@ import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { webDarkTokens } from "@rakazo/ui-tokens";
 import { describe, expect, it, vi } from "vitest";
 import {
   instanceThemeIndexMiddleware,
@@ -162,6 +163,16 @@ describe("instance theme", () => {
     );
     expect(() => parseInstanceTheme('{"stylesheet":"theme.json"}', dir)).toThrow(
       "stylesheet must be a .css file inside the theme's folder",
+    );
+  });
+
+  it("serves the web manifest in the theme's dark background", () => {
+    const manifest = (file: string) =>
+      JSON.parse(String(serve(file, "/site.webmanifest").res.end.mock.calls[0]?.[0]));
+    const themed = manifest(themeFolder({ dark: { background: "#140a3a" } }));
+    expect(themed).toMatchObject({ background_color: "#140a3a", theme_color: "#140a3a" });
+    expect(manifest(themeFolder({ light: { background: "#ffffff" } })).theme_color).toBe(
+      webDarkTokens.background,
     );
   });
 
