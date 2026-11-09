@@ -6,10 +6,7 @@ html:root {
   --delera-glow-a: rgba(230, 42, 111, 0.07);
   --delera-glow-b: rgba(71, 51, 224, 0.08);
   --delera-glass: rgba(255, 255, 255, 0.82);
-  --delera-glass-border: #e7e3f4;
   --delera-field: #ffffff;
-  --delera-field-border: #ddd8ee;
-  --delera-focus: #4733e0;
 }
 
 html[data-theme="dark"] {
@@ -19,10 +16,7 @@ html[data-theme="dark"] {
   --delera-glow-a: rgba(230, 42, 111, 0.11);
   --delera-glow-b: rgba(71, 51, 224, 0.16);
   --delera-glass: rgba(31, 23, 102, 0.42);
-  --delera-glass-border: rgba(242, 239, 253, 0.09);
   --delera-field: rgba(242, 239, 253, 0.04);
-  --delera-field-border: rgba(242, 239, 253, 0.14);
-  --delera-focus: #8c7dff;
 }
 
 body {
@@ -31,6 +25,7 @@ body {
 }
 
 [data-rakazo-surface="auth"],
+[data-rakazo-surface="not-found"],
 main[data-space-switch="main"] {
   background-image:
     radial-gradient(60rem 40rem at 12% -10%, var(--delera-glow-a), transparent 60%),
@@ -41,7 +36,7 @@ main[data-space-switch="main"] {
 [data-rakazo-surface="auth"] form {
   max-width: 420px;
   padding: 40px 36px 32px;
-  border: 1px solid var(--delera-glass-border);
+  border: 1px solid var(--border);
   border-radius: 22px;
   background: var(--delera-glass);
   box-shadow: var(--delera-pop-shadow);
@@ -67,7 +62,7 @@ main[data-space-switch="main"] {
   height: 46px;
   margin-top: 6px;
   border-radius: 12px;
-  border-color: var(--delera-field-border);
+  border-color: var(--input);
   background: var(--delera-field);
   font-size: 15px;
   transition:
@@ -76,8 +71,8 @@ main[data-space-switch="main"] {
 }
 
 [data-rakazo-surface="auth"] input[data-slot="input"]:focus-visible {
-  border-color: var(--delera-focus);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--delera-focus) 22%, transparent);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ring) 22%, transparent);
 }
 
 [data-rakazo-surface="auth"] button[type="submit"] {
@@ -97,9 +92,7 @@ main[data-space-switch="main"] {
   color: var(--link);
 }
 
-button.bg-primary,
-a.bg-primary,
-[data-slot="button"].bg-primary {
+:is(button, a).bg-primary:not(:disabled, [aria-pressed]) {
   background-image: var(--delera-cta);
   box-shadow: var(--delera-cta-shadow);
   transition:
@@ -108,16 +101,9 @@ a.bg-primary,
     filter 0.18s ease;
 }
 
-button.bg-primary:hover:not(:disabled),
-a.bg-primary:hover,
-[data-slot="button"].bg-primary:hover:not(:disabled) {
+:is(button, a).bg-primary:hover:not(:disabled, [aria-pressed]) {
   filter: brightness(1.06) saturate(1.05);
   box-shadow: 0 16px 36px -12px rgba(199, 29, 92, 0.65);
-}
-
-button.bg-primary:disabled,
-[data-slot="button"].bg-primary:disabled {
-  box-shadow: none;
 }
 
 [data-slot="card"],
@@ -126,7 +112,7 @@ button.bg-primary:disabled,
 }
 
 [role="dialog"] {
-  border: 1px solid var(--delera-glass-border);
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 480px) {
