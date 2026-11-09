@@ -1,9 +1,9 @@
 import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
+import { BRAND } from "@rakazo/contracts/brand";
 
 /** Only reviewed, public documentation links belong here; never use URLs from an error body. */
 const ERROR_GUIDES: Readonly<Record<string, string>> = {
-  [MCP_OAUTH_REDIRECT_MISMATCH]:
-    "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
+  [MCP_OAUTH_REDIRECT_MISMATCH]: `${BRAND.siteUrl}/docs/troubleshooting/#mcp-oauth-redirect-mismatch`,
 };
 
 /** A stable error code opts into troubleshooting without depending on message wording. */

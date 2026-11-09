@@ -1,3 +1,4 @@
+import { BRAND } from "@rakazo/contracts/brand";
 import { describe, expect, it } from "vitest";
 import {
   authErrorMessage,
@@ -205,7 +206,7 @@ describe("isConnectionFailure", () => {
 describe("errorHelpUrl", () => {
   it("looks up a documented code independently of its message", () => {
     expect(errorHelpUrl({ code: "MCP_OAUTH_REDIRECT_MISMATCH", message: "Localized copy" })).toBe(
-      "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
+      `${BRAND.siteUrl}/docs/troubleshooting/#mcp-oauth-redirect-mismatch`,
     );
   });
 
