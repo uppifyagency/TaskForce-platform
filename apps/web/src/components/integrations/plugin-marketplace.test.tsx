@@ -3,6 +3,7 @@ import type { CapabilityInstall, McpServer } from "@rakazo/contracts";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { BRAND } from "@rakazo/contracts/brand";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -214,7 +215,7 @@ describe("plugin detail", () => {
     await click("Sign in");
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.querySelector("a")?.getAttribute("href")).toBe(
-      "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
+      `${BRAND.siteUrl}/docs/troubleshooting/#mcp-oauth-redirect-mismatch`,
     );
     api.connect.mockRejectedValue(new Error("Could not sign in"));
     await click("Sign in");

@@ -36,6 +36,7 @@ export function BrandLockup({ size = "md" }: { size?: "sm" | "md" }) {
       <BrandMark className={small ? "h-[22px] w-5" : "h-9 w-8"} />
       <span
         aria-hidden="true"
+        // off-scale: the wordmark is sized to the mark, not to body text
         className={`font-bold tracking-[-0.03em] text-foreground ${small ? "text-[19px]" : "text-[27px]"}`}
       >
         {BRAND.name}

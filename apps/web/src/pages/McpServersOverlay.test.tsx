@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { BRAND } from "@rakazo/contracts/brand";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { McpServersOverlay } from "./McpServersOverlay";
@@ -714,7 +715,7 @@ it("links callback mismatches in MCP settings to the shared recovery guide", asy
     await vi.waitFor(() => expect(connectButton()).toBeDefined());
     await act(async () => connectButton()?.click());
     expect(host.querySelector('[role="alert"] a')?.getAttribute("href")).toBe(
-      "https://rakazo.com/docs/troubleshooting/#mcp-oauth-redirect-mismatch",
+      `${BRAND.siteUrl}/docs/troubleshooting/#mcp-oauth-redirect-mismatch`,
     );
     expect(connectButton()?.disabled).toBe(false);
   } finally {
