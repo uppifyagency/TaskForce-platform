@@ -6,6 +6,7 @@ import { defineConfig } from "astro/config";
 import { isIndexedPath } from "./src/blog/indexability.ts";
 import { docsCallouts } from "./src/docs-callouts.ts";
 import { LOCALE_HREFLANG, LOCALES } from "./src/i18n/locales.ts";
+import { deleraDocsConfig } from "./delera-docs/config.ts";
 import { resolveWwwPort } from "./www-port.mjs";
 
 const wwwPort = resolveWwwPort();
@@ -45,4 +46,5 @@ export default defineConfig({
     host: "0.0.0.0",
     port: wwwPort,
   },
+  ...(process.env.SITE_VARIANT === "delera-docs" ? deleraDocsConfig() : {}),
 });

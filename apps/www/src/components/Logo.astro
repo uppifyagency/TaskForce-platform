@@ -1,4 +1,7 @@
 ---
+import { BRAND } from "@rakazo/contracts/brand";
+import { DOCS_ONLY } from "../site";
+
 type Props = {
   href?: string;
   label?: string;
@@ -8,13 +11,33 @@ const { href = "/", label = "Rakazo home" } = Astro.props as Props;
 ---
 
 <a class="brand-lockup" href={href} aria-label={label}>
-  <img
-    class="brand-lockup__mark"
-    src="/brand/rakazo-mark.png"
-    width="36"
-    height="36"
-    alt=""
-    aria-hidden="true"
-  />
-  <span class="brand-lockup__word">rakazo</span>
+  {
+    DOCS_ONLY ? (
+      <>
+        <svg class="brand-lockup__mark" viewBox={`0 0 ${BRAND.mark.width} ${BRAND.mark.height}`} aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-mark-gradient" x1={BRAND.mark.width} y1="0" x2="0" y2={BRAND.mark.height} gradientUnits="userSpaceOnUse">
+              {BRAND.mark.gradient.map((color, index) => (
+                <stop offset={index / (BRAND.mark.gradient.length - 1)} stop-color={color} />
+              ))}
+            </linearGradient>
+          </defs>
+          <path fill="url(#brand-mark-gradient)" d={BRAND.mark.path} />
+        </svg>
+        <span class="brand-lockup__word">{BRAND.name}</span>
+      </>
+    ) : (
+      <>
+        <img
+          class="brand-lockup__mark"
+          src="/brand/rakazo-mark.png"
+          width="36"
+          height="36"
+          alt=""
+          aria-hidden="true"
+        />
+        <span class="brand-lockup__word">rakazo</span>
+      </>
+    )
+  }
 </a>

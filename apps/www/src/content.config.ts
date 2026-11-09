@@ -2,8 +2,10 @@ import { defineCollection } from "astro:content";
 import { glob } from "astro/loaders";
 import { z } from "astro/zod";
 import { readFile } from "node:fs/promises";
+import { brandText } from "@rakazo/contracts/brand";
 import { DOCS_SLUGS } from "./docs";
 import { rewriteDocsLinks } from "./docs-links";
+import { DOCS_ONLY } from "./site";
 
 const blog = defineCollection({
   loader: glob({ pattern: "**/*.md", base: "./src/content/blog" }),
@@ -60,7 +62,9 @@ const docs = defineCollection({
       store.clear();
       for (const slug of DOCS_SLUGS) {
         const url = new URL(`../../../docs/${slug}.md`, import.meta.url);
-        const body = rewriteDocsLinks(await readFile(url, "utf8"), slug);
+        const source = rewriteDocsLinks(await readFile(url, "utf8"), slug);
+        // Rebranded before rendering so heading anchors carry the brand too.
+        const body = DOCS_ONLY ? brandText(source) : source;
         store.set({
           id: slug,
           data: { description: leadParagraph(body) },

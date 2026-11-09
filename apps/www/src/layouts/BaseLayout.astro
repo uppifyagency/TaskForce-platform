@@ -12,7 +12,7 @@ import {
   localeHomePath,
   type Locale,
 } from "../i18n/locales";
-import { SITE_NAME, SITE_URL } from "../site";
+import { DOCS_ONLY, SITE_NAME, SITE_URL } from "../site";
 
 type Props = {
   title?: string;
@@ -49,9 +49,10 @@ const locale: Locale = isLocale(Astro.currentLocale)
   ? Astro.currentLocale
   : (Astro.props.locale ?? DEFAULT_LOCALE);
 
-const canonical = index ? new URL(Astro.url.pathname, SITE_URL).toString() : undefined;
+const siteUrl = Astro.site ?? SITE_URL;
+const canonical = index ? new URL(Astro.url.pathname, siteUrl).toString() : undefined;
 const robots = index ? "index, follow, max-image-preview:large" : "noindex";
-const socialImage = new URL(ogImage, SITE_URL).toString();
+const socialImage = new URL(ogImage, siteUrl).toString();
 const structuredDataJson = structuredData
   ? JSON.stringify(structuredData).replaceAll("<", "\\u003c")
   : null;
@@ -84,16 +85,22 @@ const homeUrls = Object.fromEntries(
           <meta property="og:locale:alternate" content={LOCALE_OG[l]} />
         ))
     }
-    <meta property="og:image" content={socialImage} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:alt" content={ogImageAlt} />
-    <meta name="twitter:card" content="summary_large_image" />
+    {
+      !DOCS_ONLY && (
+        <>
+          <meta property="og:image" content={socialImage} />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:type" content="image/png" />
+          <meta property="og:image:alt" content={ogImageAlt} />
+          <meta name="twitter:card" content="summary_large_image" />
+          <meta name="twitter:image" content={socialImage} />
+          <meta name="twitter:image:alt" content={ogImageAlt} />
+        </>
+      )
+    }
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content={socialImage} />
-    <meta name="twitter:image:alt" content={ogImageAlt} />
     {canonical && <link rel="canonical" href={canonical} />}
     {
       homeAlternates && (
@@ -108,25 +115,35 @@ const homeUrls = Object.fromEntries(
     {markdownAlternate && (
       <link rel="alternate" type="text/markdown" href={markdownAlternate} />
     )}
-    <link rel="alternate" type="application/rss+xml" title="Rakazo blog" href="/blog/rss.xml" />
     <link rel="sitemap" href="/sitemap-index.xml" />
-    <link rel="describedby" type="text/plain" href="/llms.txt" />
-    <link rel="ai-catalog" type="application/ai-catalog+json" href="/.well-known/ai-catalog.json" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.png" type="image/png" sizes="128x128" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/site.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap"
-      rel="stylesheet"
-    />
+    {
+      !DOCS_ONLY && (
+        <>
+          <link rel="alternate" type="application/rss+xml" title="Rakazo blog" href="/blog/rss.xml" />
+          <link rel="describedby" type="text/plain" href="/llms.txt" />
+          <link rel="ai-catalog" type="application/ai-catalog+json" href="/.well-known/ai-catalog.json" />
+          <link rel="manifest" href="/site.webmanifest" />
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+          <link
+            href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap"
+            rel="stylesheet"
+          />
+        </>
+      )
+    }
     {structuredDataJson && <script is:inline type="application/ld+json" set:html={structuredDataJson} />}
     <title>{title}</title>
-    <script>
-      import "../analytics";
-    </script>
+    {
+      !DOCS_ONLY && (
+        <script>
+          import "../analytics";
+        </script>
+      )
+    }
   </head>
   <body>
     <a class="skip-link" href="#main">{skipLabel}</a>

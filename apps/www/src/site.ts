@@ -1,3 +1,5 @@
+/** `SITE_VARIANT=delera-docs`: the docs-only build, without marketing links, analytics, or third-party requests. */
+export const DOCS_ONLY = import.meta.env.SITE_VARIANT === "delera-docs";
 export const SITE_NAME = "Rakazo";
 export const SITE_URL = "https://rakazo.com";
 export const SITE_DESCRIPTION =

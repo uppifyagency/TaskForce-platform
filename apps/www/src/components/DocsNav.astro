@@ -1,5 +1,6 @@
 ---
 import { DOCS_NAV, docsPath } from "../docs";
+import { DOCS_ONLY } from "../site";
 
 interface Props {
   currentPath: string;
@@ -29,10 +30,14 @@ const { currentPath, class: className } = Astro.props;
       </div>
     ))
   }
-  <div class="docs-nav__section">
-    <p>Reference</p>
-    <ul>
-      <li><a href="/integrations/">Integrations</a></li>
-    </ul>
-  </div>
+  {
+    !DOCS_ONLY && (
+      <div class="docs-nav__section">
+        <p>Reference</p>
+        <ul>
+          <li><a href="/integrations/">Integrations</a></li>
+        </ul>
+      </div>
+    )
+  }
 </nav>

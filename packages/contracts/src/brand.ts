@@ -1,6 +1,9 @@
 export const BRAND = {
   name: "Delera",
   upstreamName: "Rakazo",
+  /** Published docs site; placeholder until the docs deployment has a URL. */
+  siteUrl: "https://delera-docs.vercel.app",
+  appUrl: "https://platform.delera.it",
   mark: {
     width: 164.2,
     height: 181.4,

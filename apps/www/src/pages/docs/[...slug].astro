@@ -7,7 +7,7 @@ import Header from "../../components/Header.astro";
 import { DOCS_PAGES, DOCS_PATH, DOCS_SLUGS, docsPath } from "../../docs";
 import { githubStarsLabel } from "../../github";
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { GITHUB_URL } from "../../site";
+import { DOCS_ONLY, GITHUB_URL } from "../../site";
 
 interface Props {
   entry: CollectionEntry<"docs">;
@@ -29,7 +29,7 @@ const toc = headings.filter((heading) => heading.depth === 2);
 const index = DOCS_SLUGS.indexOf(entry.id);
 const previous = pages.get(DOCS_SLUGS[index - 1]);
 const next = pages.get(DOCS_SLUGS[index + 1]);
-const starsLabel = await githubStarsLabel();
+const starsLabel = DOCS_ONLY ? "" : await githubStarsLabel();
 const currentPath = docsPath(entry.id);
 const COPY_ICONS =
   '<svg class="docs-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="docs-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>';
@@ -113,15 +113,23 @@ const markdownPath = currentPath === DOCS_PATH ? "/docs.md" : `${currentPath.sli
       }
       <div class="docs-toc__links">
         <a href={markdownPath}>View as Markdown</a>
-        <a href={`${GITHUB_URL}/edit/main/docs/${entry.id}.md`} target="_blank" rel="noopener">
-          Edit on GitHub
-        </a>
+        {
+          !DOCS_ONLY && (
+            <a href={`${GITHUB_URL}/edit/main/docs/${entry.id}.md`} target="_blank" rel="noopener">
+              Edit on GitHub
+            </a>
+          )
+        }
       </div>
     </aside>
   </div>
-  <div class="container">
-    <Footer />
-  </div>
+  {
+    !DOCS_ONLY && (
+      <div class="container">
+        <Footer />
+      </div>
+    )
+  }
   <dialog class="docs-search" aria-label="Search docs">
     <div id="docs-search"></div>
   </dialog>
