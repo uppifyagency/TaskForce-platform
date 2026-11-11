@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Rakazo usa la fotocamera per allegare foto ai messaggi dei bot.",
+    "NSPhotoLibraryUsageDescription": "Rakazo usa la libreria foto per allegare immagini ai messaggi dei bot.",
+    "NSLocalNetworkUsageDescription": "Rakazo si collega al tuo server Rakazo nella rete locale.",
+    "NSMicrophoneUsageDescription": "Rakazo usa il microfono per le chiamate vocali con i bot.",
+    "NSSpeechRecognitionUsageDescription": "Rakazo converte la tua voce in messaggi durante le chiamate vocali.",
+    "NSFaceIDUsageDescription": "Consenti a Rakazo di usare Face ID."
+  }
+}

@@ -72,9 +72,11 @@ describe("desktop language", () => {
     [null, "pl-PL", "pl"],
     [null, "pl_PL", "pl"],
     ["en", "pl-PL", "en"],
-    // The app offers languages the desktop has no catalog for yet; those read English.
-    ["it", "es-CL", "en"],
-    [null, "it-IT", "en"],
+    // Unsupported languages read English.
+    ["sw", "es-CL", "en"],
+    ["it", "es-CL", "it"],
+    [null, "it_IT", "it"],
+    [null, "it-IT", "it"],
     [null, undefined, "en"],
   ] as const)("resolves reported %s on a %s system to %s", (reported, system, expected) => {
     expect(resolveDesktopLocale(reported, system)).toBe(expected);
@@ -124,7 +126,7 @@ describe("desktop language", () => {
     expect(save).toHaveBeenCalledTimes(2);
 
     await handle(event, "it");
-    expect(desktopLocale()).toBe("en");
+    expect(desktopLocale()).toBe("it");
     expect(save).toHaveBeenLastCalledWith("it");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
@@ -222,7 +224,7 @@ describe("desktop language", () => {
     expect(save).toHaveBeenLastCalledWith("en");
   });
 
-  it.each(["es-AR", "pl-PL"])(
+  it.each(["es-AR", "pl-PL", "it-IT"])(
     "opens the next launch in the reported language %s",
     async (locale) => {
       const userData = await mkdtemp(path.join(tmpdir(), "rakazo-locale-"));
@@ -275,3 +277,11 @@ describe.each(Object.entries(CATALOGS))(
     });
   },
 );
+
+it("renders native Italian menus and interpolates update messages", () => {
+  startDesktopLocale("it-IT", "en-US");
+  expect(t("Check for Updates…")).toBe("Cerca aggiornamenti…");
+  expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
+    "Rakazo 1.2.0 è pronto per l'installazione.",
+  );
+});

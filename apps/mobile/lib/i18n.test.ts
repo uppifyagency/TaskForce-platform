@@ -178,6 +178,7 @@ describe("mobile i18n", () => {
     const { JA_MESSAGES } = await import("./locales/ja");
     const { ES_MESSAGES } = await import("./locales/es");
     const { PL_MESSAGES } = await import("./locales/pl");
+    const { IT_MESSAGES } = await import("./locales/it");
     for (const messages of [
       ZH_MESSAGES,
       ZH_TW_MESSAGES,
@@ -187,6 +188,7 @@ describe("mobile i18n", () => {
       JA_MESSAGES,
       ES_MESSAGES,
       PL_MESSAGES,
+      IT_MESSAGES,
     ]) {
       const empty = Object.entries(messages).filter(([, value]) => !value.trim());
       const interpolationMismatches = Object.entries(messages).filter(([id, value]) => {
@@ -208,6 +210,7 @@ describe("mobile i18n", () => {
     const { JA_MESSAGES } = await import("./locales/ja");
     const { ES_MESSAGES } = await import("./locales/es");
     const { PL_MESSAGES } = await import("./locales/pl");
+    const { IT_MESSAGES } = await import("./locales/it");
     const { EMPTY_PLUGIN_CATALOG_MESSAGE, SLASH_ACTIONS, RUN_ERROR_LIMIT_MESSAGES } = await import(
       "@rakazo/core"
     );
@@ -273,6 +276,7 @@ describe("mobile i18n", () => {
       JA_MESSAGES,
       ES_MESSAGES,
       PL_MESSAGES,
+      IT_MESSAGES,
     ]) {
       const missing = [...ids].filter((id) => !messages[id]?.trim()).sort();
       expect(missing).toEqual([]);
@@ -404,4 +408,20 @@ it("restores Traditional Chinese after saving the language choice", async () => 
   expect(t("Delete {name}?", { name: "Scout" })).toBe(
     ZH_TW_MESSAGES["Delete {name}?"]?.replace("{name}", "Scout"),
   );
+});
+
+it("restores Italian and renders mobile messages and counts", async () => {
+  const { getItemAsync, setItemAsync } = await import("expo-secure-store");
+  const { bootstrapI18n, resetI18nForTests, setUiLocale, t, peerExchangeLabel } = await import(
+    "./i18n"
+  );
+  await setUiLocale("it");
+  expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "it");
+  resetI18nForTests();
+  vi.mocked(getItemAsync).mockResolvedValue("it-IT");
+  await expect(bootstrapI18n()).resolves.toBe("it");
+  expect(t("Language")).toBe("Lingua");
+  expect(t("Delete {name}?", { name: "Scout" })).toBe("Eliminare Scout?");
+  expect(peerExchangeLabel(1, "received", "Scout")).toBe("Messaggio da Scout");
+  expect(peerExchangeLabel(2, "received", "Scout")).toBe("2 messaggi con Scout");
 });

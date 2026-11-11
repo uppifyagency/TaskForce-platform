@@ -213,3 +213,11 @@ describe("Traditional Chinese preferences", () => {
     );
   });
 });
+
+it("offers Italian and resolves regional browser tags", () => {
+  expect(UI_LOCALES).toContain("it");
+  expect(APP_LOCALE_LABELS.it).toBe("Italiano");
+  expect(normalizeUiLocale(" it_IT ")).toBe("it");
+  expect(resolveUiLocale({ navigatorLanguage: "it-IT" })).toBe("it");
+  expect(resolveUiLocale({ stored: "en", navigatorLanguage: "it-IT" })).toBe("en");
+});

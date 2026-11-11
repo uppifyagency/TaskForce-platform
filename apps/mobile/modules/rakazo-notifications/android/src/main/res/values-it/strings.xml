@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rakazo_channel_live">Stato degli agenti in diretta</string>
+  <string name="rakazo_channel_messages">Messaggi degli agenti</string>
+  <string name="rakazo_channel_scheduled">Attività programmate</string>
+  <string name="rakazo_channel_attention">Richiedono attenzione</string>
+  <string name="rakazo_live_one">%1$s è al lavoro</string>
+  <string name="rakazo_live_many">%1$s e altri %2$d sono al lavoro</string>
+  <string name="rakazo_live_working">Al lavoro</string>
+  <string name="rakazo_scheduled_title">%1$s · Attività programmata</string>
+  <string name="rakazo_replied_group">Risposta da %1$s in %2$s</string>
+  <string name="rakazo_replied">Risposta da %1$s</string>
+  <string name="rakazo_attention_failed">Problema durante il lavoro: %1$s</string>
+  <string name="rakazo_attention_takeover">%1$s richiede il tuo intervento sullo schermo</string>
+  <string name="rakazo_attention_input">%1$s richiede una tua risposta</string>
+</resources>
