@@ -16,6 +16,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   OptionSelect,
+  SectionHeading,
   Switch,
   ToggleGroup,
   ToggleGroupItem,
@@ -151,6 +152,7 @@ export function GeneralSettingsPanels({
   const [timezonePending, setTimezonePending] = useState(false);
   const [timezoneError, setTimezoneError] = useState<string | null>(null);
   const deviceTimezone = localTimezone();
+  const selectedTimezone = timezone ?? deviceTimezone;
 
   function chooseLocale(next: UiLocale) {
     if (next === locale) return;
@@ -269,7 +271,7 @@ export function GeneralSettingsPanels({
             />
           }
         />
-        {botAvatarSet && onBotAvatarSetChange ? (
+        {onBotAvatarSetChange ? (
           <SettingsRow
             label={
               <span id={botStyleLabelId}>
@@ -281,7 +283,7 @@ export function GeneralSettingsPanels({
                 <ToggleGroup
                   aria-labelledby={botStyleLabelId}
                   data-testid="bot-style-select"
-                  value={[botAvatarSet]}
+                  value={botAvatarSet ? [botAvatarSet] : []}
                   onValueChange={([next]) => {
                     if (!next || next === botAvatarSet) return;
                     setBotStyleError(null);
@@ -364,12 +366,12 @@ export function GeneralSettingsPanels({
                 <NativeSelect
                   aria-labelledby={timezoneId}
                   data-testid="timezone-select"
-                  value={timezone ?? deviceTimezone}
+                  value={selectedTimezone}
                   disabled={timezonePending}
                   onChange={(event) => void chooseTimezone(event.target.value)}
                   className="w-56 max-w-full"
                 >
-                  {timezoneOptions(timezone ?? deviceTimezone).map((zone) => (
+                  {timezoneOptions(selectedTimezone).map((zone) => (
                     <NativeSelectOption key={zone} value={zone}>
                       {zone.replaceAll("_", " ")}
                     </NativeSelectOption>
@@ -377,7 +379,7 @@ export function GeneralSettingsPanels({
                 </NativeSelect>
               }
             >
-              {!timezone || !sameTimeZone(timezone, deviceTimezone) ? (
+              {!sameTimeZone(selectedTimezone, deviceTimezone) ? (
                 <div className="mt-2 flex justify-end">
                   <Button
                     variant="outline"
@@ -591,9 +593,9 @@ export function ComputerSettingsPanel({
       data-testid="computers-setup-settings"
       className="rounded-xl border border-border px-4 py-4"
     >
-      <h3 className="text-heading3 font-medium text-foreground">
+      <SectionHeading variant="heading">
         <Trans>Computers</Trans>
-      </h3>
+      </SectionHeading>
       {hintShown ? (
         <ComputersUnavailableHint
           className="mt-3 text-body-sm leading-relaxed text-muted-foreground"

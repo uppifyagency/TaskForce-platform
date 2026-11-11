@@ -10,10 +10,19 @@ import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Account from "../app/(settings)/account";
 import type * as Api from "./api";
-import { deleteAccount, fetchAccountSecurity, requestAccountDeletionCode, signOut } from "./api";
+import { rpc } from "./api";
+import type * as ApiAuth from "./api-auth";
+import {
+  deleteAccount,
+  fetchAccountSecurity,
+  requestAccountDeletionCode,
+  signOut,
+} from "./api-auth";
+import type * as ApiServer from "./api-server";
 import { replaceWithSignIn } from "./auth-routing";
 import { endCallBeforeSessionEnd } from "./call-session";
 import { promptAccountDeletion } from "./delete-account-prompt";
+import type * as Session from "./session";
 import { registerSettingsSheet } from "./settings-sheet";
 import type * as ThreadFeedback from "./thread-feedback";
 import { hasUnsentSends } from "./thread-feedback";
@@ -43,6 +52,8 @@ const { element, account } = vi.hoisted(() => ({
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
     messaging: { enabled: true },
+    plans: [] as unknown[],
+    billing: {} as Record<string, unknown>,
   },
 }));
 
@@ -151,8 +162,33 @@ vi.mock("../components/native-action-button", () => ({
   }) => createElement("button", { type: "button", disabled, onClick: onPress }, label),
 }));
 vi.mock("../components/native-segmented-control", () => ({
-  NativeSegmentedControl: ({ accessibilityLabel }: { accessibilityLabel: string }) =>
-    createElement("div", { "aria-label": accessibilityLabel }),
+  NativeSegmentedControl: ({
+    accessibilityLabel,
+    value,
+    options,
+    onChange,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }) =>
+    createElement(
+      "div",
+      { "aria-label": accessibilityLabel },
+      options.map((option) =>
+        createElement(
+          "button",
+          {
+            type: "button",
+            key: option.value,
+            "aria-pressed": value === option.value,
+            onClick: () => onChange(option.value),
+          },
+          option.label,
+        ),
+      ),
+    ),
 }));
 vi.mock("../components/settings-group", () => ({
   SettingsGroup: element("div"),
@@ -210,13 +246,13 @@ vi.mock("../components/settings-group", () => ({
     ),
   useStackedSettings: () => false,
 }));
-vi.mock("./api", () => ({
+vi.mock("./api-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiServer>()),
+}));
+vi.mock("./api-live", () => ({}));
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
   currentApiBase: () => "http://127.0.0.1:3100",
-  deleteAccount: vi.fn(),
-  fetchAccountSecurity: vi.fn(async () => ({ hasPassword: true })),
-  loadSessionToken: vi.fn(async () => "token"),
-  passwordResetCapabilities: vi.fn(async () => ({})),
-  requestAccountDeletionCode: vi.fn(),
   rpc: vi.fn(async (method: string) =>
     method === "me"
       ? account.me
@@ -226,15 +262,34 @@ vi.mock("./api", () => ({
           ? account.rules
           : method === "messaging/status"
             ? account.messaging
-            : {},
+            : method === "usage/limits"
+              ? account.plans
+              : method === "billing/status"
+                ? account.billing
+                : {},
   ),
   selectedSpaceId: () => "space-1",
+}));
+vi.mock("./api-auth", () => ({
+  deleteAccount: vi.fn(),
+  fetchAccountSecurity: vi.fn(async () => ({ hasPassword: true })),
+  passwordResetCapabilities: vi.fn(async () => ({})),
+  requestAccountDeletionCode: vi.fn(),
   signOut: vi.fn(),
   updateAccountName: vi.fn(),
+}));
+vi.mock("./session", async (importOriginal) => ({
+  ...(await importOriginal<typeof Session>()),
+  loadSessionToken: vi.fn(async () => "token"),
 }));
 vi.mock("./app-version", () => ({
   formatUpdateLabel: () => "",
   getAppVersionInfo: () => ({ version: "1.0.0", build: "1" }),
+}));
+const storeUpdate = vi.hoisted(() => ({ available: false, open: vi.fn() }));
+vi.mock("./store-update", () => ({
+  openStoreListing: storeUpdate.open,
+  useStoreUpdateAvailable: () => storeUpdate.available,
 }));
 vi.mock("./appearance", () => ({
   getCachedAppearancePreference: () => "system",
@@ -267,16 +322,6 @@ vi.mock("./haptics", () => ({
     return () => haptics.listeners.delete(listener);
   },
 }));
-vi.mock("./i18n", () => {
-  // Stable across renders, as the real hook's is.
-  const i18n = { t: (text: string) => text, locale: "en" };
-  return {
-    dateLocaleForUi: () => "en",
-    getActiveUiLocale: () => "en",
-    t: (text: string) => text,
-    useI18n: () => i18n,
-  };
-});
 vi.mock("./live-notifications", () => ({
   canPostPromotedNotifications: vi.fn(async () => false),
   DEFAULT_LIVE_NOTIFICATION_SETTINGS: {},
@@ -350,7 +395,10 @@ beforeEach(() => {
   account.me = { userId: "user-1", name: "Tester", email: "tester@example.test" };
   account.rules = [];
   account.messaging = { enabled: true };
+  account.plans = [];
+  account.billing = {};
   haptics.enabled = true;
+  storeUpdate.available = false;
   haptics.listeners.clear();
   haptics.save.mockReset().mockResolvedValue(undefined);
   haptics.load.mockReset().mockResolvedValue(undefined);
@@ -366,7 +414,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("offers no avatar style choice in account settings", async () => {
+it("keeps bot style visible when the account has no saved style", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -375,10 +423,23 @@ it("offers no avatar style choice in account settings", async () => {
 
   expect(container.querySelector('[aria-label="Appearance"]')).not.toBeNull();
   expect(container.textContent).toContain("Language");
-  expect(container.querySelector('[aria-label="Avatar style"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Bot style"]')).not.toBeNull();
   expect(container.textContent).not.toContain("Avatars");
   expect(container.textContent).not.toContain("Robot");
   expect(container.textContent).not.toContain("Organic");
+});
+
+it("saves an Original choice even when the saved style is absent", async () => {
+  const { screen } = await renderAccount();
+  const picker = screen.querySelector('[aria-label="Bot style"]')!;
+  const original = Array.from(picker.querySelectorAll("button")).find(
+    (node) => node.textContent === "Original",
+  )!;
+  expect(original.getAttribute("aria-pressed")).toBe("false");
+  vi.mocked(rpc).mockResolvedValueOnce({ ...account.me, botAvatarSet: "organic" } as never);
+  await act(async () => original.click());
+  expect(original.getAttribute("aria-pressed")).toBe("true");
+  expect(rpc).toHaveBeenCalledWith("preferences/update", { botAvatarSet: "organic" });
 });
 
 async function renderAccount() {
@@ -411,7 +472,7 @@ async function renderAccount() {
 }
 
 it("navigates to sign-in while a silent server still owes the sign-out delivery", async () => {
-  const actual = await vi.importActual<typeof Api>("./api");
+  const actual = await vi.importActual<typeof ApiAuth>("./api-auth");
   const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
   vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => store.get(key) ?? null);
   vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
@@ -446,6 +507,17 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("offers a store update beside the version only when one is available", async () => {
+  const view = await renderAccount();
+  expect(view.button("Update")).toBeUndefined();
+  act(() => root?.unmount());
+
+  storeUpdate.available = true;
+  const updatable = await renderAccount();
+  await updatable.press("Update");
+  expect(storeUpdate.open).toHaveBeenCalled();
 });
 
 it("shows a device haptics switch that follows and saves the local preference", async () => {
@@ -847,4 +919,28 @@ it("hangs up the active call before signing out", async () => {
   });
   await view.press("Sign out");
   expect(order).toEqual(["hang-up", "sign-out"]);
+});
+
+it("shows subscription allowances and credits only for members who have them", async () => {
+  let view = await renderAccount();
+  let titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
+  expect(titles).not.toContain("Session");
+  expect(titles).not.toContain("Credits");
+
+  act(() => root?.unmount());
+  container?.remove();
+  account.plans = [
+    {
+      credentialId: "c1",
+      name: "Claude",
+      label: "Claude",
+      windows: [{ period: "session", usedPercent: 37.6, resetsAt: null }],
+    },
+  ];
+  account.billing = { funding: "credits", balanceUsd: 12.5 };
+  view = await renderAccount();
+  titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
+  expect(titles).toContain("Session");
+  expect(view.button("Session")!.dataset.value).toBe("38% used");
+  expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
 });

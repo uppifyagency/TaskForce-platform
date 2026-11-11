@@ -21,9 +21,11 @@ function allowanceDeps(input: {
     currentPeriodStartsAt?: Date | null;
     byokInterval?: "month" | "year";
     byokTier?: ByokTier | null;
+    byokPriceCents?: number | null;
   };
   hours?: Array<{ kind: string; hours: number }>;
   sandbox?: Partial<SandboxProvider>;
+  granted?: { creditCents: number; since: Date };
 }) {
   const prisma = {
     deploymentSettings: {
@@ -42,7 +44,14 @@ function allowanceDeps(input: {
                 currentPeriodStartsAt: input.subscription?.currentPeriodStartsAt ?? null,
                 byokInterval: input.subscription?.byokInterval ?? null,
                 byokTier: input.subscription?.byokTier ?? null,
+                byokPriceCents: input.subscription?.byokPriceCents ?? null,
               },
+      }),
+    },
+    accessGrant: {
+      aggregate: vi.fn().mockResolvedValue({
+        _sum: { creditCents: input.granted?.creditCents ?? null },
+        _min: { appliedAt: input.granted?.since ?? null },
       }),
     },
     $queryRaw: vi.fn().mockResolvedValue(input.hours ?? []),
@@ -98,9 +107,43 @@ describe("computer allowance", () => {
     expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(10_000_000);
   });
 
+  it.each<[string | null, string]>([
+    ["credits", "a top-up switched its models to credits"],
+    [null, "it never chose how to pay for models"],
+  ])("keeps a paid own-key subscription's hours when its mode is %s (%s)", async (mode) => {
+    const { deps } = allowanceDeps({
+      billing: true,
+      mode,
+      subscription: { status: "active", byokTier: "pro", byokPriceCents: 4900 },
+    });
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(20_000_000);
+  });
+
   it("gives nothing without a monthly plan", async () => {
     const { deps } = allowanceDeps({ billing: true, mode: "credits", creditAmountCents: null });
     expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(0);
+  });
+
+  it("gives granted credit without a monthly plan a fifth of it, once, since the first grant", async () => {
+    const since = new Date("2026-01-15T00:00:00.000Z");
+    const { deps, prisma } = allowanceDeps({
+      billing: true,
+      mode: "credits",
+      granted: { creditCents: 5000, since },
+    });
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(10_000_000);
+    expect(prisma.$queryRaw.mock.calls[0]).toContainEqual(since);
+  });
+
+  it("does not add granted credit to a monthly credit plan", async () => {
+    const { deps, prisma } = allowanceDeps({
+      billing: true,
+      mode: "credits",
+      creditAmountCents: 2000,
+      granted: { creditCents: 5000, since: new Date() },
+    });
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(4_000_000);
+    expect(prisma.accessGrant.aggregate).not.toHaveBeenCalled();
   });
 
   it("gives a trial $2 and a cancelled trial nothing", async () => {
@@ -257,12 +300,15 @@ describe("computer hours left", () => {
 describe("plan computer size", () => {
   function sizeFor(
     mode: string | null,
-    billing: { status: string | null; byokTier: string | null } | null,
+    billing: { status: string | null; byokTier: string | null; byokPriceCents?: number } | null,
   ) {
     const prisma = {
       space: {
         findUnique: vi.fn().mockResolvedValue({
-          organization: { modelCredits: mode ? { mode } : null, billing },
+          organization: {
+            modelCredits: mode ? { mode } : null,
+            billing: billing && { byokPriceCents: null, ...billing },
+          },
         }),
       },
     };
@@ -273,6 +319,9 @@ describe("plan computer size", () => {
     expect(await sizeFor("byok", { status: "active", byokTier: "pro" })).toBe("large");
     expect(await sizeFor("byok", { status: "trialing", byokTier: "max" })).toBe("xlarge");
     expect(await sizeFor("byok", { status: "active", byokTier: "standard" })).toBe("standard");
+    expect(
+      await sizeFor("credits", { status: "active", byokTier: "max", byokPriceCents: 9900 }),
+    ).toBe("xlarge");
   });
 
   it("keeps credits, lapsed plans and plans without a tier standard", async () => {

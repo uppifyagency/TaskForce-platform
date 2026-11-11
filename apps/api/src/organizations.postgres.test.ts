@@ -25,6 +25,7 @@ import {
   installAuditEventStore,
   LocalKeyProvider,
   personalOrganizationIds,
+  requireMembership,
   runAsSystem,
   setOrganizationDeletionLease,
 } from "@rakazo/db";
@@ -40,8 +41,7 @@ import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";
 
 const databaseUrl = process.env.DATABASE_URL;
-const describePostgres =
-  process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
+const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
 
 describePostgres("organizations (PostgreSQL)", () => {
   const suffix = `${process.pid}-${Date.now()}-${randomBytes(3).toString("hex")}`;
@@ -210,6 +210,54 @@ describePostgres("organizations (PostgreSQL)", () => {
     expect((await client(ada).organizations.list()).organizations.map((org) => org.id)).toEqual([
       ada.spaceId,
     ]);
+  });
+
+  it("opens where the user last worked, not where a background helper finished later", async () => {
+    const ada = await signup();
+    const work = await client(ada).organizations.create({ name: "Work" });
+    const finishedRun = async (spaceId: string, trigger: string, completedAt: Date) => {
+      const bot = await system.bot.create({
+        data: { spaceId, userId: ada.userId, name: trigger, color: "blue" },
+      });
+      const thread = await system.thread.create({
+        data: { spaceId, userId: ada.userId, botId: bot.id },
+      });
+      const task = await system.task.create({
+        data: {
+          spaceId,
+          botId: bot.id,
+          threadId: thread.id,
+          userId: ada.userId,
+          prompt: trigger,
+          status: "completed",
+        },
+      });
+      await system.run.create({
+        data: {
+          spaceId,
+          botId: bot.id,
+          threadId: thread.id,
+          taskId: task.id,
+          userId: ada.userId,
+          status: "completed",
+          trigger,
+          completedAt,
+        },
+      });
+    };
+    const start = Date.now();
+    await finishedRun(ada.spaceId, "user", new Date(start));
+    // A helper started in Work and the turn relaying its result finish after the user moved on.
+    await finishedRun(work.id, "helper", new Date(start + 1_000));
+    await finishedRun(work.id, "helper_result", new Date(start + 2_000));
+    await expect(requireMembership(system, ada.userId)).resolves.toMatchObject({
+      spaceId: ada.spaceId,
+    });
+
+    await finishedRun(work.id, "user", new Date(start + 3_000));
+    await expect(requireMembership(system, ada.userId)).resolves.toMatchObject({
+      spaceId: work.id,
+    });
   });
 
   it("caps organizations at ten per person, even when two creates race", async () => {
@@ -518,10 +566,14 @@ describePostgres("organizations (PostgreSQL)", () => {
       returnBilling = resolve;
     });
     const deadline = new AbortController();
+    // Going on after its deadline, the attempt's next step would be a query; record any it makes.
+    let billingReturned = false;
+    const queriesAfterBilling: string[] = [];
     const late = runAsSystem("an attempt cut off at its deadline", () =>
       deleteOrganization(
         {
           ...deps(),
+          prisma: recordingQueries(prisma, () => billingReturned, queriesAfterBilling),
           billing: {
             cancelForDeletedOrganization: async () => {
               billingCalled();
@@ -546,9 +598,11 @@ describePostgres("organizations (PostgreSQL)", () => {
     const retry = client(ada).organizations.remove({ organizationId: work.id });
     await until(() => sandbox.started.includes(ref));
 
+    billingReturned = true;
     returnBilling();
-    // Give the cut-off attempt time to go on, if it would.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The cut-off attempt resumes within these microtasks, so by now it has stopped or gone on.
+    await new Promise(setImmediate);
+    expect(queriesAfterBilling).toEqual([]);
     expect(sandbox.started.filter((started) => started === ref)).toHaveLength(1);
     release();
     await retry;
@@ -1034,4 +1088,29 @@ function memoryRing() {
     sampleByMasterKey: async () => [],
   };
   return new ContentKeyRing(new LocalKeyProvider([{ id: "k1", key: randomBytes(32) }]), store);
+}
+
+/** `prisma`, recording each model query made while `recording()` is true. */
+function recordingQueries(
+  prisma: PrismaClient,
+  recording: () => boolean,
+  queries: string[],
+): PrismaClient {
+  return new Proxy(prisma, {
+    get(target, model, receiver) {
+      const delegate = Reflect.get(target, model, receiver);
+      if (typeof model !== "string" || model.startsWith("$") || typeof delegate !== "object")
+        return delegate;
+      return new Proxy(delegate, {
+        get(methods, method, methodsReceiver) {
+          const query = Reflect.get(methods, method, methodsReceiver);
+          if (typeof query !== "function") return query;
+          return (...args: unknown[]) => {
+            if (recording()) queries.push(`${model}.${String(method)}`);
+            return query.apply(methods, args);
+          };
+        },
+      });
+    },
+  });
 }
