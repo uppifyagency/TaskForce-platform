@@ -256,3 +256,19 @@ it("restores Traditional Chinese after saving the language choice", async () => 
   expect(t("Language")).toBe("語言");
   expect(t("Delete {name}?", { name: "Scout" })).toBe("要刪除 Scout 嗎？");
 });
+
+it("restores Italian and renders mobile messages and counts", async () => {
+  const { getItemAsync, setItemAsync } = await import("expo-secure-store");
+  const { bootstrapI18n, resetI18nForTests, setUiLocale } = await import("./i18n");
+  const t = await translator();
+  await setUiLocale("it");
+  expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "it");
+  resetI18nForTests();
+  vi.mocked(getItemAsync).mockResolvedValue("it-IT");
+  await expect(bootstrapI18n()).resolves.toBe("it");
+  expect(t("Language")).toBe("Lingua");
+  expect(t("Delete {name}?", { name: "Scout" })).toBe("Eliminare Scout?");
+  const peers = "{count, plural, one {# message with {peer}} other {# messages with {peer}}}";
+  expect(t(peers, { count: 1, peer: "Scout" })).toBe("1 messaggio con Scout");
+  expect(t(peers, { count: 2, peer: "Scout" })).toBe("2 messaggi con Scout");
+});

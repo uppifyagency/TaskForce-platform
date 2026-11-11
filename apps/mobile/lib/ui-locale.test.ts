@@ -134,3 +134,9 @@ describe("Polish preferences", () => {
     expect(htmlLangForLocale("pl")).toBe("pl");
   });
 });
+
+it("resolves Italian device tags and preserves an explicit English choice", () => {
+  expect(normalizeUiLocale(" it_IT ")).toBe("it");
+  expect(resolveUiLocale({ deviceLanguage: "it-IT" })).toBe("it");
+  expect(resolveUiLocale({ stored: "en", deviceLanguage: "it-IT" })).toBe("en");
+});

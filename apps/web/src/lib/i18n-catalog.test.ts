@@ -386,7 +386,7 @@ it("renders Polish plural categories and interpolated values in every counted me
   }
 });
 
-it.each(["zh-CN", "zh-TW", "pl"])(
+it.each(["zh-CN", "zh-TW", "pl", "it"])(
   "keeps source placeholders and JSX markers in %s translations",
   async (locale) => {
     const readCatalog = async (locale: string) => {
@@ -413,3 +413,23 @@ it.each(["zh-CN", "zh-TW", "pl"])(
     }
   },
 );
+
+it("renders Italian counts with literal expected text", async () => {
+  const filename = fileURLToPath(
+    new URL("../../../../packages/i18n/locales/it/messages.po", import.meta.url),
+  );
+  const catalog = await formatter().parse(readFileSync(filename, "utf8"), {
+    locale: "it",
+    sourceLocale: "en",
+    filename,
+  });
+  const local = setupI18n();
+  const id = "{count, plural, one {# message with {peer}} other {# messages with {peer}}}";
+  local.load("it", {
+    [id]: Object.values(catalog).find((entry) => entry.message === id)?.translation ?? "",
+  });
+  local.activate("it");
+  expect(local._({ id, values: { count: 1, peer: "Writer" } })).toBe("1 messaggio con Writer");
+  expect(local._({ id, values: { count: 2, peer: "Writer" } })).toBe("2 messaggi con Writer");
+  expect(local._({ id, values: { count: 0, peer: "Writer" } })).toBe("0 messaggi con Writer");
+});

@@ -228,3 +228,11 @@ describe("page words", () => {
     expect(wordsFor("en").dir).toBe("ltr");
   });
 });
+
+it("uses Italian controls, counts and regional formats", () => {
+  const words = wordsFor("it-IT");
+  expect(words.t("filterRows")).toBe("Filtra righe");
+  expect(words.t("ratings", { count: 1 })).toBe("1 recensione");
+  expect(words.t("ratings", { count: 2 })).toBe("2 recensioni");
+  expect(words.number(1234.5)).toBe(new Intl.NumberFormat("it-IT").format(1234.5));
+});
