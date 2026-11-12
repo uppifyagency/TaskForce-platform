@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+
+import { BRAND } from "@rakazo/contracts/brand";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { BRAND } from "@rakazo/contracts/brand";
 import { afterEach, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({

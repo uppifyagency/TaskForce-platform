@@ -68,7 +68,10 @@ export default async ({ page, expect, shot }) => {
   await page.goto("/app?settings=general");
   const dialog = page.getByRole("dialog", { name: "General" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("group", { name: "Appearance" }).getByRole("button", { name: "Dark" }).click();
+  await dialog
+    .getByRole("group", { name: "Appearance" })
+    .getByRole("button", { name: "Dark" })
+    .click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await shot("appearance-dark");
 };

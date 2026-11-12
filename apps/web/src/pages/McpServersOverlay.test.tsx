@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import type { McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { BRAND } from "@rakazo/contracts/brand";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { BRAND } from "@rakazo/contracts/brand";
 import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { McpServersOverlay } from "./McpServersOverlay";
