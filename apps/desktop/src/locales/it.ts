@@ -78,7 +78,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Set up Rakazo": "Configura Rakazo",
   "Quit Rakazo": "Esci da Rakazo",
   "Welcome to Rakazo": "Benvenuto in Rakazo",
-  "Choose which server this app should use.": "Scegli il server che deve usare questa app.",
+  "Choose where Rakazo runs.": "Scegli dove gira Rakazo.",
   Instance: "Istanza",
   "This computer": "Questo computer",
   "Existing instance": "Istanza esistente",
@@ -89,7 +89,6 @@ export const IT_MESSAGES: Record<string, string> = {
   "Name: value": "Nome: valore",
   "Check connection": "Verifica connessione",
   Continue: "Continua",
-  "Check again": "Controlla di nuovo",
   Retry: "Riprova",
   "Getting ready…": "Preparazione…",
   "Downloading Rakazo…": "Download di Rakazo…",
@@ -147,15 +146,12 @@ export const IT_MESSAGES: Record<string, string> = {
     "Connessione riuscita, ma impossibile salvare la configurazione per il prossimo avvio. Premi di nuovo Continua.",
   "The app-managed Rakazo services are not ready. Retry setup.":
     "I servizi Rakazo gestiti dall'app non sono pronti. Riprova la configurazione.",
-  "Docker is not installed on this computer.": "Docker non è installato su questo computer.",
   "Docker is installed, but Docker Compose is missing. Install Docker Desktop or the docker-compose-plugin.":
     "Docker è installato, ma manca Docker Compose. Installa Docker Desktop o docker-compose-plugin.",
   "Could not check Docker Compose. Check the output below, then retry.":
     "Impossibile verificare Docker Compose. Controlla l'output qui sotto, poi riprova.",
-  "Docker is installed but not running. Start Docker, then check again.":
-    "Docker è installato ma non è in esecuzione. Avvia Docker, poi controlla di nuovo.",
-  "This user cannot access Docker. Add it to the docker group (sudo usermod -aG docker $USER), sign out and back in, then check again.":
-    "Questo utente non può accedere a Docker. Aggiungilo al gruppo docker (sudo usermod -aG docker $USER), esci e accedi di nuovo, poi controlla di nuovo.",
+  "This user cannot access Docker. Add it to the docker group (sudo usermod -aG docker $USER), then sign out and back in.":
+    "Questo utente non può accedere a Docker. Aggiungilo al gruppo docker (sudo usermod -aG docker $USER), poi esci e accedi di nuovo.",
   "The start was interrupted. Retry to continue.":
     "L'avvio è stato interrotto. Riprova per continuare.",
   "Images for {tag} are not published yet. Try again in a few minutes.":
@@ -197,4 +193,37 @@ export const IT_MESSAGES: Record<string, string> = {
   "Chat Details": "Dettagli della chat",
   Help: "Aiuto",
   "Keyboard Shortcuts": "Scorciatoie da tastiera",
+  "Downloading Rakazo failed. Check the internet connection, then retry.":
+    "Download di Rakazo non riuscito. Controlla la connessione a internet, poi riprova.",
+  "Could not move your data from Docker. Check the output below, then retry.":
+    "Impossibile spostare i tuoi dati da Docker. Controlla l'output qui sotto, poi riprova.",
+  "The computer runtime already running is too old. Update or quit it, then retry.":
+    "Il runtime dei computer già in esecuzione è troppo vecchio. Aggiornalo o chiudilo, poi riprova.",
+  "Your Rakazo data is in a different computer runtime. Quit the one running, then retry.":
+    "I tuoi dati Rakazo sono in un altro runtime dei computer. Chiudi quello in esecuzione, poi riprova.",
+  "Run Rakazo without Docker?": "Usare Rakazo senza Docker?",
+  "Your bots and data move over. Docker is stopped, not removed.":
+    "Bot e dati vengono spostati. Docker viene fermato, non rimosso.",
+  Move: "Sposta",
+  "Keep Docker": "Mantieni Docker",
+  "Nothing to install.": "Niente da installare.",
+  "Your data stays on this computer.": "I tuoi dati restano su questo computer.",
+  "Connect to a server you or your team already run.":
+    "Collegati a un server già gestito da te o dal tuo team.",
+  "Rakazo needs Docker Desktop to run on this computer.":
+    "Rakazo ha bisogno di Docker Desktop per girare su questo computer.",
+  "Rakazo needs Docker to run on this computer.":
+    "Rakazo ha bisogno di Docker per girare su questo computer.",
+  "Docker Desktop is a free app that runs Rakazo in the background. Install it and open it once.":
+    "Docker Desktop è un'app gratuita che esegue Rakazo in background. Installala e aprila una volta.",
+  "Install Docker Engine and start it.": "Installa Docker Engine e avvialo.",
+  "Download Docker Desktop": "Scarica Docker Desktop",
+  "Install Docker": "Installa Docker",
+  "Docker is installed but not running. Open it to continue.":
+    "Docker è installato ma non è in esecuzione. Aprilo per continuare.",
+  "Starting {app}…": "Avvio di {app}…",
+  "Waiting for Docker Desktop…": "In attesa di Docker Desktop…",
+  "Waiting for Docker…": "In attesa di Docker…",
+  "Docker is installed but not running. Start the Docker service to continue.":
+    "Docker è installato ma non è in esecuzione. Avvia il servizio Docker per continuare.",
 };
