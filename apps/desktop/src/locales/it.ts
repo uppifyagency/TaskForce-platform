@@ -78,7 +78,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Set up Rakazo": "Configura Rakazo",
   "Quit Rakazo": "Esci da Rakazo",
   "Welcome to Rakazo": "Benvenuto in Rakazo",
-  "Choose where Rakazo runs.": "Scegli dove gira Rakazo.",
+  "Choose where Rakazo runs.": "Scegli dove eseguire Rakazo.",
   Instance: "Istanza",
   "This computer": "Questo computer",
   "Existing instance": "Istanza esistente",
@@ -194,26 +194,26 @@ export const IT_MESSAGES: Record<string, string> = {
   Help: "Aiuto",
   "Keyboard Shortcuts": "Scorciatoie da tastiera",
   "Downloading Rakazo failed. Check the internet connection, then retry.":
-    "Download di Rakazo non riuscito. Controlla la connessione a internet, poi riprova.",
+    "Download di Rakazo non riuscito. Controlla la connessione internet, poi riprova.",
   "Could not move your data from Docker. Check the output below, then retry.":
     "Impossibile spostare i tuoi dati da Docker. Controlla l'output qui sotto, poi riprova.",
   "The computer runtime already running is too old. Update or quit it, then retry.":
-    "Il runtime dei computer già in esecuzione è troppo vecchio. Aggiornalo o chiudilo, poi riprova.",
+    "È già in esecuzione un runtime dei computer troppo vecchio. Aggiornalo o chiudilo, poi riprova.",
   "Your Rakazo data is in a different computer runtime. Quit the one running, then retry.":
     "I tuoi dati Rakazo sono in un altro runtime dei computer. Chiudi quello in esecuzione, poi riprova.",
   "Run Rakazo without Docker?": "Usare Rakazo senza Docker?",
   "Your bots and data move over. Docker is stopped, not removed.":
     "Bot e dati vengono spostati. Docker viene fermato, non rimosso.",
   Move: "Sposta",
-  "Keep Docker": "Mantieni Docker",
+  "Keep Docker": "Continua con Docker",
   "Nothing to install.": "Niente da installare.",
   "Your data stays on this computer.": "I tuoi dati restano su questo computer.",
   "Connect to a server you or your team already run.":
     "Collegati a un server già gestito da te o dal tuo team.",
   "Rakazo needs Docker Desktop to run on this computer.":
-    "Rakazo ha bisogno di Docker Desktop per girare su questo computer.",
+    "Rakazo ha bisogno di Docker Desktop per funzionare su questo computer.",
   "Rakazo needs Docker to run on this computer.":
-    "Rakazo ha bisogno di Docker per girare su questo computer.",
+    "Rakazo ha bisogno di Docker per funzionare su questo computer.",
   "Docker Desktop is a free app that runs Rakazo in the background. Install it and open it once.":
     "Docker Desktop è un'app gratuita che esegue Rakazo in background. Installala e aprila una volta.",
   "Install Docker Engine and start it.": "Installa Docker Engine e avvialo.",
