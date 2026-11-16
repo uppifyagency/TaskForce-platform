@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { BRAND } from "@rakazo/contracts/brand";
 import { Button, buttonVariants, Spinner } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
@@ -46,14 +47,13 @@ export function ComputersUnavailableHint({
     setProvider(initialProvider);
   }, [initialProvider]);
 
-  useEffect(() => {
-    if (phase !== "recovered") return;
-    const timer = window.setTimeout(() => {
+  useTimeout(
+    () => {
       onRecoveryDismissedRef.current?.();
       setPhase("idle");
-    }, 4000);
-    return () => window.clearTimeout(timer);
-  }, [phase]);
+    },
+    phase === "recovered" ? 4000 : null,
+  );
 
   const unavailable = computersAreUnavailable(provider);
 

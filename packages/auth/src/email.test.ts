@@ -234,7 +234,7 @@ describe("email languages", () => {
     const english = await welcomeEmail(user, "https://example.test/u");
     expect(english.subject).toBe("Welcome to Delera");
     expect(english.text).toContain("Hi Ana,");
-    expect(english.text).toContain("Delera also has apps for iPhone");
+    expect(english.text).toContain("Delera runs on iPhone");
   });
 
   it.each(Object.entries(CATALOGS))(
