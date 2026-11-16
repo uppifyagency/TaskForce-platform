@@ -24,25 +24,25 @@ export const IT_MESSAGES: Record<string, string> = {
   "Enter this code in Rakazo to confirm it's you:":
     "Inserisci questo codice in Rakazo per confermare la tua identità:",
   "Welcome to Rakazo": "Benvenuto in Rakazo",
-  "Thanks for signing up for Rakazo.": "Grazie per esserti registrato su Rakazo.",
-  "Rakazo also has apps for": "Rakazo ha anche app per",
-  "Questions or ideas?": "Domande o idee?",
-  "Join us on Discord": "Unisciti a noi su Discord",
-  "Rakazo is open source. If you like it,": "Rakazo è open source. Se ti piace,",
-  "a star on GitHub": "una stella su GitHub",
-  "helps others find it.": "aiuta gli altri a trovarlo.",
-  "Want to run it on your own servers?": "Vuoi eseguirlo sui tuoi server?",
-  "Self-host Rakazo": "Ospita Rakazo sul tuo server",
-  "Have any questions? Reply to this email.": "Hai domande? Rispondi a questa email.",
+  "Welcome to Rakazo. The people who get the most out of it do three things:":
+    "Benvenuto in Rakazo. Chi ne ottiene di più fa tre cose:",
+  "Get the apps": "Scarica le app",
+  "Rakazo runs on {platforms}, so your bots can reach you wherever you are.":
+    "Rakazo funziona su {platforms}, così i tuoi bot ti raggiungono ovunque tu sia.",
+  "Join the community": "Entra nella community",
+  "See what others are building, get help fast, and tell us what to build next on {discord}.":
+    "Guarda cosa costruiscono gli altri, ricevi aiuto in fretta e dicci cosa costruire dopo su {discord}.",
+  "Star us on GitHub": "Mettici una stella su GitHub",
+  "Rakazo is open source. {star} helps more people find it.":
+    "Rakazo è open source. {star} aiuta più persone a trovarlo.",
+  "A star on GitHub": "Una stella su GitHub",
+  "Questions? Just reply. I read every one.": "Domande? Rispondi pure. Le leggo tutte.",
   Unsubscribe: "Annulla iscrizione",
   "Invite a friend": "Invita un amico",
   "Invite a friend to Rakazo: they get {weeks} weeks free, and you earn a free month when they start a qualifying subscription with a new card.":
     "Invita un amico su Rakazo: riceve {weeks} settimane gratuite e tu guadagni un mese gratuito quando avvia un abbonamento idoneo con una nuova carta.",
   "Open Rakazo": "Apri Rakazo",
   "and choose Invite friends for your link.": "e scegli Invita amici per ottenere il tuo link.",
-  "Have any questions? Just reply to this email.": "Hai domande? Rispondi a questa email.",
-  "If you're enjoying Rakazo,": "Se ti piace Rakazo,",
-  "give us a star on GitHub": "mettici una stella su GitHub",
   "We received your Rakazo plugin": "Abbiamo ricevuto il tuo plugin Rakazo",
   "Thanks for submitting a plugin to the Rakazo marketplace.":
     "Grazie per aver inviato un plugin al catalogo Rakazo.",
