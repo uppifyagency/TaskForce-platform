@@ -15,6 +15,7 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { destroyBot } from "../child-bots.js";
 import type { ConnectorRegistry } from "../connector-registry.js";
 import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
 
@@ -30,6 +31,8 @@ export interface MaterializeDeps {
   prisma: PrismaClient;
   memory: Pick<MemoryStore, "commit">;
   connectors?: Pick<ConnectorRegistry, "managedProviders">;
+  /** What removing a bot needs. */
+  lifecycle: Parameters<typeof destroyBot>[0];
 }
 
 export interface MaterializedTeam {
@@ -43,8 +46,9 @@ export interface MaterializedTeam {
  * Makes the team a confirmed draft describes. Safe to run again after a crash at any line: each
  * step finds its result by a key the database enforces, or by a fact true only once the step is
  * done, and creates it only when absent. Each bot is its own transaction, so no transaction holds
- * a team. The caller holds a lease, because the group and the profile have no key a second
- * concurrent run would trip on.
+ * a team. A specialist an earlier try made for a member no longer in the draft is removed. The
+ * caller holds a lease, because the group and the profile have no key a second concurrent run
+ * would trip on.
  */
 export async function materializeTeam(
   deps: MaterializeDeps,
@@ -64,6 +68,27 @@ export async function materializeTeam(
     if (!roleId) throw new Error(`Company onboarding ${row.id} names an unknown role`);
     return { ...member, role: findRole(roleId) };
   });
+  const context: AdapterContext = {
+    operationId: `company-onboarding:${row.id}`,
+    traceId: `company-onboarding:${row.id}`,
+    spaceId: row.spaceId,
+    userId: row.userId,
+    signal,
+  };
+
+  const removed = await deps.prisma.bot.findMany({
+    where: {
+      spaceId: row.spaceId,
+      spawnKey: {
+        startsWith: specialistSpawnKey(row.id, ""),
+        notIn: members.map((member) => specialistSpawnKey(row.id, member.id)),
+      },
+    },
+  });
+  for (const bot of removed) {
+    signal.throwIfAborted();
+    await destroyBot(deps.lifecycle, bot, context, { deleteMemories: true });
+  }
 
   const instructions = chiefInstructions({ team: members });
   const chief = await repos.createBot(actor, {
@@ -110,13 +135,6 @@ export async function materializeTeam(
     }));
 
   signal.throwIfAborted();
-  const context: AdapterContext = {
-    operationId: `company-onboarding:${row.id}`,
-    traceId: `company-onboarding:${row.id}`,
-    spaceId: row.spaceId,
-    userId: row.userId,
-    signal,
-  };
   try {
     await deps.memory.commit(
       {

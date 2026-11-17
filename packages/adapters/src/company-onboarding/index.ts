@@ -36,7 +36,7 @@ import { bestEffort } from "@rakazo/logging";
 import type { ConnectorRegistry } from "../connector-registry.js";
 import { wakeRun } from "../wake-run.js";
 import { teamReadyPrompt } from "./company-team.prompt.js";
-import type { MaterializedTeam } from "./materialize.js";
+import type { MaterializeDeps, MaterializedTeam } from "./materialize.js";
 import { materializeTeam } from "./materialize.js";
 import type { ProposalOutcome } from "./proposal.js";
 import { proposeCompany } from "./proposal.js";
@@ -76,6 +76,7 @@ export interface CompanyOnboardingDeps {
   runtime: AgentRuntime;
   memory: Pick<MemoryStore, "commit">;
   connectors?: Pick<ConnectorRegistry, "managedProviders">;
+  lifecycle: MaterializeDeps["lifecycle"];
   resolveModel: (scope: { userId: string; spaceId: string }) => Promise<AgentRunRequest["model"]>;
   /** Tests read fixtures; production reads the web. */
   readSite?: (websiteUrl: string, signal: AbortSignal) => Promise<SitePage[]>;
@@ -323,7 +324,8 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         if (attempt) throw new RetryJobLaterError(LEASE_TTL_MS, { cause: error });
         return;
       }
-      // Back to the review screen; confirming again finds what was already made.
+      // Back to the review screen. Confirming again reuses the bots made for members still in the
+      // draft and removes the rest.
       await handOff(row.id, attempt, error, async () => {
         const { count } = await prisma.companyOnboarding.updateMany({
           where: { id: row.id, status: "confirming" },

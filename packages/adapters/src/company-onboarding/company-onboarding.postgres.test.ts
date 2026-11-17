@@ -146,6 +146,7 @@ describePostgres("company onboarding (PostgreSQL)", () => {
 
   function service(overrides: Partial<CompanyOnboardingDeps> = {}) {
     const jobs = {
+      cancel: vi.fn(async () => {}),
       enqueue: vi.fn(async () => {}),
       enqueueIn: vi.fn(async () => {}),
       cancelIn: vi.fn(async () => {}),
@@ -164,6 +165,7 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       readSite: async () => PAGES,
       memory: sharedMemory(),
       connectors: { managedProviders: () => [catalogProvider] as never },
+      lifecycle: { prisma, sandbox: {} as never, home: {} as never, jobs: jobs as never },
       ...overrides,
     });
     return { company, jobs, events };
@@ -531,6 +533,40 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     expect(await runAsTenant(actor, () => company.read(actor))).toMatchObject({
       status: "confirmed",
     });
+  });
+
+  it("removes what an earlier failed confirm made for members no longer in the team", async () => {
+    const actor = await space();
+    let failures = 2;
+    const memory = sharedMemory();
+    const flaky: MemoryCommitter = {
+      commit: async (request, context) => {
+        if (failures-- > 0) throw new Error("database went away");
+        return memory.commit(request, context);
+      },
+    };
+    const { company, view } = await proposed(actor, { memory: flaky });
+    await runAsTenant(actor, () =>
+      company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+    );
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    await expect(
+      runAsTenant(actor, () => company.advance(row.id, { number: 3, max: 3 })),
+    ).rejects.toThrow("database went away");
+    expect((await teamOf(actor)).bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia", "Marco"]);
+
+    const fewer = { ...view.draft, team: view.draft.team.slice(0, 1) };
+    const confirmed = await runAsTenant(actor, () =>
+      company.confirm(actor, { analysisId: view.analysisId, draft: fewer }),
+    );
+    if (confirmed.status !== "confirmed") throw new Error(`not confirmed: ${confirmed.status}`);
+    const { bots, groups } = await teamOf(actor);
+    expect(bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia"]);
+    expect(groups).toEqual([
+      { id: confirmed.groupId, members: bots.map((bot) => ({ botId: bot.id })) },
+    ]);
   });
 
   it("goes back to the review after the last try fails", async () => {
