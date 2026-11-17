@@ -507,3 +507,20 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
   };
   return service;
 }
+
+const SitePagesSchema = z.array(z.object({ url: z.string(), title: z.string(), text: z.string() }));
+
+/** The pages a confirmed onboarding kept for this Space; none in any other state. */
+export async function readCompanyPages(prisma: PrismaClient, spaceId: string): Promise<SitePage[]> {
+  const row = await prisma.companyOnboarding.findFirst({
+    where: { spaceId, status: "confirmed" },
+    select: { id: true, pages: true },
+  });
+  if (!row) return [];
+  return readJsonColumn(
+    SitePagesSchema,
+    row.pages,
+    { table: "company_onboardings", column: "pages", id: row.id },
+    { fallback: [] },
+  );
+}
