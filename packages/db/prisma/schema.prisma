@@ -681,6 +681,7 @@ model Space {
   taughtSkills                TaughtSkill[]
   agentSkills                 AgentSkill[]
   agentImports                AgentImport[]
+  companyOnboarding           CompanyOnboarding?
   connections                 Connection[]
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
@@ -1617,6 +1618,35 @@ model BotEmailMessage {
 
 /// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
 /// deleting a bot or spreading bots over Spaces never resets what its owner has sent.
+/// A Space's company onboarding: the submission, what the server read and proposed, and the team
+/// confirm made. Written only by the company onboarding module in packages/adapters.
+model CompanyOnboarding {
+  id          String   @id @default(cuid())
+  spaceId     String   @unique
+  space       Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// The member who last submitted or confirmed: pays for the model call and owns the bots.
+  userId      String
+  /// reading | failed | proposed | confirming | confirmed
+  status      String
+  /// Names one submission, so work for a replaced one settles nothing.
+  analysisId  String
+  websiteUrl  String
+  description String
+  language    String
+  /// What the site reader kept: [{ url, title, text }].
+  pages       Json     @default("[]")
+  /// The proposal while proposed; the person's edit from confirming on.
+  draft       Json?
+  chiefBotId  String?
+  groupId     String?
+  /// The roster by role: [{ memberId, roleId, botId }].
+  team        Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("company_onboardings")
+}
+
 model BotEmailSend {
   id     String   @id @default(cuid())
   userId String

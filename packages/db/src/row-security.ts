@@ -134,6 +134,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "AgentSkillSpace",
   "CapabilityInstallSpace",
   "AgentImport",
+  "CompanyOnboarding",
   "Bot",
   "Run",
   "Task",

@@ -103,6 +103,18 @@ function rowsFor(t: Tenant, tag: string): Array<[string, Record<string, unknown>
     ],
     ["userVoiceCredential", { userId: t.userId, provider: "p", secretId: t.personalSecretId }],
     ["trustedLinkSite", { userId: t.userId, site: `${tag}.example.test` }],
+    [
+      "companyOnboarding",
+      {
+        spaceId: t.spaceId,
+        userId: t.userId,
+        status: "reading",
+        analysisId: `analysis-${tag}`,
+        websiteUrl: "https://example.test",
+        description: "d",
+        language: "en",
+      },
+    ],
     ["spendingLimit", { userId: t.userId, amount: 100, currency: "usd", period: "month" }],
     [
       "payment",

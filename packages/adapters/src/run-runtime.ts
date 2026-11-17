@@ -14,6 +14,7 @@ import { auditLogConfig, createAuditLogReconciler } from "./audit-forwarding.js"
 import { createBackgroundJobHandlers } from "./background-job-handlers.js";
 import { cliModelRuntime } from "./cli-models/runtime.js";
 import { reconcileCloudAgents } from "./cloud-agent-service.js";
+import { createCompanyOnboarding } from "./company-onboarding/index.js";
 import type { ComposioProvider } from "./composio-connector.js";
 import { ComposioConnector, isComposioEnabled } from "./composio-connector.js";
 import { createIdleComputerSweeper } from "./computer-idle.js";
@@ -282,6 +283,7 @@ export function createRunRuntime(
     messagingDelivery,
     web: createWebProvider(),
   });
+  const companyOnboarding = createCompanyOnboarding({ prisma: deps.prisma });
   const jobHandlers = createBackgroundJobHandlers({
     executor,
     prisma: deps.prisma,
@@ -307,7 +309,7 @@ export function createRunRuntime(
     mediaGeneration: deps.mediaGeneration,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
   });
-  return { runtime, executor, jobHandlers, messagingDelivery, teamChat };
+  return { runtime, executor, jobHandlers, messagingDelivery, teamChat, companyOnboarding };
 }
 
 type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];

@@ -94,6 +94,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     ownerRelation: "bot",
     searchTokens: true,
   },
+  /** The company's own words and its site's text. The website address stays a plain lookup. */
+  CompanyOnboarding: {
+    table: "company_onboardings",
+    fields: { description: {}, draft: { plainKeys: new Set() }, pages: { plainKeys: new Set() } },
+    space: { column: "spaceId" },
+    ownerRelation: "space",
+  },
 };
 
 /** Rows whose id → space mapping the ring learns from results, for child writes. */

@@ -19,7 +19,8 @@ interface TableSpec {
     | "memoryDocument"
     | "memoryRevision"
     | "thread"
-    | "botEmailMessage";
+    | "botEmailMessage"
+    | "companyOnboarding";
   /** Scans return them in this order as `values`. */
   columns: string[];
   json: boolean;
@@ -123,6 +124,30 @@ const TABLES: TableSpec[] = [
       Prisma.sql`UPDATE bot_email_messages SET "fromAddress" = ${row.fromAddress as string},
         "fromName" = ${row.fromName as string}, subject = ${row.subject as string},
         text = ${row.text as string}, "searchTokens" = NULL WHERE id = ${id}`,
+  },
+  {
+    model: "CompanyOnboarding",
+    delegate: "companyOnboarding",
+    columns: ["description"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(description) AS values, "spaceId", "spaceId" AS owner
+      FROM company_onboardings WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE company_onboardings SET description = ${row.description as string} WHERE id = ${id}`,
+  },
+  {
+    model: "CompanyOnboarding",
+    delegate: "companyOnboarding",
+    columns: ["draft", "pages"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, CASE WHEN draft IS NULL THEN jsonb_build_array(pages)
+        ELSE jsonb_build_array(draft, pages) END AS values, "spaceId", "spaceId" AS owner
+      FROM company_onboardings WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE company_onboardings SET draft = ${row.draft === null ? null : JSON.stringify(row.draft)}::jsonb,
+        pages = ${JSON.stringify(row.pages)}::jsonb WHERE id = ${id}`,
   },
 ];
 
@@ -360,6 +385,9 @@ export async function contentEncryptionStatus(
     SELECT 'bot_email_messages', count(*), count(*) FILTER (WHERE NOT (text LIKE 'rkz1:%'
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))
       FROM bot_email_messages
+    UNION ALL
+    SELECT 'company_onboardings', count(*), count(*) FILTER (WHERE description NOT LIKE 'rkz1:%')
+      FROM company_onboardings
   `;
   const keys = await prisma.spaceKey.groupBy({ by: ["masterKeyId"], _count: { _all: true } });
   return {

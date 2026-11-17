@@ -13,6 +13,7 @@ import type {
 import type {
   CloudAgentConnection,
   CodexLiveCatalog,
+  CompanyOnboardingService,
   ComposioProvider,
   ConnectorRegistry,
   FaviconResolver,
@@ -133,6 +134,7 @@ export interface RouterDeps {
   email?: TransactionalEmailProvider;
   onEmailError?: (error: unknown) => void;
   speechSummary?: VoiceDeps["speechSummary"];
+  companyOnboarding?: CompanyOnboardingService;
   env: {
     /** Domain of bots' email addresses; unset when this server receives no email. */
     inboundEmailDomain?: string;
@@ -162,6 +164,7 @@ export interface RouterDeps {
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
+    companyOnboardingEnabled?: boolean;
     mcpStdioEnabled?: boolean;
     mcpStdioAllowedCommands?: string[];
   };

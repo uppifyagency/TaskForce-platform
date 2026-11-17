@@ -7,6 +7,7 @@ import {
   promptFocus,
   startOnboarding,
 } from "../onboarding.js";
+import { companyOnboardingRoutes } from "./company-onboarding.js";
 import type { RouterContext } from "./context.js";
 
 export function onboardingRoutes(ctx: RouterContext) {
@@ -66,6 +67,7 @@ export function onboardingRoutes(ctx: RouterContext) {
         );
         return { ok: true as const };
       }),
+      ...companyOnboardingRoutes(ctx),
     },
     integrationSetup: {
       get: authed.integrationSetup.get.handler(() => ({

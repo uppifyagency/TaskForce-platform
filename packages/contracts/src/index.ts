@@ -16,6 +16,7 @@ export * from "./bot-settings-layout.js";
 export * from "./bot-template.js";
 export * from "./builtin-tools.js";
 export * from "./client-build.js";
+export * from "./company-onboarding.js";
 export * from "./computer.js";
 export * from "./connection-setup-error.js";
 export * from "./connector-errors.js";
