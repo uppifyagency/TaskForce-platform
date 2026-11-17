@@ -3,7 +3,7 @@ import type { RouterContext } from "./context.js";
 
 export function companyOnboardingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
-  const company = deps.env.companyOnboardingEnabled ? deps.companyOnboarding : undefined;
+  const company = deps.env?.companyOnboardingEnabled ? deps.companyOnboarding : undefined;
   // A write on a server that has it off does not exist, like the calls procedures.
   const offered = () => {
     if (!company) throw new ORPCError("NOT_FOUND");
