@@ -97,6 +97,8 @@ export * from "./remote-images.js";
 export * from "./response-bytes.js";
 export * from "./retry.js";
 export * from "./retry-policy.js";
+export * from "./role-catalog.js";
+export * from "./role-catalog.prompt.js";
 export * from "./room-settings.js";
 export * from "./routine-dispatch.js";
 export * from "./routine-draft.js";
