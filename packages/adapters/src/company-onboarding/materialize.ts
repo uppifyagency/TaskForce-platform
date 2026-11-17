@@ -36,8 +36,6 @@ export interface MaterializeDeps {
 export interface MaterializedTeam {
   chief: { id: string; threadId: string };
   groupId: string;
-  /** The roster by role that later work reads. */
-  team: { memberId: string; roleId: string; botId: string }[];
   /** `app_connect` cards for apps the team works with and the person has not connected. */
   appCards: MessageBlock[];
 }
@@ -84,7 +82,7 @@ export async function materializeTeam(
     data: { instructions },
   });
 
-  const team: MaterializedTeam["team"] = [];
+  const botIds = [chief.id];
   for (const member of members) {
     signal.throwIfAborted();
     const bot = await repos.createBot(actor, {
@@ -98,11 +96,10 @@ export async function materializeTeam(
       notifyOnFinish: true,
       spawnKey: specialistSpawnKey(row.id, member.id),
     });
-    team.push({ memberId: member.id, roleId: member.role.id, botId: bot.id });
+    botIds.push(bot.id);
   }
 
   signal.throwIfAborted();
-  const botIds = [chief.id, ...team.map((member) => member.botId)];
   const groups = createGroupRepos(deps.prisma);
   const existing = (await groups.listGroups(actor)).find((group) =>
     botIds.every((id) => group.members.some((member) => member.botId === id)),
@@ -146,7 +143,7 @@ export async function materializeTeam(
     context,
     members.map((member) => member.role),
   );
-  return { chief: { id: chief.id, threadId: chief.threadId }, groupId: group.id, team, appCards };
+  return { chief: { id: chief.id, threadId: chief.threadId }, groupId: group.id, appCards };
 }
 
 /** One card per app capability the team needs, for the best catalog app not yet connected. */

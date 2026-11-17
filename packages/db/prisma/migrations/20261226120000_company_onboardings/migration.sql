@@ -11,7 +11,6 @@ CREATE TABLE "company_onboardings" (
     "draft" JSONB,
     "chiefBotId" TEXT,
     "groupId" TEXT,
-    "team" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 

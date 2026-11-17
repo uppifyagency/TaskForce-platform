@@ -1637,8 +1637,6 @@ model CompanyOnboarding {
   draft       Json?
   chiefBotId  String?
   groupId     String?
-  /// The roster by role: [{ memberId, roleId, botId }].
-  team        Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

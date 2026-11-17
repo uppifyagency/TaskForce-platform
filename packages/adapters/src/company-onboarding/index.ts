@@ -249,12 +249,7 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
     const committed = await prisma.$transaction(async (tx) => {
       const { count } = await tx.companyOnboarding.updateMany({
         where: { id: row.id, status: "confirming" },
-        data: {
-          status: "confirmed",
-          chiefBotId: made.chief.id,
-          groupId: made.groupId,
-          team: made.team,
-        },
+        data: { status: "confirmed", chiefBotId: made.chief.id, groupId: made.groupId },
       });
       if (count !== 1) return undefined;
       let seq: number | undefined;
