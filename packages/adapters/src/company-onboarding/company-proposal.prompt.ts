@@ -1,4 +1,4 @@
-import type { RoleDefinition } from "@rakazo/core";
+import type { RoleDefinition } from "@rakazo/core/company";
 import type { SitePage } from "./site-reader.js";
 
 /** Asked of the model; the person can add more, up to the group limit. */

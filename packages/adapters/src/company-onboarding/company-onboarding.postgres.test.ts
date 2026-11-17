@@ -7,7 +7,7 @@ import {
   TransientModelError,
 } from "@rakazo/adapter-kit";
 import type { Actor, CompanyOnboarding } from "@rakazo/contracts";
-import { readyDraft } from "@rakazo/core";
+import { readyDraft } from "@rakazo/core/company";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {

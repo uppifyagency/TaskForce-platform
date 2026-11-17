@@ -2,18 +2,16 @@ import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { Actor, CompanyDraft, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
 import { GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import type { RoleDefinition } from "@rakazo/core";
+import { appConnectCard, deadlineSignal, matchConnectedAppCatalog } from "@rakazo/core";
+import type { RoleDefinition } from "@rakazo/core/company";
 import {
   APP_CAPABILITY_SLUGS,
-  appConnectCard,
   chiefInstructions,
-  deadlineSignal,
   findRole,
-  matchConnectedAppCatalog,
   parseRoleId,
   specialistInstructions,
   teamAppCapabilities,
-} from "@rakazo/core";
+} from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";

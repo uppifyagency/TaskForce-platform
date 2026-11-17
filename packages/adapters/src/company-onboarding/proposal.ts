@@ -9,8 +9,8 @@ import {
   COMPANY_SUMMARY_MAX,
   COMPANY_SUMMARY_MIN,
 } from "@rakazo/contracts";
-import type { RoleDefinition } from "@rakazo/core";
-import { findRole, newCompanyMemberId, parseRoleId, ROLE_CATALOG } from "@rakazo/core";
+import type { RoleDefinition } from "@rakazo/core/company";
+import { findRole, newCompanyMemberId, parseRoleId, ROLE_CATALOG } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";

@@ -6,7 +6,7 @@ import {
   COMPANY_PERSONALITY_MAX,
   COMPANY_WEBSITE_MAX,
 } from "@rakazo/contracts";
-import type { RoleId } from "@rakazo/core";
+import type { RoleId } from "@rakazo/core/company";
 import {
   addMember,
   canAddMember,
@@ -16,7 +16,7 @@ import {
   removeMember,
   updateMember,
   updateProfile,
-} from "@rakazo/core";
+} from "@rakazo/core/company";
 import { Button, Disclosure, Input, OptionSelect, Textarea } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";

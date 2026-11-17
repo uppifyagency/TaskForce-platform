@@ -1,4 +1,4 @@
-import { ROLE_IDS, readyDraft } from "@rakazo/core";
+import { ROLE_IDS, readyDraft } from "@rakazo/core/company";
 import { describe, expect, it } from "vitest";
 import { companyProposalPrompt, PROPOSED_SPECIALISTS_MAX } from "./company-proposal.prompt.js";
 import { ModelProposalSchema, normalizeProposal } from "./proposal.js";

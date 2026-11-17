@@ -20,7 +20,8 @@ import type {
   ConfirmCompanyInput,
 } from "@rakazo/contracts";
 import { CompanyDraftSchema } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, displayName, ROLE_CATALOG, readyDraft } from "@rakazo/core";
+import { ClientError, deadlineSignal, displayName } from "@rakazo/core";
+import { ROLE_CATALOG, readyDraft } from "@rakazo/core/company";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -176,6 +177,15 @@ type AnalysisRow = {
   language: string;
 };
 
+type TeamRow = {
+  id: string;
+  spaceId: string;
+  userId: string;
+  websiteUrl: string;
+  draft: unknown;
+  pages: unknown;
+};
+
 export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnboardingService {
   const { prisma } = deps;
   const readSite = deps.readSite ?? readCompanySite;
@@ -221,15 +231,6 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
       }
     }
   }
-
-  type TeamRow = {
-    id: string;
-    spaceId: string;
-    userId: string;
-    websiteUrl: string;
-    draft: unknown;
-    pages: unknown;
-  };
 
   /** One transaction ends it: confirmed, the app cards, the Chief's first turn, no backup. */
   async function settleTeam(row: TeamRow, draft: CompanyDraft, made: MaterializedTeam) {
