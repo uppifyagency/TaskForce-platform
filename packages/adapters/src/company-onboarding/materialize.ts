@@ -17,7 +17,6 @@ import { createGroupRepos, createRepos } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { ConnectorRegistry } from "../connector-registry.js";
 import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
-import type { SitePage } from "./site-reader.js";
 
 /** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
 export const CHIEF_SPAWN_KEY = "onboarding:first";
@@ -51,7 +50,6 @@ export async function materializeTeam(
   deps: MaterializeDeps,
   row: { id: string; spaceId: string; userId: string; websiteUrl: string },
   draft: CompanyDraft,
-  pages: readonly SitePage[],
   signal: AbortSignal,
 ): Promise<MaterializedTeam> {
   const actor: Actor = {
@@ -124,11 +122,7 @@ export async function materializeTeam(
       {
         scope: "user",
         path: COMPANY_PROFILE_PATH,
-        content: companyProfileDocument({
-          profile: draft.profile,
-          websiteUrl: row.websiteUrl,
-          pages,
-        }),
+        content: companyProfileDocument({ profile: draft.profile, websiteUrl: row.websiteUrl }),
         expectedRevision: 0,
       },
       context,

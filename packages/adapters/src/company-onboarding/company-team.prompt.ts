@@ -1,47 +1,18 @@
 import type { CompanyProfile } from "@rakazo/contracts";
-import type { SitePage } from "./site-reader.js";
 
 export const COMPANY_PROFILE_PATH = "company/profile.md";
 /** Well under what a bot's own shared-memory save may write, so a bot can rewrite it whole. */
 const COMPANY_PROFILE_MAX_CHARS = 3_500;
 
 /**
- * The shared memory document confirm writes once. Memory owns it from then on: people edit it in
+ * The shared memory document confirm writes once, from only what the person saw and could edit,
+ * so no page text reaches every bot unread. Memory owns it from then on: people edit it in
  * Settings, bots may update it, and its history keeps every earlier text.
  */
-export function companyProfileDocument(input: {
-  profile: CompanyProfile;
-  websiteUrl: string;
-  pages: readonly Pick<SitePage, "url" | "title">[];
-}): string {
+export function companyProfileDocument(input: { profile: CompanyProfile; websiteUrl: string }) {
   const { profile } = input;
-  const field = (label: string, value: string) => (value ? [`${label}: ${value}`] : []);
-  const text = [
-    `# ${profile.name}`,
-    "",
-    profile.summary,
-    "",
-    ...field("Industry", profile.industry),
-    ...field("Audience", profile.audience),
-    ...field("Tone", profile.tone),
-    `Website: ${input.websiteUrl}`,
-    ...(profile.uncertainties.length
-      ? [
-          "",
-          "## Not yet known",
-          "Ask before assuming any of these:",
-          ...profile.uncertainties.map((item) => `- ${item}`),
-        ]
-      : []),
-    ...(input.pages.length
-      ? [
-          "",
-          "## Pages read at setup",
-          ...input.pages.map((page) => `- ${page.title || page.url}: ${page.url}`),
-        ]
-      : []),
-  ].join("\n");
-  return text.slice(0, COMPANY_PROFILE_MAX_CHARS);
+  const text = [`# ${profile.name}`, "", profile.summary, "", `Website: ${input.websiteUrl}`];
+  return text.join("\n").slice(0, COMPANY_PROFILE_MAX_CHARS);
 }
 
 /** The Chief's first turn once the team exists: the hidden prompt of a `created` run. */

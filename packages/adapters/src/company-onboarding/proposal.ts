@@ -34,10 +34,6 @@ export type ProposalOutcome =
 export const ModelProposalSchema = z.object({
   companyName: z.string().default(""),
   summary: z.string().default(""),
-  industry: z.string().default(""),
-  audience: z.string().default(""),
-  tone: z.string().default(""),
-  uncertainties: z.array(z.string()).default([]),
   colleagues: z
     .array(
       z.object({
@@ -177,10 +173,6 @@ export function defaultDraft(context: DraftContext): CompanyDraft {
     profile: {
       name: companyName(context),
       summary: clip(context.description, COMPANY_SUMMARY_MAX),
-      industry: "",
-      audience: "",
-      tone: "",
-      uncertainties: [],
     },
     team: defaultTeam(),
   };
@@ -204,13 +196,6 @@ export function normalizeProposal(proposal: ModelProposal, context: DraftContext
         summary.length >= COMPANY_SUMMARY_MIN
           ? summary
           : clip(context.description, COMPANY_SUMMARY_MAX),
-      industry: clip(proposal.industry, 200),
-      audience: clip(proposal.audience, 500),
-      tone: clip(proposal.tone, 300),
-      uncertainties: proposal.uncertainties
-        .map((item) => clip(item, 300))
-        .filter(Boolean)
-        .slice(0, 8),
     },
     team: team.length ? team : defaultTeam(),
   };

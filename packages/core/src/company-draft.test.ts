@@ -14,10 +14,6 @@ const draft: CompanyDraft = {
   profile: {
     name: "Acme Bakery",
     summary: "A family bakery in the old town since 1952.",
-    industry: "",
-    audience: "",
-    tone: "",
-    uncertainties: [],
   },
   team: [{ id: "member01", roleId: "designer", name: "Ada", personality: "" }],
 };

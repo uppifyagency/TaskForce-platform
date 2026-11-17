@@ -34,7 +34,6 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import * as z from "zod";
 import type { ConnectorRegistry } from "../connector-registry.js";
 import { wakeRun } from "../wake-run.js";
 import { teamReadyPrompt } from "./company-team.prompt.js";
@@ -70,8 +69,6 @@ const MATERIALIZE_TIMEOUT_MS = 60_000;
 const BACKUP_MARGIN_MS = 30_000;
 const RETRY_DELAY_MS = 15_000;
 const LEASE_TTL_MS = 30_000;
-
-const SitePagesSchema = z.array(z.object({ url: z.string(), title: z.string(), text: z.string() }));
 
 export interface CompanyOnboardingDeps {
   prisma: PrismaClient;
@@ -183,7 +180,6 @@ type TeamRow = {
   userId: string;
   websiteUrl: string;
   draft: unknown;
-  pages: unknown;
 };
 
 export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnboardingService {
@@ -291,19 +287,22 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
   }
 
   async function materializeRow(row: TeamRow, attempt: BackgroundJobAttempt | undefined) {
-    const column = (name: string) => ({ table: "company_onboardings", column: name, id: row.id });
     const draft = readyDraft(
-      readJsonColumn(CompanyDraftSchema, row.draft, column("draft"), "reject"),
+      readJsonColumn(
+        CompanyDraftSchema,
+        row.draft,
+        { table: "company_onboardings", column: "draft", id: row.id },
+        "reject",
+      ),
     );
     if (!draft) throw new Error(`Company onboarding ${row.id} holds a draft confirm cannot build`);
-    const pages = readJsonColumn(SitePagesSchema, row.pages, column("pages"), { fallback: [] });
     try {
       await withLease(
         prisma,
         companyOnboardingJobKey(row.id),
         { ttlMs: LEASE_TTL_MS },
         async (lease) =>
-          settleTeam(row, draft, await materializeTeam(deps, row, draft, pages, lease.signal)),
+          settleTeam(row, draft, await materializeTeam(deps, row, draft, lease.signal)),
       );
     } catch (error) {
       // The holder settles and signals.
@@ -448,7 +447,6 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
           description: true,
           language: true,
           draft: true,
-          pages: true,
         },
       });
       if (row?.status === "reading") await analyzeRow(row, attempt);

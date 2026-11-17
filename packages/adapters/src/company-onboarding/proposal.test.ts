@@ -15,7 +15,7 @@ describe("normalizeProposal", () => {
       ModelProposalSchema.parse({
         companyName: "",
         summary: "Short.",
-        uncertainties: ["", "Prices"],
+        industry: "Bakery",
         colleagues: [
           ...ROLE_IDS.map((roleId) => ({ roleId, name: "X" })),
           { roleId: "designer", name: "Twice" },
@@ -23,11 +23,7 @@ describe("normalizeProposal", () => {
       }),
       context,
     );
-    expect(draft.profile).toMatchObject({
-      name: "acme.example",
-      summary: context.description,
-      uncertainties: ["Prices"],
-    });
+    expect(draft.profile).toEqual({ name: "acme.example", summary: context.description });
     expect(draft.team).toHaveLength(PROPOSED_SPECIALISTS_MAX);
     expect(draft.team[0]).toMatchObject({ roleId: ROLE_IDS[0], name: "Social media" });
     expect(readyDraft(draft)).toEqual(draft);

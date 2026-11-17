@@ -48,10 +48,6 @@ const PROPOSED: CompanyOnboarding = {
     profile: {
       name: "Forno Acme",
       summary: "A family bakery in the old town that bakes bread every morning.",
-      industry: "",
-      audience: "",
-      tone: "",
-      uncertainties: [],
     },
     team: [{ id: "member01", roleId: "designer", name: "Marco", personality: "" }],
   },

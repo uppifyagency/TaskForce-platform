@@ -222,9 +222,10 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       { status: "proposed" }
     >;
     expect(view.status).toBe("proposed");
-    expect(view.draft.profile).toMatchObject({
+    // Only what the review screen shows: the rest of the answer is page text the person never sees.
+    expect(view.draft.profile).toEqual({
       name: "Forno Acme",
-      uncertainties: ["Opening hours"],
+      summary: "Forno Acme is a family bakery in the old town that bakes bread every morning.",
     });
     expect(view.draft.team.map((member) => [member.roleId, member.name])).toEqual([
       ["social-media", "Giulia"],
@@ -434,8 +435,9 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       { id: confirmed.groupId, members: bots.map((bot) => ({ botId: bot.id })) },
     ]);
     expect(profiles).toHaveLength(1);
-    expect(profiles[0]!.content).toContain("# Forno Acme");
-    expect(profiles[0]!.content).toContain("- Opening hours");
+    expect(profiles[0]!.content).toBe(
+      ["# Forno Acme", "", draft.profile.summary, "", "Website: https://acme.example/"].join("\n"),
+    );
     expect(runs).toHaveLength(1);
     expect(runs[0]!.botId).toBe(confirmed.chiefBotId);
     expect(runs[0]!.task.prompt).toContain("first goal");

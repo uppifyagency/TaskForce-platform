@@ -25,11 +25,6 @@ export type CompanyInput = z.infer<typeof CompanyInputSchema>;
 export const CompanyProfileSchema = z.object({
   name: z.string().trim().min(1).max(COMPANY_NAME_MAX),
   summary: z.string().trim().min(COMPANY_SUMMARY_MIN).max(COMPANY_SUMMARY_MAX),
-  industry: z.string().trim().max(200),
-  audience: z.string().trim().max(500),
-  tone: z.string().trim().max(300),
-  /** What the website and description did not settle. */
-  uncertainties: z.array(z.string().trim().min(1).max(300)).max(8),
 });
 export type CompanyProfile = z.infer<typeof CompanyProfileSchema>;
 
