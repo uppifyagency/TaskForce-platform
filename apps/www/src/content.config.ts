@@ -1,8 +1,8 @@
 import { defineCollection } from "astro:content";
-import { glob } from "astro/loaders";
-import { z } from "astro/zod";
 import { readFile } from "node:fs/promises";
 import { brandText } from "@rakazo/contracts/brand";
+import { glob } from "astro/loaders";
+import { z } from "astro/zod";
 import { DOCS_SLUGS } from "./docs";
 import { rewriteDocsLinks } from "./docs-links";
 import { DOCS_ONLY } from "./site";
