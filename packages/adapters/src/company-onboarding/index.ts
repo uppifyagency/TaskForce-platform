@@ -34,6 +34,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { ConnectorRegistry } from "../connector-registry.js";
+import { UnavailableModelForAuthError } from "../model-selection.js";
 import { wakeRun } from "../wake-run.js";
 import { teamReadyPrompt } from "./company-team.prompt.js";
 import type { MaterializeDeps, MaterializedTeam } from "./materialize.js";
@@ -239,19 +240,35 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
     }
   }
 
-  /** One transaction ends it: confirmed, the app cards, the Chief's first turn, no backup. */
-  async function settleTeam(row: TeamRow, draft: CompanyDraft, made: MaterializedTeam) {
+  /** Under the same conditions as a new bot's intro: never scripted, never without a model. */
+  async function canStartChiefTurn(row: TeamRow) {
+    if (deps.runtime.describe().capabilities.scripted) return false;
+    try {
+      await deps.resolveModel({ userId: row.userId, spaceId: row.spaceId });
+      return true;
+    } catch (error) {
+      if (error instanceof UnavailableModelForAuthError) return false;
+      throw error;
+    }
+  }
+
+  async function chiefTurnPrompt(row: TeamRow, draft: CompanyDraft) {
     const user = await prisma.user.findUnique({
       where: { id: row.userId },
       select: { name: true },
     });
-    const prompt = teamReadyPrompt({
+    return teamReadyPrompt({
       userName: displayName(user?.name, ""),
       team: draft.team.map((member) => ({
         name: member.name,
         title: ROLE_CATALOG.find((role) => role.id === member.roleId)?.title ?? member.roleId,
       })),
     });
+  }
+
+  /** One transaction ends it: confirmed, the app cards, the Chief's first turn, no backup. */
+  async function settleTeam(row: TeamRow, draft: CompanyDraft, made: MaterializedTeam) {
+    const prompt = (await canStartChiefTurn(row)) ? await chiefTurnPrompt(row, draft) : undefined;
     const target = { spaceId: row.spaceId, botId: made.chief.id, threadId: made.chief.threadId };
     const committed = await prisma.$transaction(async (tx) => {
       const { count } = await tx.companyOnboarding.updateMany({
@@ -274,6 +291,14 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
           })
         ).seq;
       }
+      await deps.jobs.cancelIn(tx, companyOnboardingJobKey(row.id));
+      // A Chief the person already had may have had its first turn, and a bot gets only one.
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+      if (
+        !prompt ||
+        (await tx.run.findFirst({ where: { botId: target.botId }, select: { id: true } }))
+      )
+        return { seq };
       const task = await tx.task.create({
         data: { ...target, userId: row.userId, prompt, status: "queued" },
       });
@@ -287,12 +312,11 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         },
         select: { id: true },
       });
-      await deps.jobs.cancelIn(tx, companyOnboardingJobKey(row.id));
       return { runId: run.id, seq };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
     if (!committed) return;
     if (committed.seq !== undefined) await deps.events.notify(target.threadId, committed.seq);
-    await wakeRun(deps.jobs, committed.runId);
+    if (committed.runId) await wakeRun(deps.jobs, committed.runId);
     await deps.events.publishRosterChange?.({ spaceIds: [row.spaceId] });
     await deps.events.publishSpaceChange?.(row.spaceId, "company");
   }

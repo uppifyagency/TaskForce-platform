@@ -20,6 +20,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { UnavailableModelForAuthError } from "../model-selection.js";
 import type { CompanyOnboardingDeps } from "./index.js";
 import { CompanyOnboardingConflictError, createCompanyOnboarding } from "./index.js";
 import type { SitePage } from "./site-reader.js";
@@ -658,6 +659,55 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       }),
     );
     expect((await teamOf(other)).bots[0]!.instructions).toBe("Mine.");
+  });
+
+  it("starts no first turn without a model, nor a second one for a Chief that had one", async () => {
+    const actor = await space();
+    const offline = await proposed(actor, {
+      resolveModel: async () => {
+        throw new UnavailableModelForAuthError("No model");
+      },
+    });
+    expect(
+      await runAsTenant(actor, () =>
+        offline.company.confirm(actor, {
+          analysisId: offline.view.analysisId,
+          draft: offline.view.draft,
+        }),
+      ),
+    ).toMatchObject({ status: "confirmed" });
+    expect((await teamOf(actor)).runs).toEqual([]);
+
+    const other = await space();
+    const { company, view } = await proposed(other);
+    const chief = await runAsTenant(other, () =>
+      createRepos(prisma).createBot(other, {
+        name: "Chief",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        spawnKey: "onboarding:first",
+      }),
+    );
+    await runAsSystem("test fixture", async () => {
+      const target = { spaceId: other.spaceId, botId: chief.id, threadId: chief.threadId! };
+      const task = await prisma.task.create({
+        data: { ...target, userId: other.userId, prompt: "Hello", status: "completed" },
+      });
+      await prisma.run.create({
+        data: {
+          ...target,
+          taskId: task.id,
+          userId: other.userId,
+          status: "completed",
+          trigger: "created",
+        },
+      });
+    });
+    await runAsTenant(other, () =>
+      company.confirm(other, { analysisId: view.analysisId, draft: view.draft }),
+    );
+    expect((await teamOf(other)).runs).toHaveLength(1);
   });
 
   it("refuses a replaced proposal and a team confirm cannot build", async () => {
