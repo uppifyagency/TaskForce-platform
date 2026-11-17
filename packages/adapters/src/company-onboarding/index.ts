@@ -10,7 +10,6 @@ import {
   companyOnboardingJob,
   companyOnboardingJobKey,
   RetryJobLaterError,
-  TransientModelError,
 } from "@rakazo/adapter-kit";
 import type {
   Actor,
@@ -210,21 +209,32 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
     if (moved) await deps.events.publishSpaceChange?.(row.spaceId, "company");
   }
 
+  /**
+   * After a failed try: the queue takes over from the in-process start, a job with tries left
+   * runs again later, and the last try settles the row so the page always has a way on. The
+   * error still propagates, so every failure is logged.
+   */
+  async function handOff(
+    id: string,
+    attempt: BackgroundJobAttempt | undefined,
+    error: unknown,
+    settle: () => Promise<void>,
+  ): Promise<never> {
+    if (!attempt) await deps.jobs.enqueue(companyOnboardingJob(id, new Date()));
+    else if (attempt.number < attempt.max)
+      throw new RetryJobLaterError(RETRY_DELAY_MS, { cause: error });
+    else await settle();
+    throw error;
+  }
+
   async function analyzeRow(row: AnalysisRow, attempt: BackgroundJobAttempt | undefined) {
     const signal = deadlineSignal(ANALYZE_TIMEOUT_MS);
     try {
       const pages = await readSite(row.websiteUrl, signal);
       await settleAnalysis(row, await proposeCompany(deps, row, pages, signal), pages);
     } catch (error) {
-      if (!(error instanceof TransientModelError) && !signal.aborted) throw error;
-      if (!attempt) {
-        // The queue's retries take over from here.
-        await deps.jobs.enqueue(companyOnboardingJob(row.id, new Date()));
-      } else if (attempt.number < attempt.max) {
-        throw new RetryJobLaterError(RETRY_DELAY_MS, { cause: error });
-      } else {
-        await settleAnalysis(row, { kind: "failed" }, []);
-      }
+      // Failed, whatever went wrong: the person can submit again.
+      await handOff(row.id, attempt, error, () => settleAnalysis(row, { kind: "failed" }, []));
     }
   }
 
@@ -307,19 +317,14 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
     } catch (error) {
       // The holder settles and signals.
       if (error instanceof LeaseHeldError) return;
-      if (!attempt) {
-        await deps.jobs.enqueue(companyOnboardingJob(row.id, new Date()));
-        throw error;
-      }
-      if (attempt.number < attempt.max)
-        throw new RetryJobLaterError(RETRY_DELAY_MS, { cause: error });
       // Back to the review screen; confirming again finds what was already made.
-      const { count } = await prisma.companyOnboarding.updateMany({
-        where: { id: row.id, status: "confirming" },
-        data: { status: "proposed" },
+      await handOff(row.id, attempt, error, async () => {
+        const { count } = await prisma.companyOnboarding.updateMany({
+          where: { id: row.id, status: "confirming" },
+          data: { status: "proposed" },
+        });
+        if (count === 1) await deps.events.publishSpaceChange?.(row.spaceId, "company");
       });
-      if (count === 1) await deps.events.publishSpaceChange?.(row.spaceId, "company");
-      throw error;
     }
   }
 

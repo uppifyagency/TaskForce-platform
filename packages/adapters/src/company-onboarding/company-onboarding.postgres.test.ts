@@ -356,7 +356,9 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       runAsTenant(actor, () => retry.company.advance(row.id, { number: 1, max: 3 })),
     ).rejects.toBeInstanceOf(RetryJobLaterError);
     const last = service({ runtime: flaky() });
-    await runAsTenant(actor, () => last.company.advance(row.id, { number: 3, max: 3 }));
+    await expect(
+      runAsTenant(actor, () => last.company.advance(row.id, { number: 3, max: 3 })),
+    ).rejects.toBeInstanceOf(TransientModelError);
     expect(await runAsTenant(actor, () => last.company.read(actor))).toMatchObject({
       status: "failed",
     });
@@ -364,6 +366,29 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     const settledAgain = service();
     await runAsTenant(actor, () => settledAgain.company.advance(row.id, { number: 1, max: 3 }));
     expect(settledAgain.events.publishSpaceChange).not.toHaveBeenCalled();
+  });
+
+  it("fails on the last try whatever went wrong, so the person can submit again", async () => {
+    const actor = await space();
+    const hung = deferred<string>();
+    const first = service({ runtime: scriptedModel([hung.promise]).runtime });
+    await runAsTenant(actor, () => first.company.analyze(actor, INPUT));
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    const last = service({ runtime: scriptedModel([new Error("unexpected")]).runtime });
+    await expect(
+      runAsTenant(actor, () => last.company.advance(row.id, { number: 3, max: 3 })),
+    ).rejects.toThrow("unexpected");
+    expect(await runAsTenant(actor, () => last.company.read(actor))).toMatchObject({
+      status: "failed",
+    });
+    hung.resolve(ANSWER);
+
+    expect(await runAsTenant(actor, () => last.company.analyze(actor, INPUT))).toMatchObject({
+      status: "reading",
+    });
+    expect(await settled(actor, last.company)).toMatchObject({ status: "proposed" });
   });
 
   it("refuses a Space that already has bots, and a website that is not one", async () => {
