@@ -13,7 +13,6 @@ import {
 } from "@rakazo/adapter-kit";
 import type {
   Actor,
-  CompanyDraft,
   CompanyInput,
   CompanyOnboarding,
   ConfirmCompanyInput,
@@ -33,6 +32,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import * as z from "zod";
 import { UnavailableModelForAuthError } from "../model-selection.js";
 import { wakeRun } from "../wake-run.js";
 import { teamReadyPrompt } from "./company-team.prompt.js";
@@ -54,15 +54,16 @@ import { normalizeWebsiteUrl, readCompanySite } from "./site-reader.js";
  * Every move is one conditional update on the status it leaves, so two actors on one move
  * change the row once.
  */
-export type CompanyOnboardingStatus =
-  | "reading"
-  | "failed"
-  | "proposed"
-  | "confirming"
-  | "confirmed";
+const CompanyOnboardingStatus = z.enum([
+  "reading",
+  "failed",
+  "proposed",
+  "confirming",
+  "confirmed",
+]);
 
 /** Pages, the model call and a margin. An estimate, not measured on a small host. */
-export const ANALYZE_TIMEOUT_MS = 150_000;
+const ANALYZE_TIMEOUT_MS = 150_000;
 /** A handful of short transactions and no model call. */
 const MATERIALIZE_TIMEOUT_MS = 60_000;
 const BACKUP_MARGIN_MS = 30_000;
@@ -137,7 +138,7 @@ const ROLE_LISTINGS = ROLE_CATALOG.map(({ id, title, summary }) => ({ id, title,
 
 function view(row: ViewRow): CompanyOnboarding {
   const submitted = { websiteUrl: row.websiteUrl, description: row.description };
-  const status = row.status as CompanyOnboardingStatus;
+  const status = CompanyOnboardingStatus.parse(row.status);
   switch (status) {
     case "reading":
     case "failed":
@@ -251,23 +252,17 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
     }
   }
 
-  async function chiefTurnPrompt(row: TeamRow, draft: CompanyDraft) {
+  async function chiefTurnPrompt(row: TeamRow, made: MaterializedTeam) {
     const user = await prisma.user.findUnique({
       where: { id: row.userId },
       select: { name: true },
     });
-    return teamReadyPrompt({
-      userName: displayName(user?.name, ""),
-      team: draft.team.map((member) => ({
-        name: member.name,
-        title: ROLE_CATALOG.find((role) => role.id === member.roleId)?.title ?? member.roleId,
-      })),
-    });
+    return teamReadyPrompt({ userName: displayName(user?.name, ""), team: made.members });
   }
 
   /** One transaction ends it: confirmed, the app cards, the Chief's first turn, no backup. */
-  async function settleTeam(row: TeamRow, draft: CompanyDraft, made: MaterializedTeam) {
-    const prompt = (await canStartChiefTurn(row)) ? await chiefTurnPrompt(row, draft) : undefined;
+  async function settleTeam(row: TeamRow, made: MaterializedTeam) {
+    const prompt = (await canStartChiefTurn(row)) ? await chiefTurnPrompt(row, made) : undefined;
     const target = { spaceId: row.spaceId, botId: made.chief.id, threadId: made.chief.threadId };
     const committed = await prisma.$transaction(async (tx) => {
       const { count } = await tx.companyOnboarding.updateMany({
@@ -337,7 +332,7 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         { ttlMs: LEASE_TTL_MS },
         async (lease) => {
           const signal = deadlineSignal(MATERIALIZE_TIMEOUT_MS, lease.signal);
-          await settleTeam(row, draft, await materializeTeam(deps, row, draft, signal));
+          await settleTeam(row, await materializeTeam(deps, row, draft, signal));
         },
       );
     } catch (error) {

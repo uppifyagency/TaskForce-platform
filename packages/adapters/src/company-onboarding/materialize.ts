@@ -18,10 +18,10 @@ import { destroyBot } from "../child-bots.js";
 import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
 
 /** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
-export const CHIEF_SPAWN_KEY = "onboarding:first";
+const CHIEF_SPAWN_KEY = "onboarding:first";
 const CHIEF_NAME = "Chief";
 
-export const specialistSpawnKey = (onboardingId: string, memberId: string) =>
+const specialistSpawnKey = (onboardingId: string, memberId: string) =>
   `company:${onboardingId}:${memberId}`;
 
 export interface MaterializeDeps {
@@ -37,6 +37,7 @@ export interface MaterializeDeps {
 export interface MaterializedTeam {
   chief: { id: string; threadId: string };
   groupId: string;
+  members: { name: string; title: string }[];
   /** `app_connect` cards for apps the team works with and the person has not connected. */
   appCards: MessageBlock[];
 }
@@ -153,7 +154,12 @@ export async function materializeTeam(
     (await deps.appCatalog?.(actor)) ?? [],
     members.map((member) => member.role),
   );
-  return { chief: { id: chief.id, threadId: chief.threadId }, groupId: group.id, appCards };
+  return {
+    chief: { id: chief.id, threadId: chief.threadId },
+    groupId: group.id,
+    members: members.map((member) => ({ name: member.name, title: member.role.title })),
+    appCards,
+  };
 }
 
 /** One card per app capability the team needs, for the best catalog app not yet connected. */
