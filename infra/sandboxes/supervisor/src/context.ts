@@ -9,10 +9,13 @@ import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
   COMPUTER_IMAGE,
+  computerEgressForNetworkPlan,
   resolveComputerComputeGpus,
   resolveComputerDns,
   resolveComputerEgressMode,
+  resolveComputerGroupAdd,
   resolveComputerMounts,
+  resolveComputerNetworkPlan,
   resolveScreenNetworkMode,
   resolveTeamScreenLimit,
 } from "./computer-spec.js";
@@ -32,7 +35,17 @@ export const dataDir = path.resolve(repositoryRoot, process.env.DATA_DIR ?? "./d
 export let supervisorInfo: Docker.ContainerInspectInfo | undefined;
 export const supervisorToken = resolveSupervisorToken(process.env);
 export const screenNetworkMode = resolveScreenNetworkMode(process.env.SANDBOX_SCREEN_NETWORK);
-export const computerEgressSetting = resolveComputerEgressMode();
+// Host-run supervisors on Docker Desktop (macOS/Windows) cannot reach container
+// IPs, so computer control must use a published loopback port instead.
+export const controlViaLoopback = process.env.SANDBOX_CONTROL_VIA_LOOPBACK === "true";
+export const computerNetworkPlan = resolveComputerNetworkPlan();
+export const computerEgressSetting = computerEgressForNetworkPlan({
+  plan: computerNetworkPlan,
+  screenNetwork: screenNetworkMode,
+  controlViaLoopback,
+  egress: resolveComputerEgressMode(),
+});
+export const computerGroupAdd = resolveComputerGroupAdd();
 export const computerDns = resolveComputerDns();
 export const computerComputeGpus = resolveComputerComputeGpus();
 export const computerMounts = resolveComputerMounts(undefined, [dataDir, dockerSocketPath]);
@@ -45,9 +58,6 @@ assertComputerMountSources(
   [dataDir, dockerSocketPath],
 );
 export const teamScreenLimit = resolveTeamScreenLimit();
-// Host-run supervisors on Docker Desktop (macOS/Windows) cannot reach container
-// IPs, so computer control must use a published loopback port instead.
-export const controlViaLoopback = process.env.SANDBOX_CONTROL_VIA_LOOPBACK === "true";
 export const maxUploadSizeBytes = uploadSizeFromEnv(process.env);
 
 export function resolveDockerSocketPath(

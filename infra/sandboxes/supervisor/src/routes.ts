@@ -24,6 +24,7 @@ import {
   computerBridgeNameFor,
   computerComputeGpusMatch,
   computerDnsMatches,
+  computerGroupAddMatches,
   computerHomeStorage,
   computerMountsMatch,
   computerNetworkNameFor,
@@ -41,13 +42,14 @@ import {
 import {
   computerComputeGpus,
   computerDns,
+  computerGroupAdd,
   computerMounts,
+  computerNetworkPlan,
   controlViaLoopback,
   dataDir,
   docker,
   ensureComputerImage,
   inspectSupervisorContainer,
-  screenNetworkMode,
   supervisorToken,
 } from "./context.js";
 import { computerEgressMode, ensureRestrictedEgressEnforced } from "./egress.js";
@@ -75,6 +77,7 @@ import {
   reconnectBotComputer,
   removeBotNetwork,
   removeUnusedComputerNetwork,
+  usesBotNetworks,
 } from "./networks.js";
 import { publishedScreenUrl } from "./readiness.js";
 import { limitSupervisorRequestBody, supervisorFileWriteSchema } from "./request-limits.js";
@@ -249,13 +252,17 @@ app.post("/computers", async (c) => {
           // A named-network container must also still be attached: a network
           // deleted mid-recreate leaves HostConfig.NetworkMode set while
           // NetworkSettings is empty, and resuming that yields no connectivity.
+          // A runtime network mode is not a Docker network, so it lists no endpoint.
           (!networkMode ||
             (info.HostConfig.NetworkMode === networkMode &&
-              (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
+              (computerNetworkPlan.kind === "runtime_mode" ||
+                reconnect ||
+                Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
           restrictedBridgeOk &&
           info.Config.User === computerUser &&
           // DNS is fixed when a container is created, so a changed setting replaces it.
           computerDnsMatches(info.HostConfig.Dns, computerDns) &&
+          computerGroupAddMatches(info.HostConfig.GroupAdd, computerGroupAdd) &&
           // So are host mounts: an added, changed or removed one replaces the computer.
           computerMountsMatch(info, computerMounts) &&
           // And GPUs: turning them on or off, or changing the count, replaces it too.
@@ -309,10 +316,9 @@ app.post("/computers", async (c) => {
             : hostGid;
         await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
         const name = containerNameFor(body.botId);
-        const createdNetwork =
-          screenNetworkMode === "internal"
-            ? undefined
-            : await ensureBotNetwork(body.botId, networkOwner);
+        const createdNetwork = usesBotNetworks()
+          ? await ensureBotNetwork(body.botId, networkOwner)
+          : undefined;
         const options = containerCreateOptions({
           name,
           image: COMPUTER_IMAGE,
@@ -321,6 +327,7 @@ app.post("/computers", async (c) => {
           ...storage,
           user: computerUser,
           networkMode,
+          groupAdd: computerGroupAdd,
           controlToken: randomUUID(),
           publishControlPort: controlViaLoopback,
           dns: computerDns,
@@ -1183,7 +1190,7 @@ app.post("/computers/:id/stop", async (c) => {
         }
         clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
       });
-    if (botId && screenNetworkMode !== "internal") {
+    if (botId && usesBotNetworks()) {
       await reclaimComputerNetwork(container, botId).catch((error) => {
         getLogger().error("computer network reclaim failed", error);
       });
@@ -1212,7 +1219,7 @@ app.delete("/computers/:id", async (c) => {
         });
         clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
       });
-      if (screenNetworkMode !== "internal") {
+      if (usesBotNetworks()) {
         await removeBotNetwork(botId);
       }
       return c.json({ ok: true });
