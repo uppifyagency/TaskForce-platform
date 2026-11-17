@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { partitionTools } from "../builtin-tool-bridge.js";
 import { selectBuiltinToolsForRun } from "../run-tool-selection.js";
 import { companyPagesResult } from "./company-pages-tool.js";
 
@@ -33,6 +34,13 @@ describe("company_pages", () => {
     for (const trigger of ["bot_message", "webhook", "schedule", "tickets"])
       expect(offered({ ...on, trigger })).toBe(true);
     expect(offered({ ...on, trigger: "created" })).toBe(false);
+  });
+
+  it("is listed to the model when offered, since nothing else says the pages exist", () => {
+    const { listed } = partitionTools(
+      selectBuiltinToolsForRun({ ...options, companyPagesOffered: true }),
+    );
+    expect(listed.map((tool) => tool.name)).toContain("company_pages");
   });
 
   it("lists the pages by title and address, and reads one", () => {
