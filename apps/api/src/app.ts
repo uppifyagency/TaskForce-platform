@@ -165,6 +165,7 @@ import { marketingEmailRoutes, sendWelcomeEmail } from "./marketing-email.js";
 import { moveMcpArgsIntoSecrets } from "./mcp-args-migration.js";
 import { startMessagingRuntime } from "./messaging-runtime.js";
 import { monitoringRoutes } from "./monitoring.js";
+import { managedAppCatalog } from "./onboarding.js";
 import { pluginSubmissionRoutes } from "./plugin-submissions.js";
 import { sendReferralEmails } from "./referral-email.js";
 import { mountApiRequestBodyLimits, rpcBodyLimit } from "./request-body-limit.js";
@@ -647,10 +648,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const codexCatalog = new CodexCatalogCache();
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
-  const { runtime, executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(
-    runtimeEnv,
-    connectors,
-    {
+  const { runtime, executor, jobHandlers, messagingDelivery, teamChat, companyOnboarding } =
+    createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
       mediaGeneration,
       contextStrategy,
@@ -674,6 +673,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         ? (id: string) => messagingInstallations.isActive(id)
         : undefined,
       cloudAgent,
+      appCatalog: (actor) => managedAppCatalog(stack.connector, actor, "company-onboarding"),
       userDevices:
         userDevicesOverride ??
         withHostComputerScreen(userDevices, {
@@ -686,8 +686,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       stoppingSignal: shutdown.signal,
       shutdownSignal: runDrain.signal,
       now,
-    },
-  );
+    });
 
   if (inMemoryJobs) {
     await inMemoryJobs.start(jobHandlers);
@@ -757,6 +756,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   );
 
   const router = createRouter({
+    companyOnboarding,
     speechSummary:
       env.voiceSummaryMinChars === undefined
         ? undefined
@@ -844,6 +844,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
       desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
       computerSettingsEnabled: env.computerSettingsEnabled,
+      companyOnboardingEnabled: env.companyOnboardingEnabled,
       mcpStdioEnabled: env.mcpStdioEnabled,
       mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
     },

@@ -101,6 +101,7 @@ const payloadSchemas = {
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
   }),
+  "company.onboarding": z.object({ onboardingId: z.string().min(1) }),
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
 export function parseBackgroundJob(name: string, payload: unknown): BackgroundJob {
@@ -137,6 +138,21 @@ export class RetryJobLaterError extends Error {
   ) {
     super(`Retry no sooner than ${delayMs}ms`, options);
   }
+}
+
+export function companyOnboardingJobKey(onboardingId: string): string {
+  return `company.onboarding:${onboardingId}`;
+}
+
+/** Backup for a company onboarding's analysis or team, due once its own attempt has timed out. */
+export function companyOnboardingJob(onboardingId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "company.onboarding",
+    payload: { onboardingId },
+    availableAt,
+    replaceKey: companyOnboardingJobKey(onboardingId),
+    maxAttempts: 3,
+  };
 }
 
 export function runJobKey(runId: string): string {

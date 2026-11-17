@@ -60,6 +60,11 @@ import {
   CreateBotFromTemplateOutput,
 } from "./bot-template.js";
 import {
+  CompanyInputSchema,
+  CompanyOnboardingSchema,
+  ConfirmCompanyInputSchema,
+} from "./company-onboarding.js";
+import {
   ComputerModeSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
@@ -297,7 +302,7 @@ const threadSendWithRoutinesInput = threadSendFields.safeExtend({
 });
 
 /** What a Space change signal tells apps to read again; each is a `notifications.subscribe` frame. */
-export const SpaceChangeKind = z.enum(["computerUpdates", "runs", "routines"]);
+export const SpaceChangeKind = z.enum(["computerUpdates", "runs", "routines", "company"]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
 
 const spaceName = z.string().trim().min(1).max(60);
@@ -1318,6 +1323,19 @@ export const appContract = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
+    /** Read once, then again on each `company` change signal. */
+    company: oc.output(CompanyOnboardingSchema),
+    /**
+     * Records the website and description and starts reading; answers at once with `reading`.
+     * The same input while reading starts nothing new. CONFLICT once the team exists.
+     */
+    analyzeCompany: oc.input(CompanyInputSchema).output(CompanyOnboardingSchema),
+    /**
+     * Makes the team from the edited draft. Safe to send twice: the first accepted draft wins.
+     * Answers `confirmed`, or `confirming` while the work runs elsewhere (the signal follows).
+     * CONFLICT `company_onboarding_stale` when `analysisId` is not the proposal on record.
+     */
+    confirmCompany: oc.input(ConfirmCompanyInputSchema).output(CompanyOnboardingSchema),
   },
   integrationSetup: {
     get: oc.output(IntegrationSetupStateSchema),

@@ -24,6 +24,7 @@ import { getLogger } from "@rakazo/logging";
 import { settleCallRequest } from "./call-request.js";
 import type { CloudAgentConnection, UserCloudAgents } from "./cloud-agent-factory.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
+import type { CompanyOnboardingService } from "./company-onboarding/index.js";
 import { expireComputerControl, scheduleComputerControlExpiry } from "./computer-control.js";
 import { rateLimitEnds, scheduleComputerSleep, sleepComputerIfIdle } from "./computer-idle.js";
 import { performComputerUpdate } from "./computer-update.js";
@@ -98,6 +99,7 @@ export function createBackgroundJobHandlers(deps: {
   deploymentModelConfigured?: boolean;
   messagingDelivery?: MessagingDelivery;
   teamChat?: TeamChat;
+  companyOnboarding?: Pick<CompanyOnboardingService, "advance">;
   connectors?: Pick<ConnectorRegistry, "managed">;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
@@ -281,6 +283,14 @@ export function createBackgroundJobHandlers(deps: {
     // A receipt belongs to a device's push token, not to a Space.
     "push.receipt": async (payload) => {
       await runAsSystem("check a push receipt", () => deps.notifications?.checkReceipt(payload));
+    },
+    // Not asOwner: the last try settles differently, so the attempt must reach the work.
+    "company.onboarding": async ({ onboardingId }, _execution, attempt) => {
+      const tenant = await runAsSystem("find the tenant of a company onboarding", () =>
+        deps.prisma.companyOnboarding.findUnique({ where: { id: onboardingId }, select: OWNER }),
+      );
+      if (tenant)
+        await runAsTenant(tenant, () => deps.companyOnboarding?.advance(onboardingId, attempt));
     },
     "history.compact": asOwner(thread, async (payload) => {
       // Retrieval policies use stored context without paid message-count compaction.

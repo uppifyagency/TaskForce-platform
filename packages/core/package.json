@@ -9,6 +9,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./company": {
+      "types": "./src/company.ts",
+      "development": "./src/company.ts",
+      "default": "./src/company.ts"
+    },
     "./user-error": {
       "types": "./src/user-error.ts",
       "development": "./src/user-error.ts",

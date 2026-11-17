@@ -8,6 +8,7 @@ import type { ModelCatalogEntry } from "../lib/model-auth";
 import { rpc } from "../lib/rpc";
 import { useSignOut } from "../lib/sign-out";
 import { errorText } from "../lib/user-error";
+import { CompanyStep } from "./onboarding/company-step";
 import { ensureFirstBot, FirstBotRetry } from "./onboarding/first-bot";
 import { ModelStep } from "./onboarding/model-step";
 import { useOnboardingModel } from "./onboarding/use-onboarding-model";
@@ -19,9 +20,10 @@ export function OnboardingPage() {
   // The URL holds the survey and model steps, so /onboarding/survey and /onboarding/model open directly.
   const { step: routeStep } = useParams();
   const linkedStep = routeStep === "survey" || routeStep === "model" ? routeStep : undefined;
-  const [creatingBot, setCreatingBot] = useState(false);
+  // The company step comes first and decides itself whether to hand over to the first bot.
+  const [botStep, setBotStep] = useState<"loading" | "company" | "bot">("loading");
   const [surveyDone, setSurveyDone] = useState(false);
-  const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
+  const step = botStep !== "loading" || surveyDone ? botStep : (linkedStep ?? "loading");
   const [billingEnabled, setBillingEnabled] = useState(false);
   // The step after the survey; null until me loads.
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
@@ -68,7 +70,7 @@ export function OnboardingPage() {
   }, [surveyDone, afterSurvey]);
 
   function goTo(next: "survey" | "model" | "bot") {
-    if (next === "bot") setCreatingBot(true);
+    if (next === "bot") setBotStep("company");
     navigate(next === "bot" ? "/onboarding" : `/onboarding/${next}`, { replace: true });
   }
 
@@ -98,6 +100,15 @@ export function OnboardingPage() {
     if (step !== "bot") return;
     void createFirstBot();
   }, [step]);
+
+  if (step === "company")
+    return (
+      <CompanyStep
+        accountMenu={<AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />}
+        onSkip={() => setBotStep("bot")}
+        onConfirmed={(chiefBotId) => navigate(`/app/${chiefBotId}`)}
+      />
+    );
 
   // Loading, and creating the first bot, both wait on one spinner until the chat opens.
   if (step === "loading" || (step === "bot" && !error)) return <PageLoading />;
