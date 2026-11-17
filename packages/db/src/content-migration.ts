@@ -141,6 +141,8 @@ const TABLES: TableSpec[] = [
     delegate: "companyOnboarding",
     columns: ["draft", "pages"],
     json: true,
+    // Values are checked as a whole, never by position, so a draft not yet written is left out
+    // rather than read as plaintext forever.
     scan: (cursor, limit) => Prisma.sql`
       SELECT id, CASE WHEN draft IS NULL THEN jsonb_build_array(pages)
         ELSE jsonb_build_array(draft, pages) END AS values, "spaceId", "spaceId" AS owner
@@ -386,7 +388,9 @@ export async function contentEncryptionStatus(
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))
       FROM bot_email_messages
     UNION ALL
-    SELECT 'company_onboardings', count(*), count(*) FILTER (WHERE description NOT LIKE 'rkz1:%')
+    SELECT 'company_onboardings', count(*), count(*) FILTER (WHERE description NOT LIKE 'rkz1:%'
+      OR NOT coalesce(jsonb_exists(draft, '$sealed'), true)
+      OR NOT (jsonb_array_length(pages) = 0 OR jsonb_exists(pages->0, '$sealed')))
       FROM company_onboardings
   `;
   const keys = await prisma.spaceKey.groupBy({ by: ["masterKeyId"], _count: { _all: true } });
