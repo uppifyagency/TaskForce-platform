@@ -1,4 +1,3 @@
-import type { BuiltinToolName } from "@rakazo/contracts";
 import { ROLE_SPECS } from "./role-catalog.prompt.js";
 
 /** Catalog order is the order a role picker shows. */
@@ -44,7 +43,6 @@ export const APP_CAPABILITIES = [
 export type AppCapability = (typeof APP_CAPABILITIES)[number];
 
 export interface RoleNeeds {
-  tools: readonly BuiltinToolName[];
   /** A missing required app blocks the work; a missing optional one turns it into a draft to hand back. */
   apps: readonly { capability: AppCapability; required: boolean }[];
 }
@@ -57,17 +55,8 @@ export interface RoleDeliverable {
   needs?: RoleNeeds;
 }
 
-/** A skill from a public plugin repository, pinned to a commit. */
-export interface RoleSkill {
-  repo: string;
-  commit: string;
-  name: string;
-}
-
 export interface RoleDefinition {
   id: RoleId;
-  /** Bumped on any content change, like a bot template. */
-  version: number;
   title: string;
   summary: string;
   /** Proposed when no model answers. */
@@ -75,28 +64,20 @@ export interface RoleDefinition {
   delivers: readonly RoleDeliverable[];
   /** Baseline for every deliverable of the role. */
   needs: RoleNeeds;
-  skills: readonly RoleSkill[];
   /** Written for the bot. */
   instructions: string;
 }
 
 export type RoleSpec = Omit<RoleDefinition, "id">;
 
-export const ROLE_CATALOG: readonly RoleDefinition[] = ROLE_IDS.map((id) => ({
-  id,
-  ...ROLE_SPECS[id],
-}));
-
-const rolesById: ReadonlyMap<string, RoleDefinition> = new Map(
-  ROLE_CATALOG.map((role) => [role.id, role]),
-);
-
-export function parseRoleId(value: string): RoleId | undefined {
-  return rolesById.get(value)?.id;
+export function findRole(id: RoleId): RoleDefinition {
+  return { id, ...ROLE_SPECS[id] };
 }
 
-export function findRole(id: RoleId): RoleDefinition {
-  return rolesById.get(id) ?? { id, ...ROLE_SPECS[id] };
+export const ROLE_CATALOG: readonly RoleDefinition[] = ROLE_IDS.map(findRole);
+
+export function parseRoleId(value: string): RoleId | undefined {
+  return ROLE_IDS.find((id) => id === value);
 }
 
 /**

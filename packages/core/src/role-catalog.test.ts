@@ -21,10 +21,6 @@ describe("role catalog", () => {
     expect(defaults.length).toBeLessThanOrEqual(9);
   });
 
-  it("installs no skills yet", () => {
-    expect(ROLE_CATALOG.flatMap((role) => role.skills)).toEqual([]);
-  });
-
   it("accepts only catalog ids", () => {
     expect(parseRoleId("designer")).toBe("designer");
     expect(parseRoleId("chief")).toBeUndefined();
@@ -48,7 +44,7 @@ describe("role catalog", () => {
       findRole("sales"),
       {
         ...findRole("analyst"),
-        needs: { tools: [], apps: [{ capability: "email", required: true }] },
+        needs: { apps: [{ capability: "email", required: true }] },
       },
     ]);
     expect(apps).toEqual([
