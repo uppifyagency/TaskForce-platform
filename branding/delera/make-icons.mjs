@@ -1,12 +1,15 @@
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { BRAND } from "../../packages/contracts/src/brand.ts";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
-const sharp = createRequire(path.join(root, "packages/adapters/package.json"))("sharp");
+const adaptersRequire = createRequire(path.join(root, "packages/adapters/package.json"));
+const sharp = adaptersRequire("sharp");
+const { BRAND } = await import(
+  pathToFileURL(adaptersRequire.resolve("@rakazo/contracts/brand")).href
+);
 const out = path.join(root, "apps/web/public");
 
 const { width, height, path: d, gradient } = BRAND.mark;

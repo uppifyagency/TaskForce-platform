@@ -222,8 +222,6 @@ export const IT_MESSAGES: Record<string, string> = {
   "Docker is installed but not running. Open it to continue.":
     "Docker è installato ma non è in esecuzione. Aprilo per continuare.",
   "Starting {app}…": "Avvio di {app}…",
-  "Waiting for Docker Desktop…": "In attesa di Docker Desktop…",
-  "Waiting for Docker…": "In attesa di Docker…",
   "Docker is installed but not running. Start the Docker service to continue.":
     "Docker è installato ma non è in esecuzione. Avvia il servizio Docker per continuare.",
 };
