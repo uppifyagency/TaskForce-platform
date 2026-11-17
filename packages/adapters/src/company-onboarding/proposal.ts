@@ -15,6 +15,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
+import { isRuntimeFailureText } from "../history-compaction.js";
 import { parseModelJson } from "../model-json.js";
 import { UnavailableModelForAuthError } from "../model-selection.js";
 import {
@@ -62,7 +63,6 @@ export interface ProposalSubject {
 }
 
 type UsageEvent = Extract<AgentRuntimeEvent, { type: "usage" }>;
-const FAILED_TEXT = /^(?:I hit a problem:|Unknown model )/i;
 
 /**
  * One call with no tools and no history. With no model to ask, or an answer that cannot be used
@@ -115,7 +115,7 @@ export async function proposeCompany(
       if (event.type === "usage" && !event.accounted) await record(event);
       if (event.type === "done" && event.text) text = event.text.trim();
     }
-    return FAILED_TEXT.test(text) ? undefined : parseModelJson(text, ModelProposalSchema);
+    return isRuntimeFailureText(text) ? undefined : parseModelJson(text, ModelProposalSchema);
   };
   const prompt = companyProposalPrompt(context);
   try {

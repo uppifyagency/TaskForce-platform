@@ -150,6 +150,10 @@ export function summarizeTimeoutMs(promptChars: number): number {
 
 const PERMANENT_COMPACTION_FAILURE = "history.compact failed permanently";
 
+/** How the runtime reports a failed model call: as the reply's own text. */
+export const isRuntimeFailureText = (text: string) =>
+  /^(?:I hit a problem:|Unknown model )/i.test(text);
+
 function logHistoryCompactPermanentFailure(
   threadId: string | undefined,
   reason: string,
