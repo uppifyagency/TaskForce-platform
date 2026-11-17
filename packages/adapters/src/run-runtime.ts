@@ -14,6 +14,7 @@ import { auditLogConfig, createAuditLogReconciler } from "./audit-forwarding.js"
 import { createBackgroundJobHandlers } from "./background-job-handlers.js";
 import { cliModelRuntime } from "./cli-models/runtime.js";
 import { reconcileCloudAgents } from "./cloud-agent-service.js";
+import type { CompanyOnboardingDeps } from "./company-onboarding/index.js";
 import { createCompanyOnboarding } from "./company-onboarding/index.js";
 import type { ComposioProvider } from "./composio-connector.js";
 import { ComposioConnector, isComposioEnabled } from "./composio-connector.js";
@@ -218,9 +219,10 @@ export function createRunRuntime(
     messaging?: MessagingSurface;
     /** Whether a connected workspace still has its bot installed. */
     isMessagingInstallationActive?: (installationId: string) => Promise<boolean>;
+    appCatalog?: CompanyOnboardingDeps["appCatalog"];
   },
 ) {
-  const { messaging, isMessagingInstallationActive, ...executorDeps } = deps;
+  const { messaging, isMessagingInstallationActive, appCatalog, ...executorDeps } = deps;
   const runtime = cliModelRuntime(env, deps.runtime, deps);
   const messagingDelivery = messaging
     ? new MessagingDelivery({
@@ -290,7 +292,7 @@ export function createRunRuntime(
     runtime,
     resolveModel: executor.resolveModel,
     memory: deps.memory,
-    connectors: connectors.stack.connector,
+    appCatalog,
     lifecycle: { ...executorDeps, dataDir: env.dataDir },
   });
   const jobHandlers = createBackgroundJobHandlers({

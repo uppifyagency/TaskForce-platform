@@ -165,7 +165,7 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       resolveModel: async () => ({ provider: "test", id: "model" }) as never,
       readSite: async () => PAGES,
       memory: sharedMemory(),
-      connectors: { managedProviders: () => [catalogProvider] as never },
+      appCatalog: catalogProvider.catalog,
       lifecycle: { prisma, sandbox: {} as never, home: {} as never, jobs: jobs as never },
       ...overrides,
     });

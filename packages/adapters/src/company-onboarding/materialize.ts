@@ -2,7 +2,7 @@ import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { Actor, CompanyDraft, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
 import { GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import { appConnectCard, deadlineSignal, matchConnectedAppCatalog } from "@rakazo/core";
+import { appConnectCard, matchConnectedAppCatalog } from "@rakazo/core";
 import type { RoleDefinition } from "@rakazo/core/company";
 import {
   APP_CAPABILITY_SLUGS,
@@ -14,15 +14,12 @@ import {
 } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import { destroyBot } from "../child-bots.js";
-import type { ConnectorRegistry } from "../connector-registry.js";
 import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
 
 /** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
 export const CHIEF_SPAWN_KEY = "onboarding:first";
 const CHIEF_NAME = "Chief";
-const CATALOG_TIMEOUT_MS = 5_000;
 
 export const specialistSpawnKey = (onboardingId: string, memberId: string) =>
   `company:${onboardingId}:${memberId}`;
@@ -30,7 +27,9 @@ export const specialistSpawnKey = (onboardingId: string, memberId: string) =>
 export interface MaterializeDeps {
   prisma: PrismaClient;
   memory: Pick<MemoryStore, "commit">;
-  connectors?: Pick<ConnectorRegistry, "managedProviders">;
+  /** The apps the person can connect. Absent in the worker, so a team the backup job finishes
+   * there gets no cards offering them. */
+  appCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
   /** What removing a bot needs. */
   lifecycle: Parameters<typeof destroyBot>[0];
 }
@@ -150,30 +149,18 @@ export async function materializeTeam(
     if (!(error instanceof MemoryRevisionConflictError)) throw error;
   }
 
-  const appCards = await appConnectCards(
-    deps,
-    context,
+  const appCards = appConnectCards(
+    (await deps.appCatalog?.(actor)) ?? [],
     members.map((member) => member.role),
   );
   return { chief: { id: chief.id, threadId: chief.threadId }, groupId: group.id, appCards };
 }
 
 /** One card per app capability the team needs, for the best catalog app not yet connected. */
-async function appConnectCards(
-  deps: MaterializeDeps,
-  context: AdapterContext,
+function appConnectCards(
+  catalog: ConnectionCatalogItem[],
   roles: readonly RoleDefinition[],
-): Promise<MessageBlock[]> {
-  const providers = deps.connectors?.managedProviders() ?? [];
-  if (!providers.length) return [];
-  const signal = deadlineSignal(CATALOG_TIMEOUT_MS, context.signal);
-  const catalogs = await Promise.all(
-    providers.map(
-      async (provider) =>
-        (await bestEffort("company app catalog", provider.catalog({ ...context, signal }))) ?? [],
-    ),
-  );
-  const catalog: ConnectionCatalogItem[] = catalogs.flat();
+): MessageBlock[] {
   const cards: MessageBlock[] = [];
   for (const { capability } of teamAppCapabilities(roles)) {
     const entries = APP_CAPABILITY_SLUGS[capability].flatMap(

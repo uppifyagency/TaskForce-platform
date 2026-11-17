@@ -33,7 +33,6 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import type { ConnectorRegistry } from "../connector-registry.js";
 import { UnavailableModelForAuthError } from "../model-selection.js";
 import { wakeRun } from "../wake-run.js";
 import { teamReadyPrompt } from "./company-team.prompt.js";
@@ -76,7 +75,7 @@ export interface CompanyOnboardingDeps {
   events: Pick<ThreadEvents, "publishSpaceChange" | "publishRosterChange" | "notify">;
   runtime: AgentRuntime;
   memory: Pick<MemoryStore, "commit">;
-  connectors?: Pick<ConnectorRegistry, "managedProviders">;
+  appCatalog?: MaterializeDeps["appCatalog"];
   lifecycle: MaterializeDeps["lifecycle"];
   resolveModel: (scope: { userId: string; spaceId: string }) => Promise<AgentRunRequest["model"]>;
   /** Tests read fixtures; production reads the web. */
