@@ -8,6 +8,7 @@ import type { ModelCatalogEntry } from "../lib/model-auth";
 import { rpc } from "../lib/rpc";
 import { useSignOut } from "../lib/sign-out";
 import { errorText } from "../lib/user-error";
+import { CompanyStep } from "./onboarding/company-step";
 import { ensureFirstBot, FirstBotRetry } from "./onboarding/first-bot";
 import { ModelStep } from "./onboarding/model-step";
 import { useOnboardingModel } from "./onboarding/use-onboarding-model";
@@ -20,8 +21,17 @@ export function OnboardingPage() {
   const { step: routeStep } = useParams();
   const linkedStep = routeStep === "survey" || routeStep === "model" ? routeStep : undefined;
   const [creatingBot, setCreatingBot] = useState(false);
+  const [inCompany, setInCompany] = useState(false);
+  // Whether the server offers the company step, which then comes before the first bot.
+  const offersCompany = useRef(false);
   const [surveyDone, setSurveyDone] = useState(false);
-  const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
+  const step = creatingBot
+    ? "bot"
+    : inCompany
+      ? "company"
+      : surveyDone
+        ? "loading"
+        : (linkedStep ?? "loading");
   const [billingEnabled, setBillingEnabled] = useState(false);
   // The step after the survey; null until me loads.
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
@@ -41,9 +51,13 @@ export function OnboardingPage() {
     void Promise.all([
       rpc.me(undefined, { signal }),
       rpc.models.list(undefined, { signal }).catch(() => []),
+      rpc.onboarding
+        .company(undefined, { signal })
+        .catch(() => ({ status: "not_offered" as const })),
     ])
-      .then(([me, models]) => {
+      .then(([me, models, company]) => {
         if (signal.aborted) return;
+        offersCompany.current = company.status !== "not_offered";
         setBillingEnabled(me.billingEnabled);
         setCatalog(models);
         const next = me.needsModel ? "model" : "bot";
@@ -68,7 +82,8 @@ export function OnboardingPage() {
   }, [surveyDone, afterSurvey]);
 
   function goTo(next: "survey" | "model" | "bot") {
-    if (next === "bot") setCreatingBot(true);
+    if (next === "bot" && offersCompany.current) setInCompany(true);
+    else if (next === "bot") setCreatingBot(true);
     navigate(next === "bot" ? "/onboarding" : `/onboarding/${next}`, { replace: true });
   }
 
@@ -98,6 +113,18 @@ export function OnboardingPage() {
     if (step !== "bot") return;
     void createFirstBot();
   }, [step]);
+
+  if (step === "company")
+    return (
+      <CompanyStep
+        accountMenu={<AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />}
+        onSkip={() => {
+          offersCompany.current = false;
+          setCreatingBot(true);
+        }}
+        onConfirmed={(chiefBotId) => navigate(`/app/${chiefBotId}`)}
+      />
+    );
 
   // Loading, and creating the first bot, both wait on one spinner until the chat opens.
   if (step === "loading" || (step === "bot" && !error)) return <PageLoading />;
