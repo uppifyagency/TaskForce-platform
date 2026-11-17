@@ -16,5 +16,9 @@ export function companyOnboardingRoutes(ctx: RouterContext) {
     analyzeCompany: authed.onboarding.analyzeCompany.handler(({ context, input }) =>
       offered().analyze(context.actor, input),
     ),
+    // Not in ROSTER_PROCEDURES: the team is also finished by the worker, so the service signals.
+    confirmCompany: authed.onboarding.confirmCompany.handler(({ context, input }) =>
+      offered().confirm(context.actor, input),
+    ),
   };
 }

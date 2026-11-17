@@ -4,6 +4,7 @@ import type {
   AgentRuntime,
   BackgroundJobAttempt,
   JobPublisher,
+  MemoryStore,
 } from "@rakazo/adapter-kit";
 import {
   companyOnboardingJob,
@@ -11,12 +12,33 @@ import {
   RetryJobLaterError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
-import type { Actor, CompanyInput, CompanyOnboarding } from "@rakazo/contracts";
+import type {
+  Actor,
+  CompanyDraft,
+  CompanyInput,
+  CompanyOnboarding,
+  ConfirmCompanyInput,
+} from "@rakazo/contracts";
 import { CompanyDraftSchema } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, ROLE_CATALOG } from "@rakazo/core";
+import { ClientError, deadlineSignal, displayName, ROLE_CATALOG, readyDraft } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isUniqueViolation, Prisma, readJsonColumn } from "@rakazo/db";
+import {
+  appendEventInTransaction,
+  createThreadMessageInTransaction,
+  isUniqueViolation,
+  LeaseHeldError,
+  Prisma,
+  readJsonColumn,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import * as z from "zod";
+import type { ConnectorRegistry } from "../connector-registry.js";
+import { wakeRun } from "../wake-run.js";
+import { teamReadyPrompt } from "./company-team.prompt.js";
+import type { MaterializedTeam } from "./materialize.js";
+import { materializeTeam } from "./materialize.js";
 import type { ProposalOutcome } from "./proposal.js";
 import { proposeCompany } from "./proposal.js";
 import type { SitePage } from "./site-reader.js";
@@ -42,14 +64,21 @@ export type CompanyOnboardingStatus =
 
 /** Pages, the model call and a margin. An estimate, not measured on a small host. */
 export const ANALYZE_TIMEOUT_MS = 150_000;
+/** A handful of short transactions and no model call. */
+const MATERIALIZE_TIMEOUT_MS = 60_000;
 const BACKUP_MARGIN_MS = 30_000;
 const RETRY_DELAY_MS = 15_000;
+const LEASE_TTL_MS = 30_000;
+
+const SitePagesSchema = z.array(z.object({ url: z.string(), title: z.string(), text: z.string() }));
 
 export interface CompanyOnboardingDeps {
   prisma: PrismaClient;
   jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn">;
-  events: Pick<ThreadEvents, "publishSpaceChange">;
+  events: Pick<ThreadEvents, "publishSpaceChange" | "publishRosterChange" | "notify">;
   runtime: AgentRuntime;
+  memory: Pick<MemoryStore, "commit">;
+  connectors?: Pick<ConnectorRegistry, "managedProviders">;
   resolveModel: (scope: { userId: string; spaceId: string }) => Promise<AgentRunRequest["model"]>;
   /** Tests read fixtures; production reads the web. */
   readSite?: (websiteUrl: string, signal: AbortSignal) => Promise<SitePage[]>;
@@ -59,6 +88,11 @@ export interface CompanyOnboardingService {
   read(actor: Actor): Promise<CompanyOnboarding>;
   /** Records the submission and starts reading in this process without waiting for it. */
   analyze(actor: Actor, input: CompanyInput): Promise<CompanyOnboarding>;
+  /**
+   * Accepts the edited draft once and makes the team. Safe to send twice: the first accepted
+   * draft wins. Answers `confirming` while the work runs elsewhere; the signal follows.
+   */
+  confirm(actor: Actor, input: ConfirmCompanyInput): Promise<CompanyOnboarding>;
   /**
    * Brings one onboarding to its next resting state from whatever state it is in. The single
    * entry for the in-process start and for the backup job, so both run the same code.
@@ -188,6 +222,112 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
     }
   }
 
+  type TeamRow = {
+    id: string;
+    spaceId: string;
+    userId: string;
+    websiteUrl: string;
+    draft: unknown;
+    pages: unknown;
+  };
+
+  /** One transaction ends it: confirmed, the app cards, the Chief's first turn, no backup. */
+  async function settleTeam(row: TeamRow, draft: CompanyDraft, made: MaterializedTeam) {
+    const user = await prisma.user.findUnique({
+      where: { id: row.userId },
+      select: { name: true },
+    });
+    const prompt = teamReadyPrompt({
+      userName: displayName(user?.name, ""),
+      team: draft.team.map((member) => ({
+        name: member.name,
+        title: ROLE_CATALOG.find((role) => role.id === member.roleId)?.title ?? member.roleId,
+      })),
+    });
+    const target = { spaceId: row.spaceId, botId: made.chief.id, threadId: made.chief.threadId };
+    const committed = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.companyOnboarding.updateMany({
+        where: { id: row.id, status: "confirming" },
+        data: {
+          status: "confirmed",
+          chiefBotId: made.chief.id,
+          groupId: made.groupId,
+          team: made.team,
+        },
+      });
+      if (count !== 1) return undefined;
+      let seq: number | undefined;
+      if (made.appCards.length) {
+        const message = await createThreadMessageInTransaction(tx, {
+          threadId: target.threadId,
+          role: "bot",
+          blocks: made.appCards,
+        });
+        seq = (
+          await appendEventInTransaction(tx, {
+            ...target,
+            type: "thread.message.created",
+            payload: { messageId: message.id, role: "bot", blocks: made.appCards },
+          })
+        ).seq;
+      }
+      const task = await tx.task.create({
+        data: { ...target, userId: row.userId, prompt, status: "queued" },
+      });
+      const run = await tx.run.create({
+        data: {
+          ...target,
+          taskId: task.id,
+          userId: row.userId,
+          status: "queued",
+          trigger: "created",
+        },
+        select: { id: true },
+      });
+      await deps.jobs.cancelIn(tx, companyOnboardingJobKey(row.id));
+      return { runId: run.id, seq };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+    if (!committed) return;
+    if (committed.seq !== undefined) await deps.events.notify(target.threadId, committed.seq);
+    await wakeRun(deps.jobs, committed.runId);
+    await deps.events.publishRosterChange?.({ spaceIds: [row.spaceId] });
+    await deps.events.publishSpaceChange?.(row.spaceId, "company");
+  }
+
+  async function materializeRow(row: TeamRow, attempt: BackgroundJobAttempt | undefined) {
+    const column = (name: string) => ({ table: "company_onboardings", column: name, id: row.id });
+    const draft = readyDraft(
+      readJsonColumn(CompanyDraftSchema, row.draft, column("draft"), "reject"),
+    );
+    if (!draft) throw new Error(`Company onboarding ${row.id} holds a draft confirm cannot build`);
+    const pages = readJsonColumn(SitePagesSchema, row.pages, column("pages"), { fallback: [] });
+    try {
+      await withLease(
+        prisma,
+        companyOnboardingJobKey(row.id),
+        { ttlMs: LEASE_TTL_MS },
+        async (lease) =>
+          settleTeam(row, draft, await materializeTeam(deps, row, draft, pages, lease.signal)),
+      );
+    } catch (error) {
+      // The holder settles and signals.
+      if (error instanceof LeaseHeldError) return;
+      if (!attempt) {
+        await deps.jobs.enqueue(companyOnboardingJob(row.id, new Date()));
+        throw error;
+      }
+      if (attempt.number < attempt.max)
+        throw new RetryJobLaterError(RETRY_DELAY_MS, { cause: error });
+      // Back to the review screen; confirming again finds what was already made.
+      const { count } = await prisma.companyOnboarding.updateMany({
+        where: { id: row.id, status: "confirming" },
+        data: { status: "proposed" },
+      });
+      if (count === 1) await deps.events.publishSpaceChange?.(row.spaceId, "company");
+      throw error;
+    }
+  }
+
   const service: CompanyOnboardingService = {
     async read(actor) {
       const row = await prisma.companyOnboarding.findUnique({
@@ -263,6 +403,42 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
       return { status: "reading", websiteUrl, description: input.description };
     },
 
+    async confirm(actor, input) {
+      const draft = readyDraft(input.draft);
+      if (!draft)
+        throw new ClientError("BAD_REQUEST", "This team cannot be made.", "company_draft_invalid");
+      const row = await prisma.companyOnboarding.findUnique({
+        where: { spaceId: actor.spaceId },
+        select: { id: true, status: true, analysisId: true },
+      });
+      if (!row) throw new CompanyOnboardingConflictError("company_onboarding_stale");
+      if (row.status === "proposed") {
+        if (row.analysisId !== input.analysisId)
+          throw new CompanyOnboardingConflictError("company_onboarding_stale");
+        const moved = await prisma.$transaction(async (tx) => {
+          const { count } = await tx.companyOnboarding.updateMany({
+            where: { id: row.id, status: "proposed", analysisId: input.analysisId },
+            data: { status: "confirming", draft, userId: actor.userId },
+          });
+          if (count === 1)
+            await deps.jobs.enqueueIn(
+              tx,
+              companyOnboardingJob(
+                row.id,
+                new Date(Date.now() + MATERIALIZE_TIMEOUT_MS + BACKUP_MARGIN_MS),
+              ),
+            );
+          return count === 1;
+        });
+        if (moved) await deps.events.publishSpaceChange?.(actor.spaceId, "company");
+      } else if (row.status !== "confirming" && row.status !== "confirmed") {
+        throw new CompanyOnboardingConflictError("company_onboarding_stale");
+      }
+      // A failure is logged and handed to the queue; the page waits for the signal.
+      await bestEffort("company onboarding team", service.advance(row.id));
+      return service.read(actor);
+    },
+
     async advance(onboardingId, attempt) {
       const row = await prisma.companyOnboarding.findUnique({
         where: { id: onboardingId },
@@ -275,9 +451,12 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
           websiteUrl: true,
           description: true,
           language: true,
+          draft: true,
+          pages: true,
         },
       });
       if (row?.status === "reading") await analyzeRow(row, attempt);
+      if (row?.status === "confirming") await materializeRow(row, attempt);
     },
   };
   return service;

@@ -59,7 +59,11 @@ import {
   CreateBotFromTemplateInput,
   CreateBotFromTemplateOutput,
 } from "./bot-template.js";
-import { CompanyInputSchema, CompanyOnboardingSchema } from "./company-onboarding.js";
+import {
+  CompanyInputSchema,
+  CompanyOnboardingSchema,
+  ConfirmCompanyInputSchema,
+} from "./company-onboarding.js";
 import {
   ComputerModeSchema,
   ComputerProviderSettingsSchema,
@@ -1326,6 +1330,12 @@ export const appContract = {
      * The same input while reading starts nothing new. CONFLICT once the team exists.
      */
     analyzeCompany: oc.input(CompanyInputSchema).output(CompanyOnboardingSchema),
+    /**
+     * Makes the team from the edited draft. Safe to send twice: the first accepted draft wins.
+     * Answers `confirmed`, or `confirming` while the work runs elsewhere (the signal follows).
+     * CONFLICT `company_onboarding_stale` when `analysisId` is not the proposal on record.
+     */
+    confirmCompany: oc.input(ConfirmCompanyInputSchema).output(CompanyOnboardingSchema),
   },
   integrationSetup: {
     get: oc.output(IntegrationSetupStateSchema),

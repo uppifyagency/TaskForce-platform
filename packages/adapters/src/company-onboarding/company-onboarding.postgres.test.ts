@@ -1,16 +1,23 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { AgentRuntime, AgentRuntimeEvent } from "@rakazo/adapter-kit";
-import { ModelAccountError, RetryJobLaterError, TransientModelError } from "@rakazo/adapter-kit";
+import type { AgentRuntime, AgentRuntimeEvent, MemoryStore } from "@rakazo/adapter-kit";
+import {
+  MemoryRevisionConflictError,
+  ModelAccountError,
+  RetryJobLaterError,
+  TransientModelError,
+} from "@rakazo/adapter-kit";
 import type { Actor, CompanyOnboarding } from "@rakazo/contracts";
 import { readyDraft } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
+  createRepos,
   LocalKeyProvider,
   masterKeysFromEnv,
   runAsSystem,
   runAsTenant,
+  withLease,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CompanyOnboardingDeps } from "./index.js";
@@ -44,6 +51,7 @@ const ANSWER = JSON.stringify({
 });
 
 type Reply = string | Error | Promise<string>;
+type MemoryCommitter = Pick<MemoryStore, "commit">;
 
 function scriptedModel(replies: Reply[] | ((prompt: string) => Reply)) {
   const prompts: string[] = [];
@@ -61,6 +69,35 @@ function scriptedModel(replies: Reply[] | ((prompt: string) => Reply)) {
   } as unknown as AgentRuntime;
   return { runtime, prompts };
 }
+
+const catalogProvider = {
+  catalog: async () => [
+    {
+      connectorId: "apps",
+      slug: "gmail",
+      name: "Gmail",
+      logo: null,
+      connected: false,
+      noAuth: false,
+    },
+    {
+      connectorId: "apps",
+      slug: "canva",
+      name: "Canva",
+      logo: null,
+      connected: true,
+      noAuth: false,
+    },
+    {
+      connectorId: "apps",
+      slug: "instagram",
+      name: "Instagram",
+      logo: null,
+      connected: false,
+      noAuth: false,
+    },
+  ],
+};
 
 describePostgres("company onboarding (PostgreSQL)", () => {
   let db: ReturnType<typeof createDb>;
@@ -113,7 +150,11 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       enqueueIn: vi.fn(async () => {}),
       cancelIn: vi.fn(async () => {}),
     };
-    const events = { publishSpaceChange: vi.fn(async () => {}) };
+    const events = {
+      publishSpaceChange: vi.fn(async () => {}),
+      publishRosterChange: vi.fn(async () => {}),
+      notify: vi.fn(async () => {}),
+    };
     const company = createCompanyOnboarding({
       prisma,
       jobs,
@@ -121,9 +162,33 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       runtime: scriptedModel([]).runtime,
       resolveModel: async () => ({ provider: "test", id: "model" }) as never,
       readSite: async () => PAGES,
+      memory: sharedMemory(),
+      connectors: { managedProviders: () => [catalogProvider] as never },
       ...overrides,
     });
     return { company, jobs, events };
+  }
+
+  /** Shared memory as the store keeps it: a save expecting revision 0 fails once the path exists. */
+  function sharedMemory(): MemoryCommitter {
+    return {
+      commit: async (request, context) => {
+        const existing = await prisma.memoryDocument.findFirst({
+          where: { spaceId: context.spaceId, scope: "user", botId: null, path: request.path },
+        });
+        if (existing) throw new MemoryRevisionConflictError();
+        const doc = await prisma.memoryDocument.create({
+          data: {
+            spaceId: context.spaceId,
+            userId: context.userId,
+            scope: "user",
+            path: request.path,
+            content: request.content,
+          },
+        });
+        return { id: doc.id, path: doc.path, revision: doc.revision, content: doc.content };
+      },
+    };
   }
 
   const settled = (actor: Actor, company: ReturnType<typeof service>["company"]) =>
@@ -315,5 +380,238 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     await expect(runAsTenant(actor, () => company.analyze(actor, INPUT))).rejects.toBeInstanceOf(
       CompanyOnboardingConflictError,
     );
+  });
+
+  async function proposed(actor: Actor, overrides: Partial<CompanyOnboardingDeps> = {}) {
+    const made = service(overrides);
+    await runAsTenant(actor, () => made.company.analyze(actor, INPUT));
+    const view = await settled(actor, made.company);
+    if (view.status !== "proposed") throw new Error(`expected a proposal, got ${view.status}`);
+    return { ...made, view };
+  }
+
+  const teamOf = (actor: Actor) =>
+    runAsSystem("read the team", async () => ({
+      bots: await prisma.bot.findMany({
+        where: { spaceId: actor.spaceId, archivedAt: null },
+        select: { id: true, name: true, instructions: true, spawnKey: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      groups: await prisma.chatGroup.findMany({
+        where: { spaceId: actor.spaceId },
+        select: { id: true, members: { select: { botId: true } } },
+      }),
+      profiles: await prisma.memoryDocument.findMany({
+        where: { spaceId: actor.spaceId, scope: "user", path: "company/profile.md" },
+        select: { content: true },
+      }),
+      runs: await prisma.run.findMany({
+        where: { spaceId: actor.spaceId, trigger: "created" },
+        select: { botId: true, task: { select: { prompt: true } } },
+      }),
+    }));
+
+  it("makes the Chief, the specialists, one group and the profile, and asks for the first goal", async () => {
+    const actor = await space();
+    const { company, jobs, events, view } = await proposed(actor);
+    const draft = {
+      ...view.draft,
+      team: view.draft.team.map((member, index) =>
+        index === 0 ? { ...member, name: "Giulia Rossi" } : member,
+      ),
+    };
+    const confirmed = await runAsTenant(actor, () =>
+      company.confirm(actor, { analysisId: view.analysisId, draft }),
+    );
+    expect(confirmed).toMatchObject({ status: "confirmed" });
+    if (confirmed.status !== "confirmed") throw new Error("not confirmed");
+
+    const { bots, groups, profiles, runs } = await teamOf(actor);
+    expect(bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia Rossi", "Marco"]);
+    expect(bots[0]).toMatchObject({ id: confirmed.chiefBotId, spawnKey: "onboarding:first" });
+    expect(bots[0]!.instructions).toContain("Giulia Rossi, Social media");
+    expect(groups).toEqual([
+      { id: confirmed.groupId, members: bots.map((bot) => ({ botId: bot.id })) },
+    ]);
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]!.content).toContain("# Forno Acme");
+    expect(profiles[0]!.content).toContain("- Opening hours");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.botId).toBe(confirmed.chiefBotId);
+    expect(runs[0]!.task.prompt).toContain("first goal");
+
+    const cards = await runAsSystem("read the cards", () =>
+      prisma.message.findMany({
+        where: { thread: { botId: confirmed.chiefBotId }, role: "bot" },
+        select: { blocks: true },
+      }),
+    );
+    expect(cards.flatMap((message) => message.blocks as Array<{ provider?: string }>)).toEqual([
+      expect.objectContaining({ kind: "app_connect", provider: "instagram", status: "pending" }),
+    ]);
+    expect(jobs.cancelIn).toHaveBeenCalledTimes(2);
+    expect(events.publishRosterChange).toHaveBeenCalledWith({ spaceIds: [actor.spaceId] });
+
+    // Sent again, it answers with the same team and makes nothing more.
+    expect(
+      await runAsTenant(actor, () =>
+        company.confirm(actor, { analysisId: view.analysisId, draft }),
+      ),
+    ).toEqual(confirmed);
+    const again = await teamOf(actor);
+    expect([
+      again.bots.length,
+      again.groups.length,
+      again.profiles.length,
+      again.runs.length,
+    ]).toEqual([3, 1, 1, 1]);
+  });
+
+  it("finishes the same team after a failure partway, from the queue", async () => {
+    const actor = await space();
+    let failures = 1;
+    const memory = sharedMemory();
+    const flaky: MemoryCommitter = {
+      commit: async (request, context) => {
+        if (failures-- > 0) throw new Error("database went away");
+        return memory.commit(request, context);
+      },
+    };
+    const { company, jobs, view } = await proposed(actor, { memory: flaky });
+    expect(
+      await runAsTenant(actor, () =>
+        company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+      ),
+    ).toEqual({ status: "confirming" });
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "company.onboarding" }),
+    );
+    const half = await teamOf(actor);
+    expect([half.bots.length, half.groups.length, half.profiles.length]).toEqual([3, 1, 0]);
+
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    await runAsTenant(actor, () => company.advance(row.id, { number: 1, max: 3 }));
+    const whole = await teamOf(actor);
+    expect([
+      whole.bots.length,
+      whole.groups.length,
+      whole.profiles.length,
+      whole.runs.length,
+    ]).toEqual([3, 1, 1, 1]);
+    expect(whole.bots.map((bot) => bot.id)).toEqual(half.bots.map((bot) => bot.id));
+    expect(await runAsTenant(actor, () => company.read(actor))).toMatchObject({
+      status: "confirmed",
+    });
+  });
+
+  it("goes back to the review after the last try fails", async () => {
+    const actor = await space();
+    const broken: MemoryCommitter = {
+      commit: async () => {
+        throw new Error("database went away");
+      },
+    };
+    const { company, view } = await proposed(actor, { memory: broken });
+    await runAsTenant(actor, () =>
+      company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+    );
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    await expect(
+      runAsTenant(actor, () => company.advance(row.id, { number: 3, max: 3 })),
+    ).rejects.toThrow("database went away");
+    expect(await runAsTenant(actor, () => company.read(actor))).toMatchObject({
+      status: "proposed",
+      analysisId: view.analysisId,
+    });
+  });
+
+  it("answers confirming while another process makes the team", async () => {
+    const actor = await space();
+    const { company, view } = await proposed(actor);
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    const release = deferred<void>();
+    const held = withLease(
+      prisma,
+      `company.onboarding:${row.id}`,
+      { ttlMs: 30_000 },
+      () => release.promise,
+    );
+    try {
+      expect(
+        await runAsTenant(actor, () =>
+          company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+        ),
+      ).toEqual({ status: "confirming" });
+    } finally {
+      release.resolve();
+      await held;
+    }
+    expect((await teamOf(actor)).bots).toEqual([]);
+  });
+
+  it("keeps a Chief the person already has, writing its instructions only when empty", async () => {
+    const actor = await space();
+    const { company, view } = await proposed(actor);
+    const existing = await runAsTenant(actor, () =>
+      createRepos(prisma).createBot(actor, {
+        name: "Chief",
+        description: "",
+        instructions: "",
+        notifyOnFinish: true,
+        spawnKey: "onboarding:first",
+      }),
+    );
+    const confirmed = await runAsTenant(actor, () =>
+      company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+    );
+    expect(confirmed).toMatchObject({ status: "confirmed", chiefBotId: existing.id });
+    expect((await teamOf(actor)).bots[0]!.instructions).toContain("You lead the company's team");
+
+    const other = await space();
+    const second = await proposed(other);
+    await runAsTenant(other, () =>
+      createRepos(prisma).createBot(other, {
+        name: "Chief",
+        description: "",
+        instructions: "Mine.",
+        notifyOnFinish: true,
+        spawnKey: "onboarding:first",
+      }),
+    );
+    await runAsTenant(other, () =>
+      second.company.confirm(other, {
+        analysisId: second.view.analysisId,
+        draft: second.view.draft,
+      }),
+    );
+    expect((await teamOf(other)).bots[0]!.instructions).toBe("Mine.");
+  });
+
+  it("refuses a replaced proposal and a team confirm cannot build", async () => {
+    const actor = await space();
+    const { company, view } = await proposed(actor);
+    await expect(
+      runAsTenant(actor, () =>
+        company.confirm(actor, { analysisId: "replaced", draft: view.draft }),
+      ),
+    ).rejects.toMatchObject({ code: "company_onboarding_stale" });
+    const unknownRole = {
+      ...view.draft,
+      team: view.draft.team.map((member) => ({ ...member, roleId: "astronaut" })),
+    };
+    await expect(
+      runAsTenant(actor, () =>
+        company.confirm(actor, { analysisId: view.analysisId, draft: unknownRole }),
+      ),
+    ).rejects.toMatchObject({ code: "company_draft_invalid" });
+    expect(await runAsTenant(actor, () => company.read(actor))).toMatchObject({
+      status: "proposed",
+    });
   });
 });

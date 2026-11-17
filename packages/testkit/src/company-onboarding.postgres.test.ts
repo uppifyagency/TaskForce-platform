@@ -51,9 +51,11 @@ describeIntegration("company onboarding routes", () => {
     });
     const response = await raw(off, cookie, "onboarding/analyzeCompany", SUBMISSION);
     expect(response.status).toBe(404);
+    const confirm = await raw(off, cookie, "onboarding/confirmCompany", {});
+    expect([400, 404]).toContain(confirm.status);
   });
 
-  it("proposes a team without a model or a readable site", async () => {
+  it("proposes a team without a model or a readable site, and makes it on confirm", async () => {
     const cookie = await signup(on, `company-analyze-${stamp}@rakazo.test`);
     expect(
       await rpc<CompanyOnboarding>(on, cookie, "onboarding/analyzeCompany", SUBMISSION),
@@ -68,7 +70,18 @@ describeIntegration("company onboarding routes", () => {
       return view as Extract<CompanyOnboarding, { status: "proposed" }>;
     });
     expect(proposed.draft.profile.summary).toBe(SUBMISSION.description);
-    expect(proposed.draft.team.length).toBeGreaterThan(0);
+
+    const confirmed = await rpc<CompanyOnboarding>(on, cookie, "onboarding/confirmCompany", {
+      analysisId: proposed.analysisId,
+      draft: proposed.draft,
+    });
+    expect(confirmed.status).toBe("confirmed");
+    const bots = await rpc<Array<{ id: string; name: string }>>(on, cookie, "bots/list");
+    expect(bots.map((bot) => bot.name)).toEqual([
+      "Chief",
+      ...proposed.draft.team.map((member) => member.name),
+    ]);
+    expect(await rpc<CompanyOnboarding>(on, cookie, "onboarding/company")).toEqual(confirmed);
   });
 
   it("is offered to a Space with no bots, and not once a bot exists", async () => {

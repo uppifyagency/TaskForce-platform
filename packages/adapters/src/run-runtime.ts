@@ -289,6 +289,8 @@ export function createRunRuntime(
     events: deps.events,
     runtime,
     resolveModel: executor.resolveModel,
+    memory: deps.memory,
+    connectors: connectors.stack.connector,
   });
   const jobHandlers = createBackgroundJobHandlers({
     executor,
