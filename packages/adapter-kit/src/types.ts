@@ -1029,6 +1029,8 @@ export interface BackgroundJobPayloads {
   "media.poll": { jobId: string };
   /** Read an Expo push receipt; the token is identified by its digest, never stored. */
   "push.receipt": { userId: string; ticketId: string; tokenDigest: string };
+  /** Bring a company onboarding to its next resting state. */
+  "company.onboarding": { onboardingId: string };
 }
 
 /** What held a secret-store reference before it was replaced or dropped. */

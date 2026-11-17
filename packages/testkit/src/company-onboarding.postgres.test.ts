@@ -2,13 +2,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CompanyOnboarding } from "@rakazo/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeIntegration = hasDb ? describe : describe.skip;
+// Refused before any lookup, so nothing leaves the machine.
+const SUBMISSION = {
+  websiteUrl: "acme.internal",
+  description: "A family bakery in the old town, open since 1952.",
+  language: "en",
+};
 
 describeIntegration("company onboarding routes", () => {
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -38,11 +44,31 @@ describeIntegration("company onboarding routes", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it("is not offered while the server has it off", async () => {
+  it("is not offered while the server has it off, and its writes do not exist", async () => {
     const cookie = await signup(off, `company-off-${stamp}@rakazo.test`);
     expect(await rpc<CompanyOnboarding>(off, cookie, "onboarding/company")).toEqual({
       status: "not_offered",
     });
+    const response = await raw(off, cookie, "onboarding/analyzeCompany", SUBMISSION);
+    expect(response.status).toBe(404);
+  });
+
+  it("proposes a team without a model or a readable site", async () => {
+    const cookie = await signup(on, `company-analyze-${stamp}@rakazo.test`);
+    expect(
+      await rpc<CompanyOnboarding>(on, cookie, "onboarding/analyzeCompany", SUBMISSION),
+    ).toEqual({
+      status: "reading",
+      websiteUrl: "https://acme.internal/",
+      description: SUBMISSION.description,
+    });
+    const proposed = await vi.waitFor(async () => {
+      const view = await rpc<CompanyOnboarding>(on, cookie, "onboarding/company");
+      expect(view.status).toBe("proposed");
+      return view as Extract<CompanyOnboarding, { status: "proposed" }>;
+    });
+    expect(proposed.draft.profile.summary).toBe(SUBMISSION.description);
+    expect(proposed.draft.team.length).toBeGreaterThan(0);
   });
 
   it("is offered to a Space with no bots, and not once a bot exists", async () => {
@@ -67,12 +93,16 @@ async function signup(app: App, email: string) {
   return sessionCookieHeader(response);
 }
 
-async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}): Promise<T> {
-  const response = await app.request(`/rpc/${proc}`, {
+function raw(app: App, cookie: string, proc: string, body: unknown) {
+  return app.request(`/rpc/${proc}`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie, origin: "http://127.0.0.1:5173" },
     body: JSON.stringify({ json: body }),
   });
+}
+
+async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}): Promise<T> {
+  const response = await raw(app, cookie, proc, body);
   const text = await response.text();
   const parsed = JSON.parse(text) as { json?: T; error?: { message?: string } };
   if (response.status >= 400 || parsed.error) {

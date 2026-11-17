@@ -1,11 +1,20 @@
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 
 export function companyOnboardingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   const company = deps.env.companyOnboardingEnabled ? deps.companyOnboarding : undefined;
+  // A write on a server that has it off does not exist, like the calls procedures.
+  const offered = () => {
+    if (!company) throw new ORPCError("NOT_FOUND");
+    return company;
+  };
   return {
     company: authed.onboarding.company.handler(({ context }) =>
       company ? company.read(context.actor) : { status: "not_offered" as const },
+    ),
+    analyzeCompany: authed.onboarding.analyzeCompany.handler(({ context, input }) =>
+      offered().analyze(context.actor, input),
     ),
   };
 }

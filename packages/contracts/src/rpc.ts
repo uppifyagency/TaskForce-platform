@@ -59,7 +59,7 @@ import {
   CreateBotFromTemplateInput,
   CreateBotFromTemplateOutput,
 } from "./bot-template.js";
-import { CompanyOnboardingSchema } from "./company-onboarding.js";
+import { CompanyInputSchema, CompanyOnboardingSchema } from "./company-onboarding.js";
 import {
   ComputerModeSchema,
   ComputerProviderSettingsSchema,
@@ -1321,6 +1321,11 @@ export const appContract = {
       .output(z.object({ ok: z.literal(true) })),
     /** Read once, then again on each `company` change signal. */
     company: oc.output(CompanyOnboardingSchema),
+    /**
+     * Records the website and description and starts reading; answers at once with `reading`.
+     * The same input while reading starts nothing new. CONFLICT once the team exists.
+     */
+    analyzeCompany: oc.input(CompanyInputSchema).output(CompanyOnboardingSchema),
   },
   integrationSetup: {
     get: oc.output(IntegrationSetupStateSchema),

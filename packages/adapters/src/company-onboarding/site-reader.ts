@@ -11,12 +11,12 @@ const PAGE_MAX_BYTES = 2_000_000;
 const DOWNLOAD_EXTENSIONS =
   /\.(pdf|zip|rar|7z|gz|dmg|exe|docx?|xlsx?|pptx?|csv|jpe?g|png|gif|webp|svg|mp[34]|mov|avi)$/i;
 
-export interface SitePage {
+export type SitePage = {
   /** The address the page ended up at, after redirects. */
   url: string;
   title: string;
   text: string;
-}
+};
 
 export type SiteNetwork = Pick<SafeWebFetchOptions, "fetch" | "resolveHostname">;
 

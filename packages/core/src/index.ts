@@ -31,6 +31,7 @@ export * from "./chat-snooze.js";
 export * from "./client-error.js";
 export * from "./client-id.js";
 export * from "./cloud-agent.js";
+export * from "./company-draft.js";
 export * from "./compose-update.js";
 export * from "./composer-mention-bindings.js";
 export * from "./composer-mention-picker.js";

@@ -283,7 +283,13 @@ export function createRunRuntime(
     messagingDelivery,
     web: createWebProvider(),
   });
-  const companyOnboarding = createCompanyOnboarding({ prisma: deps.prisma });
+  const companyOnboarding = createCompanyOnboarding({
+    prisma: deps.prisma,
+    jobs: deps.jobs,
+    events: deps.events,
+    runtime,
+    resolveModel: executor.resolveModel,
+  });
   const jobHandlers = createBackgroundJobHandlers({
     executor,
     prisma: deps.prisma,
@@ -302,6 +308,7 @@ export function createRunRuntime(
     deploymentModelConfigured: env.deploymentModelConfigured,
     messagingDelivery,
     teamChat,
+    companyOnboarding,
     connectors: connectors.stack.connector,
     cloudAgent: deps.cloudAgent,
     userCloudAgents: connectors.userCloudAgents,

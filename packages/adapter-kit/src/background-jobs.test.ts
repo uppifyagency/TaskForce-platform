@@ -49,6 +49,7 @@ function handlers(): BackgroundJobHandlers {
     "purchase.poll": vi.fn(async () => undefined),
     "media.poll": vi.fn(async () => undefined),
     "push.receipt": vi.fn(async () => undefined),
+    "company.onboarding": vi.fn(async () => undefined),
   };
 }
 
