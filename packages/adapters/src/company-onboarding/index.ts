@@ -311,12 +311,18 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         prisma,
         companyOnboardingJobKey(row.id),
         { ttlMs: LEASE_TTL_MS },
-        async (lease) =>
-          settleTeam(row, draft, await materializeTeam(deps, row, draft, lease.signal)),
+        async (lease) => {
+          const signal = deadlineSignal(MATERIALIZE_TIMEOUT_MS, lease.signal);
+          await settleTeam(row, draft, await materializeTeam(deps, row, draft, signal));
+        },
       );
     } catch (error) {
-      // The holder settles and signals.
-      if (error instanceof LeaseHeldError) return;
+      if (error instanceof LeaseHeldError) {
+        // The holder settles and signals. The job looks again once a holder that died has lost
+        // its lease, so the row cannot stay confirming.
+        if (attempt) throw new RetryJobLaterError(LEASE_TTL_MS, { cause: error });
+        return;
+      }
       // Back to the review screen; confirming again finds what was already made.
       await handOff(row.id, attempt, error, async () => {
         const { count } = await prisma.companyOnboarding.updateMany({

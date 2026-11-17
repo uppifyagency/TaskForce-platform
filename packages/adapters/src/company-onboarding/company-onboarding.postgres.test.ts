@@ -575,6 +575,10 @@ describePostgres("company onboarding (PostgreSQL)", () => {
           company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
         ),
       ).toEqual({ status: "confirming" });
+      // The backup job tries again later rather than counting as done.
+      await expect(
+        runAsTenant(actor, () => company.advance(row.id, { number: 1, max: 3 })),
+      ).rejects.toBeInstanceOf(RetryJobLaterError);
     } finally {
       release.resolve();
       await held;
