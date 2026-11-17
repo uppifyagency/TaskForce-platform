@@ -1616,8 +1616,6 @@ model BotEmailMessage {
   @@map("bot_email_messages")
 }
 
-/// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
-/// deleting a bot or spreading bots over Spaces never resets what its owner has sent.
 /// A Space's company onboarding: the submission, what the server read and proposed, and the team
 /// confirm made. Written only by the company onboarding module in packages/adapters.
 model CompanyOnboarding {
@@ -1647,6 +1645,8 @@ model CompanyOnboarding {
   @@map("company_onboardings")
 }
 
+/// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
+/// deleting a bot or spreading bots over Spaces never resets what its owner has sent.
 model BotEmailSend {
   id     String   @id @default(cuid())
   userId String
