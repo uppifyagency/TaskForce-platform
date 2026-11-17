@@ -31,7 +31,6 @@ vi.mock("../lib/rpc", () => ({
         models: Array.from({ length: 11 }, (_, index) => `found-${index}`),
       })),
     },
-    onboarding: { company: vi.fn(async () => ({ status: "not_offered" })) },
   },
 }));
 vi.mock("@lingui/react/macro", () => {

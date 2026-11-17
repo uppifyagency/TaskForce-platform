@@ -20,18 +20,10 @@ export function OnboardingPage() {
   // The URL holds the survey and model steps, so /onboarding/survey and /onboarding/model open directly.
   const { step: routeStep } = useParams();
   const linkedStep = routeStep === "survey" || routeStep === "model" ? routeStep : undefined;
-  const [creatingBot, setCreatingBot] = useState(false);
-  const [inCompany, setInCompany] = useState(false);
-  // Whether the server offers the company step, which then comes before the first bot.
-  const offersCompany = useRef(false);
+  // The company step comes first and decides itself whether to hand over to the first bot.
+  const [botStep, setBotStep] = useState<"loading" | "company" | "bot">("loading");
   const [surveyDone, setSurveyDone] = useState(false);
-  const step = creatingBot
-    ? "bot"
-    : inCompany
-      ? "company"
-      : surveyDone
-        ? "loading"
-        : (linkedStep ?? "loading");
+  const step = botStep !== "loading" || surveyDone ? botStep : (linkedStep ?? "loading");
   const [billingEnabled, setBillingEnabled] = useState(false);
   // The step after the survey; null until me loads.
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
@@ -51,13 +43,9 @@ export function OnboardingPage() {
     void Promise.all([
       rpc.me(undefined, { signal }),
       rpc.models.list(undefined, { signal }).catch(() => []),
-      rpc.onboarding
-        .company(undefined, { signal })
-        .catch(() => ({ status: "not_offered" as const })),
     ])
-      .then(([me, models, company]) => {
+      .then(([me, models]) => {
         if (signal.aborted) return;
-        offersCompany.current = company.status !== "not_offered";
         setBillingEnabled(me.billingEnabled);
         setCatalog(models);
         const next = me.needsModel ? "model" : "bot";
@@ -82,8 +70,7 @@ export function OnboardingPage() {
   }, [surveyDone, afterSurvey]);
 
   function goTo(next: "survey" | "model" | "bot") {
-    if (next === "bot" && offersCompany.current) setInCompany(true);
-    else if (next === "bot") setCreatingBot(true);
+    if (next === "bot") setBotStep("company");
     navigate(next === "bot" ? "/onboarding" : `/onboarding/${next}`, { replace: true });
   }
 
@@ -118,10 +105,7 @@ export function OnboardingPage() {
     return (
       <CompanyStep
         accountMenu={<AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />}
-        onSkip={() => {
-          offersCompany.current = false;
-          setCreatingBot(true);
-        }}
+        onSkip={() => setBotStep("bot")}
         onConfirmed={(chiefBotId) => navigate(`/app/${chiefBotId}`)}
       />
     );

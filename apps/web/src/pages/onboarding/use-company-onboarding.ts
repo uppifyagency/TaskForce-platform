@@ -13,17 +13,18 @@ export function useCompanyOnboarding(options: { onConfirmed: (chiefBotId: string
     ...queries.onboarding.company.queryOptions(),
     refetchOnWindowFocus: true,
   });
+  const onboarding = read.data;
+  const offered = onboarding !== undefined && onboarding.status !== "not_offered";
   // The shell owns the app's one live stream, and this page is outside it.
-  useEffect(
-    () =>
-      followStream(
-        (signal) => rpc.notifications.subscribe(undefined, { signal }),
-        (frame) => {
-          if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
-        },
-      ),
-    [],
-  );
+  useEffect(() => {
+    if (!offered) return;
+    return followStream(
+      (signal) => rpc.notifications.subscribe(undefined, { signal }),
+      (frame) => {
+        if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
+      },
+    );
+  }, [offered]);
   const stale = [queries.onboarding.company.key()];
   const analyze = useSave<CompanyInput, CompanyOnboarding>({
     save: (input, client) => client.onboarding.analyzeCompany(input),
@@ -33,7 +34,6 @@ export function useCompanyOnboarding(options: { onConfirmed: (chiefBotId: string
     save: (input, client) => client.onboarding.confirmCompany(input),
     stale,
   });
-  const onboarding = read.data;
   useEffect(() => {
     if (onboarding?.status === "confirmed") options.onConfirmed(onboarding.chiefBotId);
   }, [onboarding]);
