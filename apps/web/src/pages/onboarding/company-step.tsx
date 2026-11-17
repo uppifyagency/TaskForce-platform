@@ -1,10 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CompanyDraft, CompanyOnboarding, CompanyRoleListing } from "@rakazo/contracts";
 import {
+  BOT_NAME_MAX_LENGTH,
   COMPANY_DESCRIPTION_MAX,
   COMPANY_DESCRIPTION_MIN,
+  COMPANY_NAME_MAX,
   COMPANY_PERSONALITY_MAX,
+  COMPANY_SUMMARY_MAX,
   COMPANY_WEBSITE_MAX,
+  CompanyDraftSchema,
 } from "@rakazo/contracts";
 import type { RoleId } from "@rakazo/core/company";
 import {
@@ -73,6 +77,7 @@ export function CompanyStep(props: {
             pending={confirm.pending}
             error={confirm.error}
             onConfirm={(draft) => confirm.run({ analysisId: onboarding.analysisId, draft })}
+            onSkip={props.onSkip}
           />
         );
       default:
@@ -147,7 +152,7 @@ export function CompanyForm(props: {
           {props.error ? (
             errorText(props.error)
           ) : (
-            <Trans>Your model refused the request. Check its connection, then try again.</Trans>
+            <Trans>Could not read your company. Try again.</Trans>
           )}
         </p>
       ) : null}
@@ -176,28 +181,15 @@ function Reading(props: { onSkip: () => void }) {
 }
 
 const DRAFT_KEY = "rakazo.company-draft";
-const StoredDraft = z.object({
-  analysisId: z.string(),
-  draft: z.object({
-    profile: z.object({ name: z.string(), summary: z.string() }),
-    team: z.array(
-      z.object({ id: z.string(), roleId: z.string(), name: z.string(), personality: z.string() }),
-    ),
-  }),
-});
+const StoredDraft = z.object({ analysisId: z.string(), draft: CompanyDraftSchema });
 
 /** Unsent edits survive a reload of this tab; without storage the page simply starts over. */
 function storedDraft(proposed: Proposed): CompanyDraft {
   try {
-    const raw = window.sessionStorage.getItem(DRAFT_KEY);
-    const stored = raw ? StoredDraft.safeParse(JSON.parse(raw)) : undefined;
-    if (stored?.success && stored.data.analysisId === proposed.analysisId)
-      return {
-        profile: { ...proposed.draft.profile, ...stored.data.draft.profile },
-        team: stored.data.draft.team,
-      };
+    const stored = StoredDraft.parse(JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? ""));
+    if (stored.analysisId === proposed.analysisId) return stored.draft;
   } catch {
-    return proposed.draft;
+    // Nothing stored, storage blocked, or an edit confirm would refuse.
   }
   return proposed.draft;
 }
@@ -215,6 +207,7 @@ export function CompanyReview(props: {
   pending: boolean;
   error: Error | null;
   onConfirm: (draft: CompanyDraft) => void;
+  onSkip: () => void;
 }) {
   const { t } = useLingui();
   const [draft, setDraft] = useState(() => storedDraft(props.proposed));
@@ -244,7 +237,7 @@ export function CompanyReview(props: {
                   onChange={(event) =>
                     setDraft(updateMember(draft, member.id, { name: event.target.value }))
                   }
-                  maxLength={80}
+                  maxLength={BOT_NAME_MAX_LENGTH}
                   className="flex-1"
                 />
                 <OptionSelect
@@ -298,13 +291,13 @@ export function CompanyReview(props: {
           aria-label={t`Company name`}
           value={draft.profile.name}
           onChange={(event) => setDraft(updateProfile(draft, { name: event.target.value }))}
-          maxLength={160}
+          maxLength={COMPANY_NAME_MAX}
         />
         <Textarea
           aria-label={t`About`}
           value={draft.profile.summary}
           onChange={(event) => setDraft(updateProfile(draft, { summary: event.target.value }))}
-          maxLength={2000}
+          maxLength={COMPANY_SUMMARY_MAX}
           rows={5}
         />
       </Disclosure>
@@ -313,9 +306,14 @@ export function CompanyReview(props: {
           {errorText(props.error)}
         </p>
       ) : null}
-      <Button type="submit" className="mt-8" disabled={!ready || props.pending}>
-        <Trans>Create team</Trans>
-      </Button>
+      <div className="mt-8 flex gap-2">
+        <Button type="submit" disabled={!ready || props.pending}>
+          <Trans>Create team</Trans>
+        </Button>
+        <Button type="button" variant="ghost" onClick={props.onSkip}>
+          <Trans>Skip</Trans>
+        </Button>
+      </div>
     </form>
   );
 }

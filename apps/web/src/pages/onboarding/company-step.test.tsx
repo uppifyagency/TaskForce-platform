@@ -203,14 +203,27 @@ it("refuses a draft confirm cannot build", async () => {
   expect(button("Create team")?.disabled).toBe(true);
 });
 
-it("says the model refused, and keeps today's path when not offered", async () => {
+it("lets the person skip from the proposed team", async () => {
+  onboarding.company.mockResolvedValue(PROPOSED);
+  await render();
+  await vi.waitFor(() => expect(names()).toEqual(["Marco"]));
+  await act(async () => button("Skip")!.click());
+  expect(onSkip).toHaveBeenCalledOnce();
+  expect(onboarding.confirmCompany).not.toHaveBeenCalled();
+});
+
+it("says the reading failed, and keeps today's path when not offered", async () => {
   onboarding.company.mockResolvedValue({
     status: "failed",
     websiteUrl: "https://acme.example/",
     description: PROPOSED.description,
   });
   await render();
-  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  await vi.waitFor(() =>
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "Could not read your company. Try again.",
+    ),
+  );
   expect(host.querySelector("input")!.value).toBe("https://acme.example/");
   await act(async () => button("Skip")!.click());
   expect(onSkip).toHaveBeenCalledOnce();
