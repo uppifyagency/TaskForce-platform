@@ -688,6 +688,7 @@ export interface ComputerCreateInput {
   user?: string;
   controlToken?: string;
   networkMode?: string;
+  groupAdd?: string[];
   publishControlPort?: boolean;
   dns?: string[];
   mounts?: ComputerMount[];
@@ -764,6 +765,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       ReadonlyPaths: ["/usr/share/novnc"],
       AutoRemove: false,
       NetworkMode: input.networkMode ?? "bridge",
+      ...(input.groupAdd?.length ? { GroupAdd: input.groupAdd } : {}),
       ...(input.dns ? { Dns: input.dns } : {}),
       // No driver named: Docker picks whichever one on the host provides GPUs.
       ...(input.computeGpus !== undefined

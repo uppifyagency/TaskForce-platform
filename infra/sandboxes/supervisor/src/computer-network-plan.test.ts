@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computerEgressForNetworkPlan,
   computerGroupAddMatches,
+  containerCreateOptions,
   resolveComputerGroupAdd,
   resolveComputerNetworkPlan,
 } from "./computer-spec.js";
@@ -58,6 +59,28 @@ describe("computer supplementary groups", () => {
     expect(computerGroupAddMatches(["3004", "3003"], ["3003", "3004"])).toBe(true);
     expect(computerGroupAddMatches(null, ["3003"])).toBe(false);
     expect(computerGroupAddMatches(["3003"], [])).toBe(false);
+  });
+});
+
+describe("computer create options", () => {
+  const base = { name: "rakazo-bot-x", image: "img", botId: "x", spaceId: "s", homePath: "/h" };
+
+  it("leaves today's network and groups unchanged by default", () => {
+    const { HostConfig } = containerCreateOptions(base);
+    expect(HostConfig.NetworkMode).toBe("bridge");
+    expect(HostConfig).not.toHaveProperty("GroupAdd");
+    expect(containerCreateOptions({ ...base, groupAdd: [] }).HostConfig).not.toHaveProperty(
+      "GroupAdd",
+    );
+  });
+
+  it("creates the computer on the runtime mode with the configured groups", () => {
+    const { HostConfig } = containerCreateOptions({
+      ...base,
+      networkMode: "slirp4netns",
+      groupAdd: ["3003"],
+    });
+    expect(HostConfig).toMatchObject({ NetworkMode: "slirp4netns", GroupAdd: ["3003"] });
   });
 });
 
