@@ -33,6 +33,7 @@ function previousWorkerValues(source: NodeJS.ProcessEnv) {
     pipedreamEnvironment: source.PIPEDREAM_ENVIRONMENT,
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
+    companyOnboardingEnabled: source.COMPANY_ONBOARDING_ENABLED === "true",
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
   };
@@ -64,6 +65,7 @@ describe("runRuntimeEnvFromProcess", () => {
       INBOUND_EMAIL_DOMAIN: " Bots.Example.Test ",
       TEAM_CHAT_JUDGE_PROVIDER: " openrouter ",
       TEAM_CHAT_JUDGE_MODEL: "small-model",
+      COMPANY_ONBOARDING_ENABLED: "true",
     },
     { NODE_ENV: "test", INBOUND_EMAIL_DOMAIN: "  ", PIPEDREAM_ENVIRONMENT: "staging" },
   ])("reads the values the worker read before (%#)", (source) => {

@@ -72,6 +72,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   mcpAllowPrivateEndpoint: boolean;
   deploymentLabs: LabFeature[];
   phoneCallsEnabled: boolean;
+  companyOnboardingEnabled: boolean;
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
@@ -107,6 +108,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     pipedreamEnvironment: source.PIPEDREAM_ENVIRONMENT,
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
+    companyOnboardingEnabled: source.COMPANY_ONBOARDING_ENABLED === "true",
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
   };
@@ -202,6 +204,7 @@ type SetByRunRuntime =
   | "dataDir"
   | "deploymentLabs"
   | "phoneCallsEnabled"
+  | "companyOnboardingEnabled"
   | "phoneCallRingSeconds"
   | "phoneCallCooldownMinutes"
   | "inboundEmailDomain"
@@ -278,6 +281,7 @@ export function createRunRuntime(
     dataDir: env.dataDir,
     deploymentLabs: env.deploymentLabs,
     phoneCallsEnabled: env.phoneCallsEnabled,
+    companyOnboardingEnabled: env.companyOnboardingEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     phoneCallCooldownMinutes: env.phoneCallCooldownMinutes,
     inboundEmailDomain: env.inboundEmailDomain,
