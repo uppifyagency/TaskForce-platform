@@ -1,5 +1,5 @@
-import { BRAND, brandText } from "@rakazo/contracts/brand";
 import { defineMiddleware } from "astro:middleware";
+import { BRAND, brandText } from "@rakazo/contracts/brand";
 
 const appHost = new URL(BRAND.appUrl).host;
 

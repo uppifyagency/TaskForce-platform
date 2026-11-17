@@ -17,7 +17,10 @@ const deleraDocs: AstroIntegration = {
   name: "delera-docs",
   hooks: {
     "astro:config:setup": ({ injectRoute, injectScript, addMiddleware }) => {
-      injectRoute({ pattern: "/docs/[...slug]", entrypoint: here("../src/pages/docs/[...slug].astro") });
+      injectRoute({
+        pattern: "/docs/[...slug]",
+        entrypoint: here("../src/pages/docs/[...slug].astro"),
+      });
       injectRoute({
         pattern: "/docs/[...slug].md",
         entrypoint: here("../src/pages/docs/[...slug].md.ts"),
