@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Megaphone } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { pageInChatPath } from "../../lib/pages/pages";
+import { pageInChatPath } from "../../lib/pages/page-path";
 import { useSpaceQueries } from "../../lib/query/query";
 import { settingsNavItemClass } from "./settings-nav";
 
