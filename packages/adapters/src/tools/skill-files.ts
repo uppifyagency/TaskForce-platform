@@ -4,7 +4,7 @@ import { WorkspacePathError } from "../computers/screens/computer-support.js";
 
 const PARALLEL_WRITES = 8;
 
-export function skillFolder(name: string): string {
+function skillFolder(name: string): string {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
