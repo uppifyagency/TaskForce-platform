@@ -16,6 +16,7 @@ import { createApprovedEffectReplayQueue } from "./approval-effect.js";
 import { backgroundHelpersAllowed } from "./background-helpers.js";
 import { agentConnectionTools, builtinAgentTools } from "./builtin.tool-definition.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "./cloud-agent-factory.js";
+import { companyPagesOffered } from "./company-onboarding/company-pages-tool.js";
 import { diskNoteInstruction, recordComputerDisk } from "./computer-disk.js";
 import { scheduleComputerSleep } from "./computer-idle.js";
 import {
@@ -688,6 +689,7 @@ export async function selectRunTools(
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
+      companyPagesOffered: await companyPagesOffered(deps, run.spaceId),
     }).filter(
       (tool) => tool.name !== "run_subagent" || backgroundHelpersAllowed({ trigger: run.trigger }),
     ),
