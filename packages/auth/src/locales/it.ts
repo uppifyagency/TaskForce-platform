@@ -72,4 +72,16 @@ export const IT_MESSAGES: Record<string, string> = {
     "I file salvati del tuo computer verranno eliminati il {date}, a meno che non ti abboni di nuovo.",
   "Your saved computer files will be deleted on {date} unless you choose a plan.":
     "I file salvati del tuo computer verranno eliminati il {date}, a meno che non scegli un piano.",
+  "{inviter} invited you to {organization} on Rakazo":
+    "{inviter} ti ha invitato in {organization} su Rakazo",
+  "{inviter} invited you to join {organization} on Rakazo.":
+    "{inviter} ti ha invitato a entrare in {organization} su Rakazo.",
+  "Join {organization}": "Entra in {organization}",
+  "This invitation expires in 7 days. Sign in with this email address to accept it.":
+    "Questo invito scade tra 7 giorni. Accedi con questo indirizzo email per accettarlo.",
+  "{inviter} invited you to {space} on Rakazo": "{inviter} ti ha invitato a {space} su Rakazo",
+  "{inviter} invited you to join {space} on Rakazo.":
+    "{inviter} ti ha invitato a unirti a {space} su Rakazo.",
+  "Join {space}": "Unisciti a {space}",
+  "This invitation expires in 7 days.": "Questo invito scade tra 7 giorni.",
 };

@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { McpServer, PluginPart } from "@rakazo/contracts";
+import type { McpAgentAccess, McpServer, PluginPart } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@rakazo/contracts";
 import {
   catalogItemKey,
@@ -22,26 +22,28 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeActionButton } from "../../components/native-action-button";
-import { NativeSymbol } from "../../components/native-symbol";
-import { PluginIcon } from "../../components/plugin-icon";
-import { SkillSymbol } from "../../components/skill-symbol";
+import { PluginBotsMenu } from "../../components/integrations/plugin-bots-menu";
+import { PluginIcon } from "../../components/integrations/plugin-icon";
+import { SkillSymbol } from "../../components/integrations/skill-symbol";
+import { NativeActionButton } from "../../components/native/native-action-button";
+import { NativeSymbol } from "../../components/native/native-symbol";
 import {
   reachesOtherSpaces,
   SpaceAvailabilityPicker,
   useOwnSpaces,
-} from "../../components/space-availability";
-import { mobileTokens } from "../../lib/appearance";
-import { loadLastBotId } from "../../lib/last-bot";
-import { native, useThemedStyles } from "../../lib/native";
-import type { PluginParams } from "../../lib/plugin-marketplace";
-import { sourceHref } from "../../lib/plugin-marketplace";
-import type { SaveSend } from "../../lib/query";
-import { queryClient, rpcQuery, useSave } from "../../lib/query";
-import { useScreenHeader } from "../../lib/screen-header";
-import { useScreenQuery } from "../../lib/screen-query";
-import { useSideInsets } from "../../lib/side-insets";
-import { errorText } from "../../lib/user-error";
+} from "../../components/settings/space-availability";
+import { errorText } from "../../lib/api/user-error";
+import { mobileTokens } from "../../lib/appearance/appearance";
+import { loadLastBotId } from "../../lib/inbox/last-bot";
+import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
+import { sourceHref } from "../../lib/integrations/plugin-marketplace";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
+import type { SaveSend } from "../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 const SKILLS_SHOWN = 5;
 
@@ -60,6 +62,7 @@ function PluginScreen() {
   const [lastBotId, setLastBotId] = useState<string | null>(null);
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
+  const [access, setAccess] = useState<McpAgentAccess>({ allBots: false, botIds: [] });
 
   useFocusEffect(
     useCallback(() => {
@@ -82,6 +85,8 @@ function PluginScreen() {
   const catalogQuery = useScreenQuery(catalogRead, { enabled: managed });
   const connectionsQuery = useScreenQuery(connectionsRead, { enabled: managed });
   const assignmentsQuery = useScreenQuery(assignmentsRead, { enabled: Boolean(botId) });
+  const botsQuery = useScreenQuery(rpcQuery("bots/list"));
+  const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const reads = [installsRead, serversRead, catalogRead, connectionsRead, assignmentsRead].map(
     (read) => read.queryKey,
   );
@@ -151,7 +156,12 @@ function PluginScreen() {
     run(
       key,
       async (send) => {
-        if (install) await send("capabilities/pluginParts", { id: install.id, parts: next });
+        if (install)
+          await send("capabilities/pluginParts", {
+            id: install.id,
+            parts: next,
+            bots: next.includes("connector") ? access : undefined,
+          });
         else if (preview)
           await send("capabilities/install", {
             kind: "plugin",
@@ -160,6 +170,7 @@ function PluginScreen() {
             pluginDigest: preview.digest,
             config: {},
             pluginParts: next,
+            pluginBots: access,
           });
       },
       failure,
@@ -205,14 +216,7 @@ function PluginScreen() {
     run(
       server.id,
       async (send) => {
-        const { webUrl } = await send("integrationSetup/get", undefined);
-        const started = await send("mcp/oauth/begin", {
-          serverId: server.id,
-          redirectUri: new URL("/mcp/oauth/callback", webUrl).toString(),
-        });
-        if (started.status === "authorization_required")
-          await Linking.openURL(started.authorizationUrl);
-        else if (started.status === "authorization_not_requested")
+        if ((await signInToMcpServer(send, server.id)) === "authorization_not_requested")
           setNoAuth((current) => new Set([...current, server.id]));
       },
       t`Could not sign in`,
@@ -365,9 +369,14 @@ function PluginScreen() {
 
         {!skillsOnly && (managed || connectorCount) ? (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {t`Apps`} <Text style={styles.count}>{managed ? 1 : connectorCount}</Text>
-            </Text>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>
+                {t`Apps`} <Text style={styles.count}>{managed ? 1 : connectorCount}</Text>
+              </Text>
+              {managed || parts.includes("connector") || !bots.length ? null : (
+                <PluginBotsMenu bots={bots} access={access} disabled={busy} onChange={setAccess} />
+              )}
+            </View>
             <View style={styles.card}>
               {managed ? (
                 <View style={[styles.item, styles.itemRow]}>

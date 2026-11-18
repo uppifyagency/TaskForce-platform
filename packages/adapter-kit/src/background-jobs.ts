@@ -1,3 +1,4 @@
+import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type {
   BackgroundJob,
@@ -71,6 +72,7 @@ const payloadSchemas = {
       "purchase_card",
       "purchase_token",
       "payment_wallet",
+      "store_write",
     ]),
     recordId: z.string().min(1),
     ref: z.string().min(1),
@@ -100,6 +102,18 @@ const payloadSchemas = {
     userId: z.string().min(1),
     ticketId: z.string().min(1),
     tokenDigest: z.string().min(1),
+  }),
+  "company.onboarding": z.object({ onboardingId: z.string().min(1) }),
+  "email.lifecycle": z.object({
+    kind: LifecycleEmailKind,
+    organizationId: z.string().min(1),
+    userId: z.string().min(1),
+    message: z.object({
+      subject: z.string().min(1),
+      text: z.string().min(1),
+      html: z.string().optional(),
+      headers: z.record(z.string(), z.string()).optional(),
+    }),
   }),
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
@@ -137,6 +151,21 @@ export class RetryJobLaterError extends Error {
   ) {
     super(`Retry no sooner than ${delayMs}ms`, options);
   }
+}
+
+export function companyOnboardingJobKey(onboardingId: string): string {
+  return `company.onboarding:${onboardingId}`;
+}
+
+/** Backup for a company onboarding's analysis or team, due once its own attempt has timed out. */
+export function companyOnboardingJob(onboardingId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "company.onboarding",
+    payload: { onboardingId },
+    availableAt,
+    replaceKey: companyOnboardingJobKey(onboardingId),
+    maxAttempts: 3,
+  };
 }
 
 export function runJobKey(runId: string): string {
@@ -448,5 +477,27 @@ export function mediaPollJob(jobId: string, availableAt?: Date): BackgroundJob {
     payload: { jobId },
     replaceKey: `media.poll:${jobId}`,
     ...(availableAt ? { availableAt } : {}),
+  };
+}
+
+/** A few tries ride out a database or queue blip; a send that was claimed is never repeated. */
+const LIFECYCLE_EMAIL_MAX_ATTEMPTS = 5;
+
+/**
+ * One lifecycle mail for one owner of one organization, due at `availableAt`. Keyed by kind,
+ * person and organization, so scheduling it again moves the one job, and a person's mails share
+ * a queue, so two that are due together run one after the other.
+ */
+export function lifecycleEmailJob(
+  payload: BackgroundJobPayloads["email.lifecycle"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "email.lifecycle",
+    payload,
+    availableAt,
+    replaceKey: `email.lifecycle:${payload.kind}:${payload.userId}:${payload.organizationId}`,
+    queueName: `email.lifecycle:${payload.userId}`,
+    maxAttempts: LIFECYCLE_EMAIL_MAX_ATTEMPTS,
   };
 }

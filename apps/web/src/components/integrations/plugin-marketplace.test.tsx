@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { CapabilityInstall, McpServer } from "@rakazo/contracts";
 import { BRAND } from "@rakazo/contracts/brand";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,6 +15,7 @@ const api = vi.hoisted(() => ({
   connect: vi.fn(),
   skills: vi.fn(),
   skill: vi.fn(),
+  bots: vi.fn(),
 }));
 // One space, so no "Available in" choice appears.
 vi.mock("./space-availability", () => ({
@@ -23,14 +25,43 @@ vi.mock("./space-availability", () => ({
   useOwnSpaces: () => [],
 }));
 
-vi.mock("../../lib/rpc", () => ({
+vi.mock("../../lib/query/rpc", () => ({
   rpc: {
     capabilities: { pluginPreview: api.preview, install: api.install, pluginParts: api.parts },
     mcp: { assignments: { approve: api.approve } },
     agentSkills: { list: api.skills, get: api.skill },
   },
 }));
-vi.mock("../../lib/mcp-connect", () => ({ connectMcpOauth: api.connect }));
+vi.mock("../../lib/query/query", () => ({
+  useSpaceQueries: () => ({
+    bots: { list: { queryOptions: () => ({ queryKey: ["bots"], queryFn: api.bots }) } },
+  }),
+}));
+vi.mock("./agent-access", () => ({
+  AgentAccessControl: ({
+    bots,
+    onChange,
+  }: {
+    bots: Array<{ id: string; name: string }>;
+    onChange: (next: { allBots: boolean; botIds: string[] }) => void;
+  }) => (
+    <>
+      <button type="button" onClick={() => onChange({ allBots: true, botIds: [] })}>
+        All bots
+      </button>
+      {bots.map((bot) => (
+        <button
+          key={bot.id}
+          type="button"
+          onClick={() => onChange({ allBots: false, botIds: [bot.id] })}
+        >
+          {bot.name}
+        </button>
+      ))}
+    </>
+  ),
+}));
+vi.mock("../../lib/integrations/mcp-connect", () => ({ connectMcpOauth: api.connect }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   useLinkFavicon: () => ({ icon: null, unusable: () => undefined }),
 }));
@@ -134,19 +165,21 @@ async function render(
 ) {
   await act(async () =>
     root.render(
-      <PluginDetail
-        selection={{
-          source: props.pasted ?? source,
-          installedSource: props.pasted ?? source,
-          name: "Notes",
-        }}
-        installs={props.install ? [props.install] : []}
-        servers={props.servers ?? []}
-        assigned={new Set()}
-        activeBotId="bot-1"
-        onBack={onBack}
-        onChanged={onChanged}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <PluginDetail
+          selection={{
+            source: props.pasted ?? source,
+            installedSource: props.pasted ?? source,
+            name: "Notes",
+          }}
+          installs={props.install ? [props.install] : []}
+          servers={props.servers ?? []}
+          assigned={new Set()}
+          activeBotId="bot-1"
+          onBack={onBack}
+          onChanged={onChanged}
+        />
+      </QueryClientProvider>,
     ),
   );
 }
@@ -155,6 +188,10 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();
   api.preview.mockResolvedValue(preview);
+  api.bots.mockResolvedValue([
+    { id: "bot-1", name: "Chief", archivedAt: null },
+    { id: "bot-2", name: "Writer", archivedAt: null },
+  ]);
   onChanged.mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
@@ -182,9 +219,30 @@ describe("plugin detail", () => {
       pluginDigest: preview.digest,
       config: {},
       pluginParts: ["connector"],
+      pluginBots: { allBots: false, botIds: [] },
     });
     expect(onChanged).toHaveBeenCalled();
     expect(api.approve).not.toHaveBeenCalled();
+  });
+
+  it("gives the plugin's connector the bots chosen before connecting", async () => {
+    await render();
+    await click("Writer");
+    await click("Connect");
+    expect(api.install).toHaveBeenCalledWith(
+      expect.objectContaining({ pluginBots: { allBots: false, botIds: ["bot-2"] } }),
+    );
+  });
+
+  it("gives a connector added after the skills the bots chosen", async () => {
+    await render({ install: { ...install, config: { ...install.config, parts: ["skills"] } } });
+    await click("All bots");
+    await click("Connect");
+    expect(api.parts).toHaveBeenCalledWith({
+      id: install.id,
+      parts: ["skills", "connector"],
+      bots: { allBots: true, botIds: [] },
+    });
   });
 
   it("shows a rejected install without claiming it was added", async () => {
@@ -270,22 +328,24 @@ describe("plugin detail", () => {
     const onConnect = vi.fn();
     await act(async () =>
       root.render(
-        <PluginDetail
-          selection={{ source, installedSource: source, name: "Notes" }}
-          installs={[]}
-          servers={[]}
-          assigned={new Set()}
-          managed={{
-            name: "Notes",
-            logo: null,
-            connected: false,
-            connecting: false,
-            onConnect,
-            onManage: vi.fn(),
-          }}
-          onBack={onBack}
-          onChanged={onChanged}
-        />,
+        <QueryClientProvider client={new QueryClient()}>
+          <PluginDetail
+            selection={{ source, installedSource: source, name: "Notes" }}
+            installs={[]}
+            servers={[]}
+            assigned={new Set()}
+            managed={{
+              name: "Notes",
+              logo: null,
+              connected: false,
+              connecting: false,
+              onConnect,
+              onManage: vi.fn(),
+            }}
+            onBack={onBack}
+            onChanged={onChanged}
+          />
+        </QueryClientProvider>,
       ),
     );
     await click("Connect");
