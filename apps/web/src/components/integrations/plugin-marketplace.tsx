@@ -617,7 +617,11 @@ export function PluginDetail({
                       className="shrink-0 text-body-sm text-muted-foreground"
                       title={skill.files.join("\n")}
                     >
-                      <Plural value={skill.files.length} one="# file" other="# files" />
+                      {skill.hasScripts ? (
+                        <Trans>Has scripts</Trans>
+                      ) : (
+                        <Plural value={skill.files.length} one="# file" other="# files" />
+                      )}
                     </span>
                   ) : null}
                 </>

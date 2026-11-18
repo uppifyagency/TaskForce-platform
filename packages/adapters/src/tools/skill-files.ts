@@ -26,8 +26,10 @@ function skillFilePath(folder: string, relative: string): string {
   return path.posix.join(folder, relative);
 }
 
-function runnable(relative: string, text: string): boolean {
-  return text.startsWith("#!") || /(^|\/)scripts\//.test(relative);
+export function hasRunnableFile(files: Record<string, string>): boolean {
+  return Object.entries(files).some(
+    ([relative, text]) => text.startsWith("#!") || /(^|\/)scripts\//.test(relative),
+  );
 }
 
 /**
@@ -39,9 +41,7 @@ export async function writeSkillFiles(
   write: (file: PortableFile) => Promise<void>,
   skill: { name: string; files: Record<string, string> },
 ): Promise<string | undefined> {
-  if (!Object.entries(skill.files).some(([relative, text]) => runnable(relative, text))) {
-    return undefined;
-  }
+  if (!hasRunnableFile(skill.files)) return undefined;
   const folder = skillFolder(skill.name);
   const encoder = new TextEncoder();
   const files: PortableFile[] = Object.entries(skill.files).map(([relative, text]) => ({

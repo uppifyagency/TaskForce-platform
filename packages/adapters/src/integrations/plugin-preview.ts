@@ -1,4 +1,5 @@
 import type { PluginPreview } from "@rakazo/contracts";
+import { hasRunnableFile } from "../tools/skill-files.js";
 import type { ParsedPlugin } from "./plugin-connectors.js";
 
 /** Public preview deliberately excludes skill bodies and all header values. */
@@ -21,6 +22,7 @@ export function pluginPreviewDto(plugin: ParsedPlugin): PluginPreview {
       name,
       description,
       ...(files ? { files: Object.keys(files).sort() } : {}),
+      ...(files && hasRunnableFile(files) ? { hasScripts: true } : {}),
     })),
     mcpServers: plugin.mcpServers.map(({ name, transport, endpoint, headers }) => ({
       name,

@@ -506,6 +506,9 @@ function PluginScreen() {
                         {skill.description}
                       </Text>
                     ) : null}
+                    {skill.hasScripts ? (
+                      <Text style={styles.secondary}>{t`Has scripts`}</Text>
+                    ) : null}
                   </View>
                 </View>
               ))}
