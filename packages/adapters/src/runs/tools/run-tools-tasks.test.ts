@@ -1,3 +1,4 @@
+import type { PortableFile } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
@@ -102,18 +103,30 @@ describe("routine tools in a group run", () => {
   });
 });
 
-function skillRun(options: { kind: string; files: Record<string, string>; shell?: boolean }) {
-  const row = {
-    id: "skill-1",
+function skillRow(id: string, name: string, files: Record<string, string>) {
+  return {
+    id,
     spaceId: "s",
     userId: "u",
-    name: "Hello world",
+    name,
     description: "Says hello",
-    content: "---\nname: Hello world\ndescription: Says hello\n---\nRun scripts/hello.sh.",
+    content: `---\nname: ${name}\ndescription: Says hello\n---\nRun scripts/hello.sh.`,
     source: "user",
-    files: options.files,
+    files,
   };
-  const writeFile = vi.fn(async () => undefined);
+}
+
+function skillRun(options: {
+  kind: string;
+  files: Record<string, string>;
+  shell?: boolean;
+  more?: Array<ReturnType<typeof skillRow>>;
+}) {
+  const rows = [skillRow("skill-1", "Hello world", options.files), ...(options.more ?? [])];
+  const disk = new Map<string, string>();
+  const writeFile = vi.fn(async (_computer: unknown, file: PortableFile) => {
+    disk.set(file.path, new TextDecoder().decode(file.content));
+  });
   const getComputer = vi.fn(async () => ({
     id: "c",
     botId: "b",
@@ -124,8 +137,10 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
     deps: {
       prisma: {
         agentSkill: {
-          findMany: vi.fn(async () => [row]),
-          findFirst: vi.fn(async () => ({ files: row.files })),
+          findMany: vi.fn(async () => rows),
+          findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
+            files: rows.find((row) => row.id === where.id)?.files,
+          })),
         },
       },
       sandbox: { writeFile },
@@ -149,7 +164,7 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
       args,
       finish: async (result: unknown) => result,
     } as unknown as ToolCall);
-  return { read, writeFile, getComputer };
+  return { read, writeFile, getComputer, disk };
 }
 
 describe("skill_read on a bot's computer", () => {
@@ -182,6 +197,23 @@ describe("skill_read on a bot's computer", () => {
       ...written,
       ...written,
     ]);
+  });
+
+  it("keeps each skill's script when two names reduce to the same folder name", async () => {
+    const check = (name: string) => ({ "scripts/check.sh": `#!/bin/sh\necho ${name}` });
+    const { read, disk } = skillRun({
+      kind: "fake",
+      files: {},
+      more: [
+        skillRow("skill-a", "checker", check("a")),
+        skillRow("skill-b", "Checker!", check("b")),
+      ],
+    });
+    const first = (await read({ name: "checker" })) as { folderOnComputer: string };
+    const second = (await read({ name: "Checker!" })) as { folderOnComputer: string };
+    expect(first.folderOnComputer).not.toEqual(second.folderOnComputer);
+    expect(disk.get(`${first.folderOnComputer}/scripts/check.sh`)).toBe("#!/bin/sh\necho a");
+    expect(disk.get(`${second.folderOnComputer}/scripts/check.sh`)).toBe("#!/bin/sh\necho b");
   });
 
   it("writes nothing when one path leaves the skill folder", async () => {
