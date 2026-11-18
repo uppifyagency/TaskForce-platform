@@ -1,5 +1,7 @@
 import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
 import { runReadsThreadHistory, toolRequiresExplicitApproval } from "@rakazo/core";
+import type { RoleAppStatus } from "@rakazo/core/company";
+import { APP_CAPABILITY_SLUGS } from "@rakazo/core/company";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
@@ -355,6 +357,28 @@ export function connectedPluginsInstruction(
   return plugins.length > 0
     ? `Connected plugins: ${plugins.map((row) => `${row.displayName} (${row.connectorId}:${row.provider})`).join(", ")}. Prefer those plugin tools over the computer browser or web search when reading app data (repos, releases, mail, calendar, and similar).`
     : "No plugins are connected yet.";
+}
+
+/** Tells a role's bot which of the app capabilities its work needs are connected. */
+export function roleAppsInstruction(apps: readonly RoleAppStatus[]): string | undefined {
+  if (apps.length === 0) return undefined;
+  const status = apps.map(({ capability, connected }) => {
+    const name = capability.replaceAll("_", " ");
+    return connected
+      ? `${name} connected (${connected})`
+      : `${name} not connected (${APP_CAPABILITY_SLUGS[capability].join(", ")})`;
+  });
+  return [
+    `Apps your role works with: ${status.join("; ")}.`,
+    apps.some((app) => !app.connected)
+      ? "For work that needs one that is not connected, hand back the finished draft, say it is not published or sent yet, and offer to connect one of its apps."
+      : undefined,
+    apps.some((app) => app.connected)
+      ? "Offer to publish or send through a connected one, and do it once the person confirms."
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function taughtSkillsInstruction(

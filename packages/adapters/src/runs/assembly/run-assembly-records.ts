@@ -10,6 +10,7 @@ import {
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { loadBotRole } from "../../bots/bot-role.js";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import {
@@ -164,7 +165,7 @@ export async function loadRunRecords(
     messagingChannelRun && !channelId ? messagingSource?.id : undefined;
   const historyReach = runHistoryReach(run);
   const [
-    { bot, ownerLabs },
+    { bot, ownerLabs, role },
     thread,
     messages,
     peerMessage,
@@ -194,6 +195,7 @@ export async function loadRunRecords(
             select: { labs: true },
           })
         )?.labs,
+        role: await loadBotRole(deps.prisma, bot),
       })),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
@@ -320,6 +322,7 @@ export async function loadRunRecords(
     messagingChannelRun,
     unknownChannelSourceId,
     bot,
+    role,
     thread,
     messages,
     peerMessage,

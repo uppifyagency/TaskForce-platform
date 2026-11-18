@@ -7,6 +7,7 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
+import { roleAppStatus } from "@rakazo/core/company";
 import { mayBeChannelMessage } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
@@ -39,6 +40,7 @@ import type { RunContext, RunState } from "./run-context.js";
 import { restoreTurnCheckpointEffects } from "./run-context.js";
 import {
   connectedPluginsInstruction,
+  roleAppsInstruction,
   taughtSkillsInstruction,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
@@ -271,7 +273,7 @@ export async function buildTurnPrompt(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver, savedComputerMode } = parts.saved;
   let { turnCheckpoint } = parts.saved;
-  const { agentSkills, nonOwnerChatRun, savedSkills, task, thread, conversationThread } =
+  const { agentSkills, nonOwnerChatRun, role, savedSkills, task, thread, conversationThread } =
     parts.records;
   const { connectedPlugins, context } = parts.connected;
   const { compactedHistory, people } = parts.thread;
@@ -288,7 +290,18 @@ export async function buildTurnPrompt(
   const { callEndRun, disabledBuiltinTools, ownerStartedRun, voiceCall } = parts.capabilities;
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
-  const pluginLine = connectedPluginsInstruction(connectedPlugins);
+  const pluginLine = [
+    connectedPluginsInstruction(connectedPlugins),
+    role &&
+      roleAppsInstruction(
+        roleAppStatus(
+          role,
+          connectedPlugins.map((row) => row.provider),
+        ),
+      ),
+  ]
+    .filter(Boolean)
+    .join("\n");
   const runSavedSkills = nonOwnerChatRun ? [] : savedSkills;
   const runAgentSkills = nonOwnerChatRun ? builtinAgentSkillRecords() : agentSkills;
   const taughtSkillIndex = runSavedSkills.slice(0, 20);

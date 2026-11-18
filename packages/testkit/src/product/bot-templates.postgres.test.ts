@@ -1,13 +1,19 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
+import type { AgentRuntime } from "@rakazo/adapter-kit";
+import {
+  ComposioConnector,
+  FakeComposioClient,
+  loadBotRole,
+  ScriptedAgentRuntime,
+} from "@rakazo/adapters";
 import type { Bot, BotTemplateListing, MessageBlock } from "@rakazo/contracts";
 import { BOT_TEMPLATE_CHANGED, isInlineTemplateSkill } from "@rakazo/contracts";
 import { buildSkillMd, findBotTemplate } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
@@ -27,6 +33,17 @@ describeIntegration("bot templates", () => {
   const composio = new ComposioConnector({ client: new FakeComposioClient() });
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-bot-templates-"));
+  const scripted = new ScriptedAgentRuntime();
+  const instructions = new Map<string, string[]>();
+  const runtime: AgentRuntime = {
+    describe: () => scripted.describe(),
+    abort: (runId) => scripted.abort(runId),
+    run(request, context) {
+      const botId = context?.botId ?? "";
+      instructions.set(botId, [...(instructions.get(botId) ?? []), request.instructions]);
+      return scripted.run(request, context);
+    },
+  };
 
   beforeAll(async () => {
     const { createApp } = await import("@rakazo/api/app");
@@ -37,6 +54,7 @@ describeIntegration("bot templates", () => {
       agentRuntime: "scripted",
       wakeupDriver: "memory",
       composio,
+      runtime,
     });
     app = handles.app;
     db = asSystem(handles.prisma);
@@ -105,6 +123,56 @@ describeIntegration("bot templates", () => {
     expect(await db.agentImport.findMany({ where: owner, select: { source: true } })).toEqual([
       { source: "template" },
     ]);
+  });
+
+  it("knows which role a bot made from a role template works in", async () => {
+    const cookie = await signup(app, `template-role-${stamp}@rakazo.test`);
+    const made = async (template: { id: string; version: number }) =>
+      (
+        await rpc<Created>(app, cookie, "bots/createFromTemplate", {
+          templateId: template.id,
+          version: template.version,
+        })
+      ).bot;
+    const social = await made(findBotTemplate("social-media")!);
+    const morning = await made(briefing);
+    expect((await loadBotRole(db, { ...social, spawnKey: null }))?.id).toBe("social-media");
+    expect(await loadBotRole(db, { ...morning, spawnKey: null })).toBeUndefined();
+  });
+
+  it("tells a role template's bot on each run whether the apps its role needs are connected", async () => {
+    const cookie = await signup(app, `template-apps-${stamp}@rakazo.test`);
+    const social = findBotTemplate("social-media")!;
+    const { bot } = await rpc<Created>(app, cookie, "bots/createFromTemplate", {
+      templateId: social.id,
+      version: social.version,
+    });
+    const runInstructions = async () => {
+      const before = instructions.get(bot.id)?.length ?? 0;
+      await rpc(app, cookie, "threads/send", {
+        botId: bot.id,
+        text: "Write a post about our spring sale",
+      });
+      await vi.waitFor(
+        async () => {
+          const snap = await rpc<{ run: { status: string } | null }>(app, cookie, "threads/get", {
+            botId: bot.id,
+          });
+          expect(instructions.get(bot.id)?.length).toBe(before + 1);
+          expect(["completed", "failed", "cancelled"]).toContain(snap.run?.status);
+        },
+        { timeout: 20_000, interval: 100 },
+      );
+      return instructions.get(bot.id)!.at(-1)!;
+    };
+
+    expect(await runInstructions()).toContain(
+      "Apps your role works with: social publishing not connected (instagram, facebook, linkedin).",
+    );
+    await rpc(app, cookie, "connections/begin", { connectorId: "composio", provider: "INSTAGRAM" });
+    expect(await runInstructions()).toMatch(
+      /Apps your role works with: social publishing connected \(instagram\)\. Offer to publish/i,
+    );
   });
 
   it("returns the existing bot on a repeat, even from an older preview, until it is deleted", async () => {
