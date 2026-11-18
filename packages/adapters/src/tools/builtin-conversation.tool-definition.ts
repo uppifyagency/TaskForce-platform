@@ -5,6 +5,7 @@ import {
   botSecretDestinationSchema,
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
+  PAGE_SLOTS,
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
@@ -226,6 +227,12 @@ export const conversationTools: ConnectorTool[] = [
             properties: { find: { type: "string" }, replace: { type: "string" } },
             required: ["find", "replace"],
           },
+        },
+        slot: {
+          type: "string",
+          enum: [...PAGE_SLOTS],
+          description:
+            "Make this the user's page for a Space feature, opened from Settings: marketing is their marketing dashboard. Another page in the slot leaves it. Pass with pageId alone to mark an existing page.",
         },
       },
     },

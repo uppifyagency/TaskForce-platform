@@ -1,7 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { forgetPageShareSecrets } from "@rakazo/adapters";
-import type { Actor, PageDetail, PageSummary, PageVisibility, SharedPage } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageDetail,
+  PageSlot,
+  PageSummary,
+  PageVisibility,
+  SharedPage,
+} from "@rakazo/contracts";
 import { pageShareTokenFromSlug, pageShareUrl } from "@rakazo/contracts";
 import { ClientError, escapeSearchWildcards } from "@rakazo/core";
 import type { PageShareSecret, Prisma, PrismaClient } from "@rakazo/db";
@@ -136,6 +143,18 @@ export async function listPages(
     items: page.map(pageSummary),
     nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
   };
+}
+
+export async function slotPage(
+  prisma: PrismaClient,
+  actor: Actor,
+  slot: PageSlot,
+): Promise<PageSummary | null> {
+  const row = await prisma.page.findFirst({
+    where: { spaceId: actor.spaceId, userId: actor.userId, slot },
+    select: summarySelect,
+  });
+  return row ? pageSummary(row) : null;
 }
 
 async function shareUrlFor(

@@ -25,6 +25,7 @@ import {
 import {
   PAGE_LIST_MAX_LIMIT,
   PageDetailSchema,
+  PageSlotSchema,
   PageSummarySchema,
   PageTitleSchema,
   PageVisibilitySchema,
@@ -100,6 +101,8 @@ export const artifactsRpc = {
       .output(
         z.strictObject({ items: z.array(PageSummarySchema), nextCursor: z.string().nullable() }),
       ),
+    /** The caller's page in this slot, or null while no bot has made one. */
+    slot: oc.input(z.strictObject({ slot: PageSlotSchema })).output(PageSummarySchema.nullable()),
     /** `link` also reads the page's share link, which only the share controls need. */
     get: oc
       .input(
