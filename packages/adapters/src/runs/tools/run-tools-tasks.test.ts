@@ -138,7 +138,7 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
     context: { signal: new AbortController().signal },
   } as unknown as RunContext;
   const read = (args: Record<string, unknown>) =>
-    taskTools.skill_read(ctx, {
+    taskTools.skill_read!(ctx, {
       name: "skill_read",
       args,
       finish: async (result: unknown) => result,
