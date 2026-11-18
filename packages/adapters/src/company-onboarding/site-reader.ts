@@ -1,8 +1,8 @@
 import { bestEffort } from "@rakazo/logging";
 import { JSDOM } from "jsdom";
-import { extractReadableText } from "../keyless-http-web.js";
-import type { SafeWebFetchOptions } from "../web-ssrf.js";
-import { fetchSafeWebText } from "../web-ssrf.js";
+import { extractReadableText } from "../providers/web/keyless-http/keyless-http-web.js";
+import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
+import { fetchSafeWebText } from "../web/web-ssrf.js";
 
 export const SITE_PAGES_MAX = 5;
 export const SITE_PAGE_TEXT_MAX = 12_000;

@@ -1,10 +1,10 @@
 import type { CompanyInput, CompanyOnboarding, ConfirmCompanyInput } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { followStream } from "../../lib/follow-stream";
-import { useSave, useSpaceQueries } from "../../lib/query";
-import { rpc } from "../../lib/rpc";
-import { isReadChangeKind, spaceChanged } from "../../lib/space-changes";
+import { followStream } from "../../lib/query/follow-stream";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { rpc } from "../../lib/query/rpc";
+import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
 
 /** One read, the signal that reads it again, and the two saves. No timer. */
 export function useCompanyOnboarding(options: { onConfirmed: (chiefBotId: string) => void }) {
