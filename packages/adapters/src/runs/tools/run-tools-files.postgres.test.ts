@@ -271,8 +271,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
   let root = "";
   let chief: Run;
   let bytes = new TextEncoder().encode("<h1>landing</h1>");
-  // Far above the seqs attach_file takes from each thread's counter.
-  let seq = 1_000_000;
+  let seqAboveAttachFileSeqs = 1_000_000;
 
   const createBot = (name: string) =>
     prisma.bot.create({
@@ -310,13 +309,12 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
       select: { id: true, threadId: true, botId: true, trigger: true },
     });
   };
-  /** What messageBot writes: an echo in the sender's chat and a run in the recipient's. */
-  const ask = (from: Run, to: { id: string; threadId: string }) =>
+  const delegate = (from: Run, to: { id: string; threadId: string }) =>
     fixture(async () => {
       const outbound = await prisma.message.create({
         data: {
           threadId: from.threadId,
-          seq: (seq += 1),
+          seq: (seqAboveAttachFileSeqs += 1),
           role: "bot",
           botId: from.botId,
           runId: from.id,
@@ -326,7 +324,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
       const inbound = await prisma.message.create({
         data: {
           threadId: to.threadId,
-          seq: (seq += 1),
+          seq: (seqAboveAttachFileSeqs += 1),
           role: "user",
           blocks: [
             {
@@ -453,7 +451,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
 
   it("puts the teammate's file in the chat the person started, filed under that chat", async () => {
     const giulia = await teammate("Giulia");
-    const run = await ask(chief, giulia);
+    const run = await delegate(chief, giulia);
     const posted = await attach(run);
 
     expect(posted.error).toBeUndefined();
@@ -470,8 +468,8 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
   });
 
   it("follows a chain of two delegations back to the person's chat", async () => {
-    const lead = await ask(chief, await teammate("Planner"));
-    const run = await ask(lead, await teammate("Builder"));
+    const lead = await delegate(chief, await teammate("Planner"));
+    const run = await delegate(lead, await teammate("Builder"));
     const posted = await attach(run);
 
     expect(await cards(chief.threadId, run.id)).toEqual([
@@ -481,7 +479,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
   });
 
   it("posts one card when an attempt that lost its lease is retried", async () => {
-    const run = await ask(chief, await teammate("Retrier"));
+    const run = await delegate(chief, await teammate("Retrier"));
     bytes = new TextEncoder().encode("<h1>retried</h1>");
     const failed = await attach(run, { owner: "worker-0", fence: 0 });
     expect(failed.error).toEqual(expect.stringContaining("history"));

@@ -56,10 +56,6 @@ async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
 
 type ArtifactOwner = { botId: string; groupId?: string };
 
-/**
- * The chat a person started that this bot was asked to work for, through bot messages, when
- * it is another chat: a file the bot attaches belongs where the person asked.
- */
 async function requestingChat(
   ctx: RunContext,
 ): Promise<{ threadId: string; owner: ArtifactOwner } | undefined> {
@@ -89,8 +85,7 @@ async function requestingChat(
     if (isBackgroundRunTrigger(askedBy.trigger) || thread.id === ctx.thread.id) return undefined;
     if (thread.groupId)
       return { threadId: thread.id, owner: { botId: bot.id, groupId: thread.groupId } };
-    if (thread.botId) return { threadId: thread.id, owner: { botId: thread.botId } };
-    return undefined;
+    return thread.botId ? { threadId: thread.id, owner: { botId: thread.botId } } : undefined;
   }
   return undefined;
 }
