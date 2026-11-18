@@ -374,7 +374,7 @@ export function roleAppsInstruction(apps: readonly RoleAppStatus[]): string | un
       ? "For work that needs one that is not connected, hand back the finished draft, say it is not published or sent yet, and offer to connect one of its apps."
       : undefined,
     apps.some((app) => app.connected)
-      ? "Offer to publish or send through a connected one, and do it once the person confirms."
+      ? "Use a connected one for the work, and publish or send through it only once the person confirms."
       : undefined,
   ]
     .filter(Boolean)

@@ -176,8 +176,8 @@ describeIntegration("bot templates", () => {
       provider: "GMAIL",
       displayName: "Shop",
     });
-    expect(await runInstructions()).toMatch(
-      /Apps your role works with: email connected \(gmail\)\. Offer to publish/i,
+    expect(await runInstructions()).toContain(
+      "Apps your role works with: email connected (gmail). Use a connected one for the work",
     );
   });
 

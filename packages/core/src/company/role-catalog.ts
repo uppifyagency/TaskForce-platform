@@ -137,7 +137,7 @@ export function teamAppCapabilities(
 
 export interface RoleAppStatus {
   capability: AppCapability;
-  /** The connected app that covers the capability, if any. */
+  /** The catalog slug of a connected app that covers the capability, if any. */
   connected: string | undefined;
 }
 
@@ -145,16 +145,16 @@ function appKey(app: string): string {
   return app.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-/** Each app capability the role works with, and which of the connected apps covers it. */
+/** Each app capability the role works with, and the connected app that covers it. */
 export function roleAppStatus(
   role: RoleDefinition,
   connectedApps: readonly string[],
 ): RoleAppStatus[] {
   return teamAppCapabilities([role]).map(({ capability }) => ({
     capability,
-    connected: connectedApps.find((app) =>
-      APP_CAPABILITY_SLUGS[capability].some(
-        (slug) => appKey(app) === slug || featuredConnectorProvidersMatch(app, slug),
+    connected: APP_CAPABILITY_SLUGS[capability].find((slug) =>
+      connectedApps.some(
+        (app) => appKey(app) === slug || featuredConnectorProvidersMatch(app, slug),
       ),
     ),
   }));

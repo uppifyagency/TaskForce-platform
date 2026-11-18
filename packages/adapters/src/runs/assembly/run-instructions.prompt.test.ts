@@ -56,13 +56,13 @@ describe("roleAppsInstruction", () => {
 
   it("names the connected app and keeps the draft rule for the rest", () => {
     expect(sales(["gmail"])).toBe(
-      "Apps your role works with: crm not connected (hubspot, pipedrive, salesforce); email connected (gmail). For work that needs one that is not connected, hand back the finished draft, say it is not published or sent yet, and offer to connect one of its apps. Offer to publish or send through a connected one, and do it once the person confirms.",
+      "Apps your role works with: crm not connected (hubspot, pipedrive, salesforce); email connected (gmail). For work that needs one that is not connected, hand back the finished draft, say it is not published or sent yet, and offer to connect one of its apps. Use a connected one for the work, and publish or send through it only once the person confirms.",
     );
   });
 
   it("offers to publish when every app is connected", () => {
     expect(sales(["pipedrive", "outlook"])).toBe(
-      "Apps your role works with: crm connected (pipedrive); email connected (outlook). Offer to publish or send through a connected one, and do it once the person confirms.",
+      "Apps your role works with: crm connected (pipedrive); email connected (outlook). Use a connected one for the work, and publish or send through it only once the person confirms.",
     );
   });
 
