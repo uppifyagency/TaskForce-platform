@@ -456,6 +456,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
     const run = await ask(chief, giulia);
     const posted = await attach(run);
 
+    expect(posted.error).toBeUndefined();
     expect(posted.artifactId).toEqual(expect.any(String));
     expect(await cards(chief.threadId, run.id)).toEqual([
       expect.objectContaining({ kind: "file", artifactId: posted.artifactId }),
