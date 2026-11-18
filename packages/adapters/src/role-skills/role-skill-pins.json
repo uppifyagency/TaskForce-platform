@@ -1,0 +1,406 @@
+{
+  "https://github.com/agricidaniel/claude-ads@fc3908e786c318776df89a3a098333da377364be#skills/ads-budget": {
+    "skills": [
+      {
+        "name": "ads-budget",
+        "files": []
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/agricidaniel/claude-ads@fc3908e786c318776df89a3a098333da377364be#skills/ads-creative": {
+    "skills": [
+      {
+        "name": "ads-creative",
+        "files": []
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/agricidaniel/claude-ads@fc3908e786c318776df89a3a098333da377364be#skills/ads-math": {
+    "skills": [
+      {
+        "name": "ads-math",
+        "files": []
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/advanced-email-marketing": {
+    "skills": [
+      {
+        "name": "advanced-email-marketing",
+        "files": [
+          "chapters/ch01-strategia-fondamenti.md",
+          "chapters/ch02-acquisizione-lead.md",
+          "chapters/ch03-setup-deliverability-gdpr.md",
+          "chapters/ch04-email-perfetta.md",
+          "chapters/ch05-customer-journey-trigger.md",
+          "chapters/ch06-grammatica-workflow-flussi.md",
+          "chapters/ch07-segmentazione.md",
+          "chapters/ch08-tracciamento-dati.md",
+          "chapters/ch09-framework-automation.md",
+          "chapters/ch10-ai-advertising.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/ai-visual-prompting": {
+    "skills": [
+      {
+        "name": "ai-visual-prompting",
+        "files": [
+          "chapters/ch01-prompt-anatomy.md",
+          "chapters/ch02-element-keyword-library.md",
+          "chapters/ch03-parameters-iteration-troubleshooting.md",
+          "chapters/ch04-gpt-as-prompt-director.md",
+          "chapters/ch05-photoreal-photography-recipes.md",
+          "chapters/ch06-adventure-fashion-portraiture-recipes.md",
+          "chapters/ch07-sora-video-prompting.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/doing-content-right": {
+    "skills": [
+      {
+        "name": "doing-content-right",
+        "files": [
+          "chapters/ch01-personal-monopoly.md",
+          "chapters/ch02-building-your-home.md",
+          "chapters/ch03-distribution.md",
+          "chapters/ch04-seo.md",
+          "chapters/ch05-monetization.md",
+          "chapters/ch06-extras.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/drew-sucks-framework": {
+    "skills": [
+      {
+        "name": "drew-sucks-framework",
+        "files": [
+          "chapters/ch01-sucks-overview.md",
+          "chapters/ch02-specific.md",
+          "chapters/ch03-useful-unique.md",
+          "chapters/ch04-undeniable.md",
+          "chapters/ch05-clear.md",
+          "chapters/ch06-curious.md",
+          "chapters/ch07-conversational.md",
+          "chapters/ch08-kept-simple.md",
+          "chapters/ch09-structured.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/dunford-positioning": {
+    "skills": [
+      {
+        "name": "dunford-positioning",
+        "files": [
+          "chapters/ch01-why-positioning-matters.md",
+          "chapters/ch02-positioning-as-context.md",
+          "chapters/ch03-five-plus-one-components.md",
+          "chapters/ch04-step1-customers-who-love-you.md",
+          "chapters/ch05-step2-positioning-team.md",
+          "chapters/ch06-step3-vocabulary-and-baggage.md",
+          "chapters/ch07-step4-competitive-alternatives.md",
+          "chapters/ch08-step5-unique-attributes.md",
+          "chapters/ch09-step6-map-to-value.md",
+          "chapters/ch10-step7-who-cares-a-lot.md",
+          "chapters/ch11-step8-market-frame-and-styles.md",
+          "chapters/ch12-step9-layer-on-a-trend.md",
+          "chapters/ch13-step10-capture-positioning.md",
+          "chapters/ch14-putting-positioning-into-play.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/fazio-vsl": {
+    "skills": [
+      {
+        "name": "fazio-vsl",
+        "files": [
+          "chapters/ch01-why-vsls-work.md",
+          "chapters/ch02-vsl-structures.md",
+          "chapters/ch03-vsl-example-1.md",
+          "chapters/ch04-vsl-example-2.md",
+          "chapters/ch05-filming-vsls.md",
+          "chapters/ch06-landing-pages.md",
+          "chapters/ch07-retargeting-live-chat.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/hormozi-leads": {
+    "skills": [
+      {
+        "name": "hormozi-leads",
+        "files": [
+          "chapters/ch01-start-here.md",
+          "chapters/ch02-advertising-simplified.md",
+          "chapters/ch03-lead-magnets.md",
+          "chapters/ch04-the-core-four.md",
+          "chapters/ch05-warm-outreach.md",
+          "chapters/ch06-post-free-content-1.md",
+          "chapters/ch07-post-free-content-2.md",
+          "chapters/ch08-cold-outreach.md",
+          "chapters/ch09-run-paid-ads-1.md",
+          "chapters/ch10-run-paid-ads-2.md",
+          "chapters/ch11-core-four-on-steroids.md",
+          "chapters/ch12-get-lead-getters.md",
+          "chapters/ch13-customer-referrals.md",
+          "chapters/ch14-employees.md",
+          "chapters/ch15-agencies.md",
+          "chapters/ch16-affiliates-partners.md",
+          "chapters/ch17-get-started.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/hormozi-offers": {
+    "skills": [
+      {
+        "name": "hormozi-offers",
+        "files": [
+          "chapters/ch01-grand-slam-offer.md",
+          "chapters/ch02-commodity-problem.md",
+          "chapters/ch03-starving-crowd.md",
+          "chapters/ch04-charge-what-its-worth.md",
+          "chapters/ch05-value-equation.md",
+          "chapters/ch06-thought-process.md",
+          "chapters/ch07-offer-problems-solutions.md",
+          "chapters/ch08-offer-trim-and-stack.md",
+          "chapters/ch09-enhance-scarcity.md",
+          "chapters/ch10-enhance-urgency.md",
+          "chapters/ch11-enhance-bonuses.md",
+          "chapters/ch12-enhance-guarantees.md",
+          "chapters/ch13-enhance-naming.md",
+          "chapters/ch14-your-first-100k.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/instagram-performance-marketing": {
+    "skills": [
+      {
+        "name": "instagram-performance-marketing",
+        "files": [
+          "chapters/ch01-what-is-performance-marketing.md",
+          "chapters/ch02-common-mistakes.md",
+          "chapters/ch03-seven-pillars.md",
+          "chapters/ch04-campaign-objectives.md",
+          "chapters/ch05-audience-targeting.md",
+          "chapters/ch06-geo-targeting.md",
+          "chapters/ch07-ad-creative.md",
+          "chapters/ch08-landing-page-optimization.md",
+          "chapters/ch09-post-engagement-optimization.md",
+          "chapters/ch10-blowing-your-budget.md",
+          "chapters/ch11-ad-settings.md",
+          "chapters/ch12-primary-text-headline-description.md",
+          "chapters/ch13-retargeting-audiences.md",
+          "chapters/ch14-lookalike-audiences.md",
+          "chapters/ch15-ab-testing.md",
+          "chapters/ch16-campaign-monitoring-optimization.md",
+          "chapters/ch17-training-the-algorithm.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/liguori-persuasystem": {
+    "skills": [
+      {
+        "name": "liguori-persuasystem",
+        "files": [
+          "chapters/ch01-arte-della-persuasione.md",
+          "chapters/ch02-mindset-vendita.md",
+          "chapters/ch03-principi-comunicazione.md",
+          "chapters/ch04-presentarsi.md",
+          "chapters/ch05-osserva-comunicazione.md",
+          "chapters/ch06-calibrazione-strategica.md",
+          "chapters/ch07-tecniche-verbali.md",
+          "chapters/ch08-tecniche-non-verbali.md",
+          "chapters/ch09-7-fasi-vendita.md",
+          "chapters/ch10-conclusione-sintesi.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/neville-copywriting": {
+    "skills": [
+      {
+        "name": "neville-copywriting",
+        "files": [
+          "chapters/ch01-mentality-of-a-copywriter.md",
+          "chapters/ch02-core-writing-techniques.md",
+          "chapters/ch03-headlines-and-quick-copy.md",
+          "chapters/ch04-cold-sales-emails.md",
+          "chapters/ch05-sales-pages-ecommerce.md",
+          "chapters/ch06-content-marketing-writing.md",
+          "chapters/ch07-email-writing-autoresponders.md",
+          "chapters/ch08-ads-website-images.md",
+          "chapters/ch09-becoming-a-copywriter-clients.md",
+          "chapters/ch10-building-selling-courses.md",
+          "chapters/ch11-best-blog-post-bootcamp.md",
+          "chapters/ch12-interviews-copywriting-conversion.md",
+          "chapters/ch13-interviews-growth-email-business.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/oliur-video-creator": {
+    "skills": [
+      {
+        "name": "oliur-video-creator",
+        "files": [
+          "chapters/ch01-intro-foundations.md",
+          "chapters/ch02-scripting-preproduction.md",
+          "chapters/ch03-camera-shooting.md",
+          "chapters/ch04-editing-thumbnails-titles.md",
+          "chapters/ch05-gear-lenses-audio.md",
+          "chapters/ch06-iphone-workflow.md",
+          "chapters/ch07-monetisation-bonus.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/seo-2026-sota": {
+    "skills": [
+      {
+        "name": "seo-2026-sota",
+        "files": [
+          "chapters/ch01-geo-fondamenti-fiducia-bofu.md",
+          "chapters/ch02-geo-playbook-6-step.md",
+          "chapters/ch03-geo-distribuzione-off-site.md",
+          "chapters/ch04-seo-vs-geo-overlap.md",
+          "chapters/ch05-ottimizzare-per-modello.md",
+          "chapters/ch06-geo-topical-authority-blackhat-8020.md",
+          "chapters/ch07-seo-fondamenti-come-funziona-google.md",
+          "chapters/ch08-far-trovare-indicizzazione-rendering-blocco.md",
+          "chapters/ch09-architettura-url-directory-canonical.md",
+          "chapters/ch10-contenuti-utili-link.md",
+          "chapters/ch11-aspetto-serp-title-snippet-immagini-video.md",
+          "chapters/ch12-promozione-miti-seo.md",
+          "chapters/ch13-sota-2026-cwv-eeat-aio-schema-js-indexnow-hreflang.md",
+          "chapters/ch14-search-console-monitoraggio-triangolazione.md",
+          "chapters/ch15-google-search-central-reference.md",
+          "chapters/ch16-webdev-chrome-cwv-crux-lighthouse.md",
+          "chapters/ch17-tool-ufficiali-google.md",
+          "chapters/ch18-api-ufficiali-google.md",
+          "chapters/ch19-open-source-standard-tecnici.md",
+          "chapters/ch20-documenti-interni-persone-frontiera-ai.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/shleyner-landing-pages": {
+    "skills": [
+      {
+        "name": "shleyner-landing-pages",
+        "files": [
+          "chapters/ch01-foundations-cdca.md",
+          "chapters/ch02-clarity-hero-congruence.md",
+          "chapters/ch03-desire-fascinations-rules.md",
+          "chapters/ch04-desire-process-18-filters.md",
+          "chapters/ch05-credibility.md",
+          "chapters/ch06-compelling-action.md",
+          "chapters/ch07-testing.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/welsh-linkedin": {
+    "skills": [
+      {
+        "name": "welsh-linkedin",
+        "files": [
+          "chapters/ch01-course-introduction.md",
+          "chapters/ch02-laying-the-foundation.md",
+          "chapters/ch03-your-linkedin-profile.md",
+          "chapters/ch04-building-your-tribe.md",
+          "chapters/ch05-creating-content.md",
+          "chapters/ch06-posting-algorithm-consistency.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  }
+}
