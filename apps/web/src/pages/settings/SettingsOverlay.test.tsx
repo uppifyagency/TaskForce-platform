@@ -105,6 +105,7 @@ vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
 }));
 vi.mock("../../components/vault/VaultSettings", () => ({ VaultSettings: recordScope("vault") }));
 vi.mock("./LabsSettingsPanel", () => ({ LabsSettingsPanel: () => null }));
+vi.mock("./MarketingNavLink", () => ({ MarketingNavLink: () => null }));
 vi.mock("../../components/computers/ComputersUnavailableHint", () => ({
   computersAreUnavailable: () => false,
 }));
