@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
 import type { Bot, BotTemplateListing, MessageBlock } from "@rakazo/contracts";
-import { BOT_TEMPLATE_CHANGED } from "@rakazo/contracts";
+import { BOT_TEMPLATE_CHANGED, isInlineTemplateSkill } from "@rakazo/contracts";
 import { buildSkillMd, findBotTemplate } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
@@ -78,7 +78,7 @@ describeIntegration("bot templates", () => {
 
     const skills = await db.agentSkill.findMany({ where: owner });
     expect(skills.map((row) => [row.name, row.content, row.source])).toEqual([
-      ["Morning briefing", buildSkillMd(briefing.skills[0]!), "user"],
+      ["Morning briefing", buildSkillMd(briefing.skills.filter(isInlineTemplateSkill)[0]!), "user"],
     ]);
     const routines = await db.routine.findMany({ where: { botId: bot.id } });
     expect(routines.map((row) => [row.name, row.prompt, row.crons, row.active])).toEqual([

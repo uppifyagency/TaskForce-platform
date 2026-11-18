@@ -11,6 +11,33 @@ const slug = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   .max(64);
 
+// Words a routine can mention as `@Name`.
+const skillName = z
+  .string()
+  .regex(/^[A-Za-z][\w-]*(?: [A-Za-z][\w-]*){0,5}$/)
+  .max(64);
+
+/** Written to the Space as the bot's own skill. */
+const InlineTemplateSkillSchema = z.strictObject({
+  name: skillName,
+  description: z.string().min(1).max(2000),
+  body: z.string().min(1).max(20_000),
+});
+export type InlineTemplateSkill = z.infer<typeof InlineTemplateSkillSchema>;
+
+/** A role skill the server reads on demand through `skill_read`; nothing is written. */
+const RoleTemplateSkillSchema = z.strictObject({
+  name: skillName,
+  /** When to open it, one short line. */
+  use: z.string().min(1).max(200),
+});
+
+export type BotTemplateSkill = InlineTemplateSkill | z.infer<typeof RoleTemplateSkillSchema>;
+
+export function isInlineTemplateSkill(skill: BotTemplateSkill): skill is InlineTemplateSkill {
+  return "body" in skill;
+}
+
 /**
  * A reviewed, ready-made bot: instructions, skills and routines that install paused, plus the
  * apps it works best with. Strict, and with no field for keys, memory, history, models or
@@ -27,19 +54,7 @@ export const BotTemplateSchema = z.strictObject({
   sample: z.string().min(1).max(2000),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH),
   instructions: z.string().min(1).max(BOT_INSTRUCTIONS_MAX_LENGTH),
-  skills: z
-    .array(
-      z.strictObject({
-        // Words a routine can mention as `@Name`.
-        name: z
-          .string()
-          .regex(/^[A-Za-z][\w-]*(?: [A-Za-z][\w-]*){0,5}$/)
-          .max(64),
-        description: z.string().min(1).max(2000),
-        body: z.string().min(1).max(20_000),
-      }),
-    )
-    .max(5),
+  skills: z.array(z.union([InlineTemplateSkillSchema, RoleTemplateSkillSchema])).max(5),
   routines: z
     .array(
       z.strictObject({

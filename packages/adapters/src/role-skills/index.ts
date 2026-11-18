@@ -12,7 +12,6 @@ import { pinnedSkillSource } from "./sources.js";
 
 export interface RoleSkillDeps {
   prisma: PrismaClient;
-  companyOnboardingEnabled?: boolean;
   roleSkillFetcher?: PluginRepoFetcher;
 }
 
@@ -45,7 +44,7 @@ export async function readRoleSkill(
   input: { name?: string; skillId?: string; file?: string },
   signal?: AbortSignal,
 ): Promise<Record<string, unknown> | undefined> {
-  if (deps.companyOnboardingEnabled !== true || input.skillId || !input.name) return undefined;
+  if (input.skillId || !input.name) return undefined;
   const skill = findSkillByName(ROLE_SKILLS, input.name);
   if (!skill) return undefined;
   const source = pinnedSkillSource(skill);

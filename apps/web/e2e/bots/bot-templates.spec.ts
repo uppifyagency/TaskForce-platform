@@ -16,7 +16,7 @@ test("a bot template previews what it adds, then creates a bot with a paused rou
     .click();
   const dialog = page.getByRole("dialog", { name: "Bot templates", exact: true });
   const cards = dialog.getByTestId("bot-template-card");
-  await expect(cards).toHaveCount(4);
+  await expect(cards).toHaveCount(13);
   const briefing = cards.filter({ hasText: "Morning briefing" });
   await expect(briefing.getByText("Needs you", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "bot-templates");

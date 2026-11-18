@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@rakazo/contracts";
-import { isBotTemplateChanged } from "@rakazo/contracts";
+import { isBotTemplateChanged, isInlineTemplateSkill } from "@rakazo/contracts";
 import { botTemplateApps, formatCron } from "@rakazo/core";
 import {
   Button,
@@ -17,15 +17,24 @@ import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
   Bot as BotIcon,
+  ChartLine,
   Check,
   ChevronDown,
   ChevronLeft,
   Clock,
   GitPullRequest,
+  Globe,
+  Handshake,
+  Headset,
   Inbox,
   LayoutTemplate,
+  Mail,
+  Megaphone,
+  Palette,
+  PenLine,
   ScrollText,
   Sun,
+  Target,
   Telescope,
   X,
 } from "lucide-react";
@@ -42,6 +51,15 @@ const ICONS: Record<string, LucideIcon> = {
   "inbox-triage": Inbox,
   "pr-reviewer": GitPullRequest,
   "topic-watch": Telescope,
+  "social-media": Megaphone,
+  designer: Palette,
+  "ads-manager": Target,
+  "email-marketer": Mail,
+  "web-builder": Globe,
+  copywriter: PenLine,
+  "customer-care": Headset,
+  analyst: ChartLine,
+  sales: Handshake,
 };
 
 function TemplateIcon({ id, large = false }: { id: string; large?: boolean }) {
@@ -233,7 +251,7 @@ function TemplateDetail({
       icon: ScrollText,
       title: skill.name,
       detail: t`Skill`,
-      body: skill.body,
+      body: isInlineTemplateSkill(skill) ? skill.body : skill.use,
     })),
     ...template.routines.map((routine, index) => ({
       key: `routine:${index}`,

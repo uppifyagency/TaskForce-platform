@@ -1,6 +1,7 @@
-import { BotTemplateSchema } from "@rakazo/contracts";
+import { BotTemplateSchema, isInlineTemplateSkill } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { looksLikeCredential } from "../agent-import/index.js";
+import { APP_CAPABILITY_SLUGS, ROLE_CATALOG } from "../company/role-catalog.js";
 import { matchFeaturedConnectorId } from "../integrations/featured-connectors.js";
 import { presetFromCron } from "../routines/schedule.js";
 import { extractRoutineSkillMentions } from "../skills/agent-skill.js";
@@ -22,16 +23,18 @@ describe("bot templates", () => {
       const texts = [
         template.sample,
         template.instructions,
-        ...template.skills.flatMap((skill) => [skill.description, skill.body]),
+        ...template.skills.flatMap((skill) =>
+          isInlineTemplateSkill(skill) ? [skill.description, skill.body] : [skill.use],
+        ),
         ...template.routines.map((routine) => routine.prompt),
       ];
       expect(texts.filter(looksLikeCredential)).toEqual([]);
     }
   });
 
-  it("mention only their own skills, and every skill is used by a routine", () => {
+  it("mention only their own skills, and every skill they write is used by a routine", () => {
     for (const template of BOT_TEMPLATES) {
-      const names = template.skills.map((skill) => skill.name);
+      const names = template.skills.filter(isInlineTemplateSkill).map((skill) => skill.name);
       const mentioned = template.routines.flatMap((routine) =>
         extractRoutineSkillMentions(routine.prompt),
       );
@@ -48,9 +51,24 @@ describe("bot templates", () => {
   });
 
   it("name apps the connection catalog knows", () => {
-    // Featured apps match by alias; the code host is matched by its own slug.
+    const roleApps = new Set(Object.values(APP_CAPABILITY_SLUGS).flat());
     for (const app of BOT_TEMPLATES.flatMap((template) => template.apps)) {
-      expect(app === "github" || matchFeaturedConnectorId(app) !== null).toBe(true);
+      expect(app === "github" || roleApps.has(app) || matchFeaturedConnectorId(app) !== null).toBe(
+        true,
+      );
     }
+  });
+
+  it("offer a bot for every company role that reads its role skills by name", () => {
+    for (const role of ROLE_CATALOG) {
+      const template = findBotTemplate(role.id);
+      expect(template).toMatchObject({ name: role.title, summary: role.summary, routines: [] });
+      expect(template?.skills).toEqual(role.skills.map(({ name, use }) => ({ name, use })));
+      for (const skill of role.skills) {
+        expect(template?.instructions).toContain(`- ${skill.name}: ${skill.use}`);
+      }
+    }
+    expect(findBotTemplate("ads-manager")?.apps).toEqual(["metaads"]);
+    expect(findBotTemplate("customer-care")?.apps).toEqual(["gmail"]);
   });
 });

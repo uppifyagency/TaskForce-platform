@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BOT_TEMPLATES } from "@rakazo/core";
+import { parseRoleId } from "@rakazo/core/company";
 import { describe, expect, it } from "vitest";
 import { UI_LOCALES } from "./ui-locale";
 
@@ -52,9 +53,9 @@ describe("bot template translations", () => {
     }
   });
 
-  it("translates the server's English for every template", () => {
+  it("translates the server's English for every template but the roles", () => {
     const ids = new Set(catalog("en").map((entry) => entry.id));
-    const missing = BOT_TEMPLATES.flatMap((template) =>
+    const missing = BOT_TEMPLATES.filter((item) => !parseRoleId(item.id)).flatMap((template) =>
       [template.name, template.summary, template.sample].filter((text) => !ids.has(text)),
     );
     expect(missing).toEqual([]);

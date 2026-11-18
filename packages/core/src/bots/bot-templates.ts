@@ -1,10 +1,12 @@
 import type { BotTemplate, ConnectionCatalogItem } from "@rakazo/contracts";
 import { matchConnectedAppCatalog } from "../integrations/app-connect.js";
+import { ROLE_TEMPLATES } from "./role-templates.js";
 
 /**
  * Reviewed, ready-made bots. Bump a template's `version` whenever any of its content changes:
- * a create from an older preview is refused, so what was shown is what gets made. Names,
- * summaries and samples are shown in the apps' languages; the rest is written for the bot.
+ * a create from an older preview is refused, so what was shown is what gets made. Role templates
+ * follow the role catalog and version themselves. Names, summaries and samples are shown in the
+ * apps' languages; the rest is written for the bot.
  */
 export const BOT_TEMPLATES: readonly BotTemplate[] = [
   {
@@ -220,6 +222,7 @@ export const BOT_TEMPLATES: readonly BotTemplate[] = [
     ],
     apps: [],
   },
+  ...ROLE_TEMPLATES,
 ];
 
 export function findBotTemplate(id: string): BotTemplate | undefined {

@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { Bot, BotTemplateListing } from "@rakazo/contracts";
-import { isBotTemplateChanged } from "@rakazo/contracts";
+import { isBotTemplateChanged, isInlineTemplateSkill } from "@rakazo/contracts";
 import { botTemplateApps, formatCron } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -105,7 +105,7 @@ function TemplateDetail({
       key: `skill:${skill.name}`,
       title: skill.name,
       detail: t`Skill`,
-      body: skill.body,
+      body: isInlineTemplateSkill(skill) ? skill.body : skill.use,
       icon: <SkillSymbol size={16} />,
     })),
     ...template.routines.map((routine, index) => ({
