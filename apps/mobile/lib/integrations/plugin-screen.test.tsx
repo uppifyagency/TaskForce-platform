@@ -59,6 +59,24 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../../components/integrations/skill-symbol", () => ({ SkillSymbol: () => null }));
+vi.mock("../../components/integrations/plugin-bots-menu", () => ({
+  PluginBotsMenu: ({
+    bots,
+    onChange,
+  }: {
+    bots: Array<{ id: string; name: string }>;
+    onChange: (next: { allBots: boolean; botIds: string[] }) => void;
+  }) =>
+    bots.map((bot) => (
+      <button
+        key={bot.id}
+        type="button"
+        onClick={() => onChange({ allBots: false, botIds: [bot.id] })}
+      >
+        {bot.name}
+      </button>
+    )),
+}));
 vi.mock("../../components/settings/space-availability", () => ({
   reachesOtherSpaces: () => false,
   SpaceAvailabilityPicker: () => null,
@@ -142,6 +160,7 @@ beforeEach(() => {
     "mcp/servers/list": async () => [],
     "mcp/assignments/list": async () => [],
     "capabilities/pluginPreview": async () => preview,
+    "bots/list": async () => [{ id: "bot-2", name: "Writer", archivedAt: null }],
   };
   state.rpc.mockReset().mockImplementation((proc: string) => answers[proc]?.());
   container = document.createElement("div");
@@ -197,7 +216,12 @@ it("keeps an install that succeeded when the reload after it fails", async () =>
   await pressHeader();
   expect(state.rpc).toHaveBeenCalledWith(
     "capabilities/install",
-    expect.objectContaining({ kind: "plugin", source: SOURCE, pluginParts: ["connector"] }),
+    expect.objectContaining({
+      kind: "plugin",
+      source: SOURCE,
+      pluginParts: ["connector"],
+      pluginBots: { allBots: false, botIds: [] },
+    }),
     pinned,
   );
   expect(container.textContent).toContain("Could not load plugin");
@@ -208,6 +232,18 @@ it("keeps an install that succeeded when the reload after it fails", async () =>
   await refocus();
   expect(headerLabel()).toBe("Remove");
   expect(container.textContent).not.toContain("Could not load plugin");
+});
+
+it("gives the connector only the bots chosen before connecting", async () => {
+  await render();
+  answers["capabilities/install"] = async () => install;
+  await press("Writer");
+  await pressHeader();
+  expect(state.rpc).toHaveBeenCalledWith(
+    "capabilities/install",
+    expect.objectContaining({ pluginBots: { allBots: false, botIds: ["bot-2"] } }),
+    pinned,
+  );
 });
 
 it("reports an install that failed", async () => {

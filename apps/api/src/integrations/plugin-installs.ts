@@ -9,12 +9,13 @@ import {
   pluginPreviewDto,
   previewPluginInstall,
 } from "@rakazo/adapters";
-import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
+import type { Actor, CapabilityInstall, McpAgentAccess, PluginPart } from "@rakazo/contracts";
 import { ClientError, installedPluginParts } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   availableInSpace,
+  IsolationError,
   isUniqueViolation,
   JsonObject,
   readJsonColumn,
@@ -177,15 +178,40 @@ async function addSkills(
 
 async function addServers(
   tx: Prisma.TransactionClient,
+  actor: Actor,
   install: InstallPlacement,
   plugin: LoadedPlugin,
   prepared: PreparedServer[],
+  bots: McpAgentAccess | undefined,
 ) {
   // Secrets of a connector available beyond one space are the account's, so each space reads them.
   const shared = install.allSpaces || extraSpaces(install).length > 0;
-  await runAsSystemInTransaction(tx, "add a plugin's connectors where it is installed", () =>
-    addServerRows(tx, install, plugin, prepared, shared),
+  const serverIds = await runAsSystemInTransaction(
+    tx,
+    "add a plugin's connectors where it is installed",
+    () => addServerRows(tx, install, plugin, prepared, shared),
   );
+  if (bots && serverIds.length) await assignToSpaceBots(tx, actor, serverIds, bots);
+}
+
+async function assignToSpaceBots(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  serverIds: string[],
+  access: McpAgentAccess,
+) {
+  const owner = { spaceId: actor.spaceId, userId: actor.userId };
+  const botIds = [...new Set(access.botIds)];
+  const bots = await tx.bot.findMany({
+    where: access.allBots ? { ...owner, archivedAt: null } : { ...owner, id: { in: botIds } },
+    select: { id: true },
+  });
+  if (!access.allBots && bots.length !== botIds.length) throw new IsolationError();
+  await tx.botMcpServer.createMany({
+    data: bots.flatMap((bot) =>
+      serverIds.map((serverId) => ({ ...owner, botId: bot.id, serverId })),
+    ),
+  });
 }
 
 async function addServerRows(
@@ -196,6 +222,7 @@ async function addServerRows(
   shared: boolean,
 ) {
   const installId = install.id;
+  const ids: string[] = [];
   for (const { server, stored, index } of prepared) {
     if (stored)
       await tx.secret.create({
@@ -234,7 +261,9 @@ async function addServerRows(
         userId: install.userId,
       })),
     });
+    ids.push(row.id);
   }
+  return ids;
 }
 
 export function lockPluginInstalls(tx: Prisma.TransactionClient, actor: Actor) {
@@ -296,6 +325,7 @@ export async function installPlugin(
     credential?: string;
     pluginDigest?: string;
     pluginParts?: PluginPart[];
+    pluginBots?: McpAgentAccess;
   },
   signal?: AbortSignal,
 ): Promise<CapabilityInstall> {
@@ -357,7 +387,7 @@ export async function installPlugin(
           });
           const placed = { ...install, availableIn: [] };
           if (parts.includes("skills")) await addSkills(tx, placed, plugin);
-          await addServers(tx, placed, plugin, prepared);
+          await addServers(tx, actor, placed, plugin, prepared, input.pluginBots);
           return placed;
         },
         { timeout: 60_000 },
@@ -391,7 +421,7 @@ export async function setPluginParts(
     ) => Promise<unknown>;
   },
   actor: Actor,
-  input: { id: string; parts: PluginPart[] },
+  input: { id: string; parts: PluginPart[]; bots?: McpAgentAccess },
   signal?: AbortSignal,
 ): Promise<CapabilityInstall | null> {
   const existing = await deps.prisma.capabilityInstall.findFirst({
@@ -438,7 +468,7 @@ export async function setPluginParts(
             await assertSkillNamesFree(tx, actor, plugin, install);
             await addSkills(tx, install, plugin);
           }
-          if (plugin) await addServers(tx, install, plugin, prepared);
+          if (plugin) await addServers(tx, actor, install, plugin, prepared, input.bots);
           const updated = await tx.capabilityInstall.update({
             where: { id: install.id },
             data: {
