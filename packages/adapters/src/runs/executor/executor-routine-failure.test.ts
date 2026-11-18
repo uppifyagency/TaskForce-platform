@@ -98,6 +98,7 @@ async function failRun(scenario: Scenario) {
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => ({ ...run })),
@@ -682,6 +683,7 @@ function retryHarness(scenario: RetryScenario = {}) {
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => failed),
       findFirst: vi.fn(async ({ select }: { select: { id?: boolean } }) =>

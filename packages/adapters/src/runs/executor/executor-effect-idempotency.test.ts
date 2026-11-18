@@ -159,6 +159,7 @@ function fixture(runId = "run-1") {
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),

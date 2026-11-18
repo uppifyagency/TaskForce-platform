@@ -1297,6 +1297,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
   };
   return {
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
       findUnique: vi.fn(async () => run),
@@ -2184,6 +2185,7 @@ describe("createRunExecutor", () => {
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2260,6 +2262,7 @@ describe("createRunExecutor", () => {
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2354,6 +2357,7 @@ describe("createRunExecutor", () => {
     ) {
       return {
         user: { findUnique: vi.fn(async () => null) },
+        agentImport: { findFirst: vi.fn(async () => null) },
         routine: {
           findUnique: vi.fn(async () => ({
             id: "routine-1",
@@ -2458,6 +2462,7 @@ describe("createRunExecutor", () => {
     const $transaction = vi.fn();
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2506,6 +2511,7 @@ describe("createRunExecutor", () => {
     const findFirst = vi.fn(async () => ({ id: "group-thread-1" }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2586,6 +2592,7 @@ describe("createRunExecutor", () => {
     const findFirst = vi.fn(async () => ({ id: "dm-thread-1" }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2676,6 +2683,7 @@ description: Prepare standup notes
     const claim = vi.fn(async (_args: unknown) => ({ count: 1 }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2754,6 +2762,7 @@ description: Prepare standup notes
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2821,6 +2830,7 @@ description: Prepare standup notes
     let transactionCalls = 0;
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       routine: {
         findUnique: vi.fn(async () => ({
           id: "routine-1",
@@ -2892,6 +2902,7 @@ description: Prepare standup notes
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => ({
@@ -2950,6 +2961,7 @@ description: Prepare standup notes
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => ({
@@ -3036,6 +3048,7 @@ description: Prepare standup notes
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => ({
@@ -3138,6 +3151,7 @@ description: Prepare standup notes
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => ({
@@ -3200,6 +3214,7 @@ description: Prepare standup notes
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => ({
@@ -3285,6 +3300,7 @@ description: Prepare standup notes
         $queryRaw: vi.fn(async () => []),
         space: { findUnique: vi.fn(async () => null) },
         user: { findUnique: vi.fn(async () => null) },
+        agentImport: { findFirst: vi.fn(async () => null) },
         spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
         run: {
           findUnique: vi.fn(async () => run),
@@ -3408,6 +3424,7 @@ description: Prepare standup notes
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => run),
@@ -3517,6 +3534,7 @@ description: Prepare standup notes
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       // One read answers both "still a member" and "whose plan pays".
       spaceMember: {
         findUnique: vi.fn(async () => ({
@@ -3653,6 +3671,7 @@ description: Prepare standup notes
     });
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: "xai",
@@ -3708,6 +3727,7 @@ description: Prepare standup notes
     );
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
@@ -3761,6 +3781,7 @@ description: Prepare standup notes
     const plaintext = compatibleSecret(["newest-model"]);
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       secret: {
@@ -3829,6 +3850,7 @@ description: Prepare standup notes
       };
       const prisma = {
         user: { findUnique: vi.fn(async () => null) },
+        agentImport: { findFirst: vi.fn(async () => null) },
         userModelPreference: {
           findMany: vi.fn(async () => [preference]),
           findFirst: vi.fn(async () => null),
@@ -4135,6 +4157,7 @@ description: Prepare standup notes
     });
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
@@ -4180,6 +4203,7 @@ description: Prepare standup notes
     });
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
@@ -4246,6 +4270,7 @@ description: Prepare standup notes
       });
       const prisma = {
         user: { findUnique: vi.fn(async () => null) },
+        agentImport: { findFirst: vi.fn(async () => null) },
         bot: {
           findFirst: vi.fn(async () => ({
             modelProvider: provider,
@@ -4323,6 +4348,7 @@ description: Prepare standup notes
     });
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
@@ -4373,6 +4399,7 @@ description: Prepare standup notes
     );
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
@@ -4429,6 +4456,7 @@ description: Prepare standup notes
     };
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: { findFirst: vi.fn(async () => bot) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
@@ -4481,6 +4509,7 @@ description: Prepare standup notes
     });
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: "xai",
@@ -4555,6 +4584,7 @@ description: Prepare standup notes
   it("withholds the deployment key when settings name a different provider", async () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findFirst: vi.fn(async () => null) },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
@@ -4589,6 +4619,7 @@ description: Prepare standup notes
     });
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      agentImport: { findFirst: vi.fn(async () => null) },
       bot: {
         findFirst: vi.fn(async () => ({
           modelProvider: null,

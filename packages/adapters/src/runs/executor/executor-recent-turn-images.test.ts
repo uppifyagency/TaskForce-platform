@@ -173,6 +173,7 @@ async function runWithModel(
       findMany: vi.fn(async () => [{ userId: "user-1" }]),
     },
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
