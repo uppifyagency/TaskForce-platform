@@ -24,6 +24,7 @@ import type { CloudAgentConnection, UserCloudAgents } from "./cloud-agent-factor
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import type { MessagingDelivery } from "./messaging-delivery.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
+import type { PluginRepoFetcher } from "./plugin-connectors.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 import type { UserDeviceGateway } from "./user-device-protocol.js";
@@ -61,6 +62,8 @@ export interface ExecutorDeps {
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
   companyOnboardingEnabled?: boolean;
+  /** Replaces the repository read behind role skills; absent reads the network. */
+  roleSkillFetcher?: PluginRepoFetcher;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
   /** Sends a bot's email from its own address; absent when this server sends no email. */
