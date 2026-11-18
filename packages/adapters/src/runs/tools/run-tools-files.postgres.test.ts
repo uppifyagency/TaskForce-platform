@@ -5,6 +5,7 @@ import path from "node:path";
 import { deferred } from "@rakazo/core/test-async";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { withRunLease } from "../assembly/run-messages.js";
@@ -257,4 +258,239 @@ postgres("attach_file (PostgreSQL)", () => {
       [expect.objectContaining({ kind: "image", artifactId: posted.artifactId })],
     ]);
   }, 30_000);
+});
+
+postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
+  const { prisma, pool } = createDb(process.env.DATABASE_URL ?? "");
+  const id = `attach-delegated-${randomUUID()}`;
+  const spaceId = `${id}-space`;
+  const userId = `${id}-user`;
+  const organizationId = `${id}-org`;
+  const fixture = <T>(fn: () => Promise<T>) => runAsSystem("test fixture", fn);
+  type Run = { id: string; threadId: string; botId: string; trigger: string };
+  let root = "";
+  let chief: Run;
+  let bytes = new TextEncoder().encode("<h1>landing</h1>");
+  // Far above the seqs attach_file takes from each thread's counter.
+  let seq = 1_000_000;
+
+  const createBot = (name: string) =>
+    prisma.bot.create({
+      data: { spaceId, userId, name, color: "ink", thread: { create: { spaceId, userId } } },
+      include: { thread: true },
+    });
+  const createRun = async (
+    bot: { id: string; threadId: string },
+    trigger: string,
+    sourceMessageId?: string,
+  ): Promise<Run> => {
+    const task = await prisma.task.create({
+      data: {
+        spaceId,
+        userId,
+        botId: bot.id,
+        threadId: bot.threadId,
+        prompt: "go",
+        status: "running",
+      },
+    });
+    return prisma.run.create({
+      data: {
+        spaceId,
+        userId,
+        botId: bot.id,
+        threadId: bot.threadId,
+        taskId: task.id,
+        status: "running",
+        trigger,
+        sourceMessageId,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+      },
+      select: { id: true, threadId: true, botId: true, trigger: true },
+    });
+  };
+  /** What messageBot writes: an echo in the sender's chat and a run in the recipient's. */
+  const ask = (from: Run, to: { id: string; threadId: string }) =>
+    fixture(async () => {
+      const outbound = await prisma.message.create({
+        data: {
+          threadId: from.threadId,
+          seq: (seq += 1),
+          role: "bot",
+          botId: from.botId,
+          runId: from.id,
+          blocks: [{ kind: "bot_message_sent", toBotId: to.id, toBotName: "x", text: "Build it" }],
+        },
+      });
+      const inbound = await prisma.message.create({
+        data: {
+          threadId: to.threadId,
+          seq: (seq += 1),
+          role: "user",
+          blocks: [
+            {
+              kind: "bot_message_received",
+              fromBotId: from.botId,
+              fromBotName: "x",
+              text: "Build it",
+              hop: 1,
+              intent: "request",
+              returnToMessageId: outbound.id,
+            },
+          ],
+        },
+      });
+      return createRun(to, "bot_message", inbound.id);
+    });
+
+  beforeAll(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "rakazo-attach-delegated-"));
+    chief = await fixture(async () => {
+      await prisma.user.create({
+        data: { id: userId, name: "Delegation tester", email: `${id}@rakazo.test` },
+      });
+      await prisma.organization.create({
+        data: { id: organizationId, name: "Delegation tests", slug: id, createdAt: new Date() },
+      });
+      await prisma.space.create({ data: { id: spaceId, organizationId, name: "Delegation" } });
+      await prisma.member.create({
+        data: { id: `${id}-member`, organizationId, userId, role: "owner", createdAt: new Date() },
+      });
+      await prisma.spaceMember.create({
+        data: { id: `${id}-space-member`, spaceId, organizationId, userId, createdAt: new Date() },
+      });
+      const bot = await createBot("Chief");
+      return createRun({ id: bot.id, threadId: bot.thread!.id }, "user");
+    });
+  });
+
+  afterAll(async () => {
+    try {
+      await fixture(async () => {
+        await prisma.organization.deleteMany({ where: { id: organizationId } });
+        await prisma.user.deleteMany({ where: { id: userId } });
+      });
+      await prisma.$disconnect();
+    } finally {
+      await pool.end();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  const teammate = async (name: string) => {
+    const bot = await fixture(() => createBot(name));
+    return { id: bot.id, threadId: bot.thread!.id };
+  };
+  const attach = async (run: Run, lease = { owner: "worker-1", fence: 1 }) => {
+    const deps = withRunLease(
+      {
+        prisma,
+        artifacts: new LocalArtifactStore(root),
+        sandbox: { readFile: async () => bytes },
+        events: createThreadEvents(prisma),
+      } as unknown as ExecutorDeps,
+      run.id,
+      lease,
+    );
+    const sourceMessageId = (
+      await fixture(() => prisma.run.findUniqueOrThrow({ where: { id: run.id } }))
+    ).sourceMessageId;
+    const ctx = {
+      deps,
+      run: { ...run, spaceId, userId, sourceMessageId },
+      runId: run.id,
+      bot: { id: run.botId },
+      thread: { id: run.threadId, groupId: null },
+      context: {
+        operationId: `op-${randomUUID()}`,
+        traceId: "trace",
+        spaceId,
+        userId,
+        botId: run.botId,
+        runId: run.id,
+        signal: new AbortController().signal,
+      },
+      source: {
+        conversationThreadId: run.threadId,
+        peerMessage: await fixture(() => loadBotMessageContext(prisma, sourceMessageId)),
+      },
+      secrets: [],
+      computer: {
+        mode: "personal",
+        get: async () => ({ id: "computer" }),
+        checkpoint: { markDirty() {} },
+      },
+    } as unknown as RunContext;
+    const call = {
+      name: "attach_file",
+      args: { path: "site/index.html" },
+      executionId: `call-${randomUUID()}`,
+      finish: async (result: unknown) => result,
+    } as unknown as ToolCall;
+    return runAsSystem("agent run tool call", () => fileTools.attach_file!(ctx, call)) as Promise<{
+      artifactId?: string;
+      error?: string;
+    }>;
+  };
+  const cards = (threadId: string, runId: string) =>
+    fixture(async () =>
+      (
+        await prisma.message.findMany({
+          where: { threadId, runId },
+          orderBy: { seq: "asc" },
+          select: { blocks: true },
+        })
+      ).flatMap((message) => message.blocks as Array<{ kind: string; artifactId?: string }>),
+    );
+  const unreadFor = (threadId: string) =>
+    fixture(() =>
+      prisma.threadRead.findMany({
+        where: { threadId, userId, unread: true },
+        select: { unread: true },
+      }),
+    );
+
+  it("puts the teammate's file in the chat the person started, filed under that chat", async () => {
+    const giulia = await teammate("Giulia");
+    const run = await ask(chief, giulia);
+    const posted = await attach(run);
+
+    expect(posted.artifactId).toEqual(expect.any(String));
+    expect(await cards(chief.threadId, run.id)).toEqual([
+      expect.objectContaining({ kind: "file", artifactId: posted.artifactId }),
+    ]);
+    expect(await cards(giulia.threadId, run.id)).toEqual([]);
+    const artifact = await fixture(() =>
+      prisma.artifact.findUniqueOrThrow({ where: { id: posted.artifactId! } }),
+    );
+    expect(artifact).toMatchObject({ botId: chief.botId, groupId: null, runId: run.id });
+    expect(await unreadFor(chief.threadId)).not.toEqual([]);
+  });
+
+  it("follows a chain of two delegations back to the person's chat", async () => {
+    const lead = await ask(chief, await teammate("Planner"));
+    const run = await ask(lead, await teammate("Builder"));
+    const posted = await attach(run);
+
+    expect(await cards(chief.threadId, run.id)).toEqual([
+      expect.objectContaining({ artifactId: posted.artifactId }),
+    ]);
+    expect(await cards(lead.threadId, run.id)).toEqual([]);
+  });
+
+  it("posts one card when an attempt that lost its lease is retried", async () => {
+    const run = await ask(chief, await teammate("Retrier"));
+    bytes = new TextEncoder().encode("<h1>retried</h1>");
+    const failed = await attach(run, { owner: "worker-0", fence: 0 });
+    expect(failed.error).toEqual(expect.stringContaining("history"));
+    expect(await cards(chief.threadId, run.id)).toEqual([]);
+
+    const posted = await attach(run);
+    expect(await cards(chief.threadId, run.id)).toEqual([
+      expect.objectContaining({ artifactId: posted.artifactId }),
+    ]);
+    const artifacts = await fixture(() => prisma.artifact.count({ where: { runId: run.id } }));
+    expect(artifacts).toBe(1);
+  });
 });
