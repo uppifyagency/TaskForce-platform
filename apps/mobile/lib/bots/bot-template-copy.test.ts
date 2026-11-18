@@ -18,7 +18,6 @@ describe("botTemplateCopy", () => {
     }
   });
 
-  // Role templates are translated by the catalog update that follows the merge.
   it("translates every template but the roles", () => {
     resetI18nForTests("de");
     for (const template of BOT_TEMPLATES.filter((item) => !parseRoleId(item.id))) {

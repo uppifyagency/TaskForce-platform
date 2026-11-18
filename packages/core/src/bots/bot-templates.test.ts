@@ -51,7 +51,6 @@ describe("bot templates", () => {
   });
 
   it("name apps the connection catalog knows", () => {
-    // Featured apps match by alias; the code host and role apps are matched by their own slug.
     const roleApps = new Set(Object.values(APP_CAPABILITY_SLUGS).flat());
     for (const app of BOT_TEMPLATES.flatMap((template) => template.apps)) {
       expect(app === "github" || roleApps.has(app) || matchFeaturedConnectorId(app) !== null).toBe(

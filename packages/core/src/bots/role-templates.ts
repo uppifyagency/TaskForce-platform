@@ -86,14 +86,12 @@ const ROLE_SAMPLES: Record<RoleId, string> = {
   ].join("\n"),
 };
 
-/** One app per capability the role works with, the catalog's best match first. */
 function roleApps(role: RoleDefinition): string[] {
   return teamAppCapabilities([role]).flatMap(({ capability }) =>
     APP_CAPABILITY_SLUGS[capability].slice(0, 1),
   );
 }
 
-/** Derived content has no one to bump its version, so the version follows the content. */
 function contentVersion(content: Omit<BotTemplate, "version">): number {
   let hash = 0x811c9dc5;
   for (const char of JSON.stringify(content)) {

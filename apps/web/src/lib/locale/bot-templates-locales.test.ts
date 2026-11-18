@@ -53,7 +53,6 @@ describe("bot template translations", () => {
     }
   });
 
-  // Role templates are translated by the catalog update that follows the merge.
   it("translates the server's English for every template but the roles", () => {
     const ids = new Set(catalog("en").map((entry) => entry.id));
     const missing = BOT_TEMPLATES.filter((item) => !parseRoleId(item.id)).flatMap((template) =>
