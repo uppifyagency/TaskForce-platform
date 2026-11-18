@@ -92,11 +92,11 @@ describe("role catalog", () => {
 
   it("matches a connected app to the capability it covers, whatever its spelling", () => {
     expect(roleAppStatus(findRole("sales"), ["Google_Calendar", "HubSpot", "gmail"])).toEqual([
-      { capability: "crm", connected: "hubspot" },
-      { capability: "email", connected: "gmail" },
+      { capability: "crm", connectedSlug: "hubspot" },
+      { capability: "email", connectedSlug: "gmail" },
     ]);
     expect(roleAppStatus(findRole("social-media"), ["gmail"])).toEqual([
-      { capability: "social_publishing", connected: undefined },
+      { capability: "social_publishing", connectedSlug: undefined },
     ]);
     expect(roleAppStatus(findRole("copywriter"), ["gmail"])).toEqual([]);
   });

@@ -72,7 +72,6 @@ describe("roleAppsInstruction", () => {
         ({ capability }) => APP_CAPABILITY_SLUGS[capability][0]!,
       );
       for (const connected of [[], first, first.slice(0, 1)]) {
-        // About 150 tokens.
         expect(roleAppsInstruction(roleAppStatus(role, connected))?.length ?? 0).toBeLessThan(600);
       }
     }

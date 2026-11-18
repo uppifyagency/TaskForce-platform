@@ -359,21 +359,20 @@ export function connectedPluginsInstruction(
     : "No plugins are connected yet.";
 }
 
-/** Tells a role's bot which of the app capabilities its work needs are connected. */
 export function roleAppsInstruction(apps: readonly RoleAppStatus[]): string | undefined {
   if (apps.length === 0) return undefined;
-  const status = apps.map(({ capability, connected }) => {
+  const status = apps.map(({ capability, connectedSlug }) => {
     const name = capability.replaceAll("_", " ");
-    return connected
-      ? `${name} connected (${connected})`
+    return connectedSlug
+      ? `${name} connected (${connectedSlug})`
       : `${name} not connected (${APP_CAPABILITY_SLUGS[capability].join(", ")})`;
   });
   return [
     `Apps your role works with: ${status.join("; ")}.`,
-    apps.some((app) => !app.connected)
+    apps.some((app) => !app.connectedSlug)
       ? "For work that needs one that is not connected, hand back the finished draft, say it is not published or sent yet, and offer to connect one of its apps."
       : undefined,
-    apps.some((app) => app.connected)
+    apps.some((app) => app.connectedSlug)
       ? "Use a connected one for the work, and publish or send through it only once the person confirms."
       : undefined,
   ]

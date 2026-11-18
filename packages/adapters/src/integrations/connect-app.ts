@@ -42,10 +42,10 @@ export async function connectApp(
       catalog.filter((item) => item.connected),
       app,
     ) ?? matchAppCatalog(catalog, app);
+  const noProviderConfigured = listings.every((entries) => entries?.length === 0);
   if (!entry)
     return {
-      // An unconfigured provider answers with an empty catalog; one that failed is not counted.
-      error: listings.every((entries) => entries?.length === 0)
+      error: noProviderConfigured
         ? "This server has no connector provider set up, so no app can be connected here. Do the work without the app and tell the person that whoever runs this server must set one up first."
         : "No such app is available in the connector catalog.",
     };

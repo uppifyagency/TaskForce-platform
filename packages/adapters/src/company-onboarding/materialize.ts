@@ -25,7 +25,6 @@ const SPECIALIST_SPAWN_KEY_PREFIX = "company";
 const specialistSpawnKey = (onboardingId: string, memberId: string) =>
   `${SPECIALIST_SPAWN_KEY_PREFIX}:${onboardingId}:${memberId}`;
 
-/** The onboarding and team member a specialist bot was made for, read back from its spawn key. */
 export function specialistOfSpawnKey(
   spawnKey: string,
 ): { onboardingId: string; memberId: string } | undefined {
