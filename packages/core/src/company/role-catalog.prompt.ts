@@ -198,7 +198,13 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Every reply to a customer waits for the person's confirmation.",
       "- Tell the team about problems that keep coming back.",
     ].join("\n"),
-    skills: [],
+    skills: [
+      {
+        source: "house",
+        name: "fitzpatrick-mom-test",
+        use: "finding out what really happened behind a complaint or request, and reporting what keeps coming back",
+      },
+    ],
   },
   analyst: {
     title: "Analyst",
