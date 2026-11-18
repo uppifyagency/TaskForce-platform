@@ -14,7 +14,6 @@ import {
 } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
-import { destroyBot } from "../child-bots.js";
 import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
 
 /** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
@@ -30,8 +29,6 @@ export interface MaterializeDeps {
   /** The apps the person can connect. Absent in the worker, so a team the backup job finishes
    * there gets no cards offering them. */
   appCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
-  /** What removing a bot needs. */
-  lifecycle: Parameters<typeof destroyBot>[0];
 }
 
 export interface MaterializedTeam {
@@ -46,8 +43,8 @@ export interface MaterializedTeam {
  * Makes the team a confirmed draft describes. Safe to run again after a crash at any line: each
  * step finds its result by a key the database enforces, or by a fact true only once the step is
  * done, and creates it only when absent. Each bot is its own transaction, so no transaction holds
- * a team. A specialist an earlier try made for a member no longer in the draft is removed. The
- * caller holds a lease, because the group and the profile have no key a second concurrent run
+ * a team. The draft never changes between tries, so a try finds every bot by the key of a member
+ * it still names. The caller holds a lease, because the group and the profile have no key a second concurrent run
  * would trip on.
  */
 export async function materializeTeam(
@@ -75,20 +72,6 @@ export async function materializeTeam(
     userId: row.userId,
     signal,
   };
-
-  const removed = await deps.prisma.bot.findMany({
-    where: {
-      spaceId: row.spaceId,
-      spawnKey: {
-        startsWith: specialistSpawnKey(row.id, ""),
-        notIn: members.map((member) => specialistSpawnKey(row.id, member.id)),
-      },
-    },
-  });
-  for (const bot of removed) {
-    signal.throwIfAborted();
-    await destroyBot(deps.lifecycle, bot, context, { deleteMemories: true });
-  }
 
   const instructions = chiefInstructions({ team: members });
   const chief = await repos.createBot(actor, {

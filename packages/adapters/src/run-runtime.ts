@@ -293,7 +293,6 @@ export function createRunRuntime(
     resolveModel: executor.resolveModel,
     memory: deps.memory,
     appCatalog,
-    lifecycle: { ...executorDeps, dataDir: env.dataDir },
   });
   const jobHandlers = createBackgroundJobHandlers({
     executor,

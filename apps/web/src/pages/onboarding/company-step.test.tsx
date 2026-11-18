@@ -236,3 +236,24 @@ it("says the reading failed, and keeps today's path when not offered", async () 
   await render();
   await vi.waitFor(() => expect(onSkip).toHaveBeenCalledOnce());
 });
+
+it("offers only a retry of the same team after confirm failed", async () => {
+  onboarding.company.mockResolvedValue({
+    status: "confirm_failed",
+    analysisId: "analysis-1",
+    draft: PROPOSED.draft,
+  });
+  await render();
+  await vi.waitFor(() =>
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not create your team."),
+  );
+  expect(names()).toEqual([]);
+  expect(button("Skip")).toBeUndefined();
+
+  onboarding.confirmCompany.mockResolvedValue({ status: "confirming" });
+  await act(async () => button("Try again")!.click());
+  expect(onboarding.confirmCompany).toHaveBeenCalledWith({
+    analysisId: "analysis-1",
+    draft: PROPOSED.draft,
+  });
+});

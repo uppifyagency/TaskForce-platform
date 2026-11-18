@@ -77,6 +77,8 @@ export const CompanyOnboardingSchema = z.discriminatedUnion("status", [
     roles: z.array(CompanyRoleListingSchema),
   }),
   z.object({ status: z.literal("confirming") }),
+  /** The accepted draft is final, so confirm makes this same team again. */
+  z.object({ status: z.literal("confirm_failed"), analysisId: Id, draft: CompanyDraftSchema }),
   z.object({ status: z.literal("confirmed"), chiefBotId: Id, groupId: Id }),
 ]);
 export type CompanyOnboarding = z.infer<typeof CompanyOnboardingSchema>;

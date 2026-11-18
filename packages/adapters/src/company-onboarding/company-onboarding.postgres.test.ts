@@ -166,7 +166,6 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       readSite: async () => PAGES,
       memory: sharedMemory(),
       appCatalog: catalogProvider.catalog,
-      lifecycle: { prisma, sandbox: {} as never, home: {} as never, jobs: jobs as never },
       ...overrides,
     });
     return { company, jobs, events };
@@ -536,7 +535,7 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     });
   });
 
-  it("removes what an earlier failed confirm made for members no longer in the team", async () => {
+  it("keeps the accepted draft after the last try fails, and makes only that team", async () => {
     const actor = await space();
     let failures = 2;
     const memory = sharedMemory();
@@ -556,41 +555,30 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     await expect(
       runAsTenant(actor, () => company.advance(row.id, { number: 3, max: 3 })),
     ).rejects.toThrow("database went away");
-    expect((await teamOf(actor)).bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia", "Marco"]);
+    expect(await runAsTenant(actor, () => company.read(actor))).toEqual({
+      status: "confirm_failed",
+      analysisId: view.analysisId,
+      draft: view.draft,
+    });
+    await expect(runAsTenant(actor, () => company.analyze(actor, INPUT))).rejects.toMatchObject({
+      code: "company_onboarding_settled",
+    });
+    await expect(
+      runAsTenant(actor, () =>
+        company.confirm(actor, { analysisId: "replaced", draft: view.draft }),
+      ),
+    ).rejects.toMatchObject({ code: "company_onboarding_stale" });
 
-    const fewer = { ...view.draft, team: view.draft.team.slice(0, 1) };
+    const edited = { ...view.draft, team: [{ ...view.draft.team[0]!, name: "Someone Else" }] };
     const confirmed = await runAsTenant(actor, () =>
-      company.confirm(actor, { analysisId: view.analysisId, draft: fewer }),
+      company.confirm(actor, { analysisId: view.analysisId, draft: edited }),
     );
     if (confirmed.status !== "confirmed") throw new Error(`not confirmed: ${confirmed.status}`);
     const { bots, groups } = await teamOf(actor);
-    expect(bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia"]);
+    expect(bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia", "Marco"]);
     expect(groups).toEqual([
       { id: confirmed.groupId, members: bots.map((bot) => ({ botId: bot.id })) },
     ]);
-  });
-
-  it("goes back to the review after the last try fails", async () => {
-    const actor = await space();
-    const broken: MemoryCommitter = {
-      commit: async () => {
-        throw new Error("database went away");
-      },
-    };
-    const { company, view } = await proposed(actor, { memory: broken });
-    await runAsTenant(actor, () =>
-      company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
-    );
-    const row = await runAsSystem("test", () =>
-      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
-    );
-    await expect(
-      runAsTenant(actor, () => company.advance(row.id, { number: 3, max: 3 })),
-    ).rejects.toThrow("database went away");
-    expect(await runAsTenant(actor, () => company.read(actor))).toMatchObject({
-      status: "proposed",
-      analysisId: view.analysisId,
-    });
   });
 
   it("answers confirming while another process makes the team", async () => {
@@ -621,6 +609,46 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       await held;
     }
     expect((await teamOf(actor)).bots).toEqual([]);
+  });
+
+  it("puts back a lost backup job when the onboarding is read while work is open", async () => {
+    const actor = await space();
+    const answer = deferred<string>();
+    const reading = service({ runtime: scriptedModel([answer.promise]).runtime });
+    await runAsTenant(actor, () => reading.company.analyze(actor, INPUT));
+    await runAsTenant(actor, () => reading.company.read(actor));
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    const backup = {
+      name: "company.onboarding",
+      payload: { onboardingId: row.id },
+      replaceKey: `company.onboarding:${row.id}`,
+      keepExisting: true,
+    };
+    expect(reading.jobs.enqueue).toHaveBeenCalledWith(expect.objectContaining(backup));
+    const [job] = reading.jobs.enqueue.mock.calls[0] as unknown as [{ availableAt: Date }];
+    expect(job.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    answer.resolve(ANSWER);
+    const view = await settled(actor, reading.company);
+    if (view.status !== "proposed") throw new Error(`expected a proposal, got ${view.status}`);
+
+    const confirming = service();
+    await runAsTenant(actor, () => confirming.company.read(actor));
+    expect(confirming.jobs.enqueue).not.toHaveBeenCalled();
+    const release = deferred<void>();
+    const held = withLease(prisma, backup.replaceKey, { ttlMs: 30_000 }, () => release.promise);
+    try {
+      await runAsTenant(actor, () =>
+        confirming.company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+      );
+      confirming.jobs.enqueue.mockClear();
+      await runAsTenant(actor, () => confirming.company.read(actor));
+      expect(confirming.jobs.enqueue).toHaveBeenCalledWith(expect.objectContaining(backup));
+    } finally {
+      release.resolve();
+      await held;
+    }
   });
 
   it("keeps a Chief the person already has, writing its instructions only when empty", async () => {
