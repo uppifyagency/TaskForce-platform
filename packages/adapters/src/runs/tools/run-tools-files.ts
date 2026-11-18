@@ -1,11 +1,14 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import {
+  botMessageContext,
+  botMessageMaxHops,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
 } from "@rakazo/core";
 import type { Artifact, Prisma } from "@rakazo/db";
+import { storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { generateMediaFromTool } from "../../media/media-generation-tools.js";
@@ -49,6 +52,42 @@ async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
     select: { groupId: true },
   });
   return conversation?.groupId ?? undefined;
+}
+
+type ArtifactOwner = { botId: string; groupId?: string };
+
+async function requestingChat(
+  ctx: RunContext,
+): Promise<{ threadId: string; owner: ArtifactOwner } | undefined> {
+  const { deps, run, bot } = ctx;
+  if (run.trigger !== "bot_message") return undefined;
+  let returnTo = ctx.source.peerMessage?.returnToMessageId;
+  for (let hop = 0; returnTo && hop < botMessageMaxHops(); hop++) {
+    const asked = await deps.prisma.message.findFirst({
+      where: { id: returnTo, thread: { spaceId: run.spaceId } },
+      select: { runId: true, thread: { select: { id: true, botId: true, groupId: true } } },
+    });
+    const askedBy =
+      asked?.runId &&
+      (await deps.prisma.run.findFirst({
+        where: { id: asked.runId, spaceId: run.spaceId, userId: run.userId },
+        select: { trigger: true, sourceMessage: { select: { id: true, blocks: true } } },
+      }));
+    if (!asked || !askedBy) return undefined;
+    if (askedBy.trigger === "bot_message") {
+      const source = askedBy.sourceMessage;
+      returnTo = source
+        ? botMessageContext(storedMessageBlocks(source))?.returnToMessageId
+        : undefined;
+      continue;
+    }
+    const { thread } = asked;
+    if (isBackgroundRunTrigger(askedBy.trigger) || thread.id === ctx.thread.id) return undefined;
+    if (thread.groupId)
+      return { threadId: thread.id, owner: { botId: bot.id, groupId: thread.groupId } };
+    return thread.botId ? { threadId: thread.id, owner: { botId: thread.botId } } : undefined;
+  }
+  return undefined;
 }
 
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
@@ -156,6 +195,7 @@ export const fileTools: ToolHandlers = {
     try {
       // Background runs post no message (publishMessage drops attachment blocks).
       const background = isBackgroundRunTrigger(run.trigger);
+      const requested = background ? undefined : await requestingChat(ctx);
       const lease = runLeaseFor(deps, run.id);
       let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
       const saved = await saveWorkspaceFile(
@@ -163,7 +203,7 @@ export const fileTools: ToolHandlers = {
         call,
         filePath,
         read.bytes,
-        { botId: bot.id, groupId: await artifactGroupId(ctx) },
+        requested?.owner ?? { botId: bot.id, groupId: await artifactGroupId(ctx) },
         {
           name: typeof call.args.name === "string" ? call.args.name : undefined,
           description:
@@ -176,10 +216,10 @@ export const fileTools: ToolHandlers = {
           : async (tx, artifact) => {
               committed = await persistMessageInTransaction(
                 tx,
-                run,
+                requested ? { ...run, threadId: requested.threadId } : run,
                 "bot",
                 [messageBlockForArtifact(artifact)],
-                run.trigger === "bot_message" ? false : undefined,
+                run.trigger === "bot_message" && !requested ? false : undefined,
                 undefined,
                 false,
                 lease,
@@ -188,7 +228,11 @@ export const fileTools: ToolHandlers = {
       );
       if (committed)
         await deps.events
-          .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
+          .notify(
+            requested?.threadId ?? run.threadId,
+            committed.eventSeq,
+            committed.firstResponseRunId,
+          )
           .catch((error) => getLogger().error("thread message realtime notification", error));
       await recordComputerAction(ctx, call, "attach_file", filePath);
       return call.finish({ ok: true, artifactId: saved.artifactId, path: filePath });
@@ -230,7 +274,7 @@ export async function saveWorkspaceFile(
   call: ToolCall,
   filePath: string,
   bytes: Uint8Array,
-  owner: { botId: string; groupId?: string },
+  owner: ArtifactOwner,
   meta: { name?: string; description?: string } = {},
   onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>,
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
