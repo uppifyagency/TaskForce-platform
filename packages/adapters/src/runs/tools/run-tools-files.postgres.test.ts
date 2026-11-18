@@ -272,6 +272,10 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
   let chief: Run;
   let bytes = new TextEncoder().encode("<h1>landing</h1>");
   let seqAboveAttachFileSeqs = 1_000_000;
+  const nextSeq = () => {
+    seqAboveAttachFileSeqs += 1;
+    return seqAboveAttachFileSeqs;
+  };
 
   const createBot = (name: string) =>
     prisma.bot.create({
@@ -314,7 +318,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
       const outbound = await prisma.message.create({
         data: {
           threadId: from.threadId,
-          seq: (seqAboveAttachFileSeqs += 1),
+          seq: nextSeq(),
           role: "bot",
           botId: from.botId,
           runId: from.id,
@@ -324,7 +328,7 @@ postgres("attach_file in a run another bot asked for (PostgreSQL)", () => {
       const inbound = await prisma.message.create({
         data: {
           threadId: to.threadId,
-          seq: (seqAboveAttachFileSeqs += 1),
+          seq: nextSeq(),
           role: "user",
           blocks: [
             {
