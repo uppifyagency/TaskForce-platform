@@ -19,8 +19,10 @@ export type CapabilityInstall = z.infer<typeof CapabilityInstallSchema>;
 export const PluginPreviewSkillSchema = z.object({
   name: z.string(),
   description: z.string(),
-  /** Paths of the reference files that install with the skill. */
+  /** Paths of the files that install with the skill. */
   files: z.array(z.string()).optional(),
+  /** Some of those files are scripts a bot with a sandboxed computer can run. */
+  hasScripts: z.boolean().optional(),
 });
 export const PluginPreviewMcpServerSchema = z.object({
   name: z.string(),

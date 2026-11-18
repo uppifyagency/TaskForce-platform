@@ -88,9 +88,7 @@ const MANIFESTS = ["plugin.json", ".cursor-plugin/plugin.json", ".grok-plugin/pl
 const UNSUPPORTED_DIRS = new Set(["rules", "hooks", "automations"]);
 const UNSUPPORTED_FILES = new Set([".lsp.json"]);
 const AGENT_FILE = /^agents\/([^/]+)\.md$/;
-const SKILL_COMPANION = /^skills\/[^/]+\/(?!SKILL\.md$).+/;
-/** Plugin skill companions accept reference text, not scripts or binary assets. */
-const SKILL_TEXT_FILE = /\.(md|mdx|txt|json|ya?ml|csv)$/i;
+const SKILL_COMPANION = /^skills\/[^/]+\/(?!SKILL\.md$)(.+)/;
 const MAX_AGENT_SKILL_FILES = 200;
 const MAX_AGENT_SKILL_FILES_BYTES = 2_000_000;
 export const MAX_SKILL_FILES = 40;
@@ -433,12 +431,8 @@ function companionRefusal(
 ): string | null {
   const maxFiles = agentSkillBundle ? MAX_AGENT_SKILL_FILES : MAX_SKILL_FILES;
   const maxBytes = agentSkillBundle ? MAX_AGENT_SKILL_FILES_BYTES : MAX_SKILL_FILES_BYTES;
-  if (
-    companions.some(([path]) =>
-      agentSkillBundle ? !isAgentSkillResourcePath(path) : !SKILL_TEXT_FILE.test(path),
-    )
-  )
-    return "Skills with scripts or other non-text files are not supported";
+  if (companions.some(([path]) => !isAgentSkillResourcePath(path)))
+    return "Skills with binary or other non-text files are not supported";
   if (companions.length > maxFiles) return "Skill has too many files";
   if (companions.some(([, text]) => text === UNREADABLE_FILE))
     return "Skills with links or submodules are not supported";
@@ -866,7 +860,7 @@ function isFetchedComponent(path: string): boolean {
     MANIFESTS.includes(path) ||
     ["mcp.json", ".mcp.json"].includes(path) ||
     /^skills\/[^/]+\/SKILL\.md$/.test(path) ||
-    (SKILL_COMPANION.test(path) && SKILL_TEXT_FILE.test(path)) ||
+    isAgentSkillResourcePath(SKILL_COMPANION.exec(path)?.[1] ?? "") ||
     AGENT_FILE.test(path) ||
     COMMAND_FILE.test(path)
   );
@@ -911,7 +905,7 @@ export function classifyPluginFiles(
   for (const [dir, files] of skillDirs) {
     if (!files.includes("SKILL.md")) return "incomplete";
     const companions = files.filter((file) => file !== "SKILL.md");
-    if (companions.length > MAX_SKILL_FILES || companions.some((f) => !SKILL_TEXT_FILE.test(f)))
+    if (companions.length > MAX_SKILL_FILES || companions.some((f) => !isAgentSkillResourcePath(f)))
       return "incomplete";
     const bytes = companions.map((file) => sizes?.get(`skills/${dir}/${file}`) ?? 0);
     if (

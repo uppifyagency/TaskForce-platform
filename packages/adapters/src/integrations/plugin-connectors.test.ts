@@ -374,6 +374,12 @@ describe("portable plugin parser", () => {
         "hooks/hooks.json",
       ]),
     ).toBe("incomplete");
+    expect(
+      classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/scripts/run"]),
+    ).toEqual({ hasConnector: false, skillCount: 1 });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/logo.png"])).toBe(
+      "incomplete",
+    );
     const agentSkillCatalog = [
       ".agents/skills/one/SKILL.md",
       ".agents/skills/one/scripts/helper.py",
@@ -429,14 +435,35 @@ describe("portable plugin parser", () => {
     ]);
     expect(preview.skipped).toEqual([]);
   });
-  it("does not install a skill whose scripts would be missing", () => {
+  it("keeps a skill's scripts as text and says so in the preview", () => {
     const preview = parse([
       ...files(),
-      { path: "skills/nested/deeper/SKILL.md", content: skill },
-      { path: "skills/example-skill/scripts/run.py", content: "" },
+      { path: "skills/example-skill/scripts/run", content: "#!/bin/sh\necho done\n" },
+      { path: "skills/example-skill/scripts/report.py", content: "print('report')\n" },
+    ]);
+    expect(preview.skills).toEqual([
+      expect.objectContaining({
+        name: "example-skill",
+        files: {
+          "scripts/run": "#!/bin/sh\necho done\n",
+          "scripts/report.py": "print('report')\n",
+        },
+      }),
+    ]);
+    expect(preview.skipped).toEqual([]);
+    expect(pluginPreviewDto(preview).skills[0]).toMatchObject({ hasScripts: true });
+    expect(pluginPreviewDto(parse()).skills[0]).not.toHaveProperty("hasScripts");
+  });
+  it("refuses a skill that carries a binary file", () => {
+    const preview = parse([
+      ...files(),
+      { path: "skills/example-skill/scripts/run.sh", content: "echo done\n" },
+      { path: "skills/example-skill/assets/logo.png", content: "" },
     ]);
     expect(preview.skills).toEqual([]);
-    expect(preview.skipped[0]?.reason).toMatch(/scripts/);
+    expect(preview.skipped).toEqual([
+      expect.objectContaining({ name: "example-skill", reason: expect.stringMatching(/binary/) }),
+    ]);
   });
   it("refuses a skill whose reference files exceed the caps", () => {
     const many = Array.from({ length: 41 }, (_, i) => ({
@@ -645,6 +672,40 @@ describe("GitHub acquisition", () => {
       "templates/example.mjs": "export const example = true;\n",
     });
     expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("unmentioned.md");
+  });
+  it("downloads a plugin skill's scripts with it and leaves binary files unread", async () => {
+    const documents: Record<string, string> = {
+      "plugin.json": JSON.stringify(manifest),
+      "skills/tool/SKILL.md": "---\nname: tool\ndescription: Runs a tool\n---\n\nRun it.\n",
+      "skills/tool/scripts/run.sh": "#!/bin/sh\necho done\n",
+      "skills/art/SKILL.md": "---\nname: art\ndescription: Has art\n---\n\nLook.\n",
+      "skills/art/assets/logo.png": "binary",
+    };
+    const tree = Object.entries(documents).map(([path, content]) => ({
+      path,
+      type: "blob",
+      mode: "100644",
+      size: content.length,
+    }));
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits/"))
+        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
+      return documents[url.split(`/${SHA}/`)[1] ?? ""] ?? "";
+    });
+    const preview = parsePluginDirectory(
+      await fetchGitHubRepo(
+        parsePluginSource("https://github.com/example/plugin"),
+        undefined,
+        read,
+      ),
+    );
+
+    expect(preview.skills).toMatchObject([
+      { name: "tool", files: { "scripts/run.sh": "#!/bin/sh\necho done\n" } },
+    ]);
+    expect(preview.skipped).toEqual([expect.objectContaining({ name: "art" })]);
+    expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("logo.png");
   });
   it("previews an individual skill folder and includes its text resources", async () => {
     const tree = [
