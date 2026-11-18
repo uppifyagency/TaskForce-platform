@@ -24,7 +24,7 @@ vi.mock("../../lib/api/session", () => ({
 vi.mock("../../lib/platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
 vi.mock("expo-router", () => ({
-  router: {},
+  useRouter: () => ({}),
   useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
 }));
 vi.mock("../../lib/settings/settings-sheet", () => ({ openFromSettingsSheet: mocks.open }));

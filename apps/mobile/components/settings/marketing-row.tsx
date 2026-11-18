@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -15,6 +15,7 @@ export function MarketingRow({
   leading?: ReactNode;
 }) {
   const { t } = useLingui();
+  const router = useRouter();
   const page = useScreenQuery(rpcQuery("pages/slot", { slot: "marketing" })).data;
   if (!page) return null;
   return (
