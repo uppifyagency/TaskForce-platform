@@ -64,6 +64,24 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 describe("connect_app execution", () => {
+  it("says the server has no connector provider when every catalog is empty", async () => {
+    const noProvider = { error: expect.stringContaining("no connector provider set up") };
+    expect(await fixture([]).call("Instagram")).toEqual(noProvider);
+    const f = fixture();
+    expect(await connectApp(f.deps, [], f.context, f.target, "Instagram", "effect")).toEqual(
+      noProvider,
+    );
+    expect(stored).toEqual([]);
+  });
+
+  it("blames the catalog when a provider lists apps or cannot be reached", async () => {
+    const missing = { error: "No such app is available in the connector catalog." };
+    expect(await fixture().call("Instagram")).toEqual(missing);
+    const f = fixture();
+    f.catalog.mockRejectedValue(new Error("offline"));
+    expect(await f.call("Instagram")).toEqual(missing);
+  });
+
   it("uses only catalog fields and actor context", async () => {
     const f = fixture();
     await f.call("GMAIL");

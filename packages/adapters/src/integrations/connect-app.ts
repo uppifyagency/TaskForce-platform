@@ -23,27 +23,32 @@ export async function connectApp(
   if (typeof app !== "string" || !app.trim() || app.length > 100) {
     return { error: "Provide an app name or slug of at most 100 characters." };
   }
-  const catalog = (
-    await Promise.all(
-      providers.map(async (provider) => {
-        try {
-          const query = await provider.catalog(context, app.trim());
-          // A provider's text search may not recognize a featured alias such as gcal.
-          const entries = matchAppCatalog(query, app) ? query : await provider.catalog(context);
-          return entries.filter((entry) => entry.connectorId === provider.describe().id);
-        } catch {
-          return [];
-        }
-      }),
-    )
-  ).flat();
+  const listings = await Promise.all(
+    providers.map(async (provider) => {
+      try {
+        const query = await provider.catalog(context, app.trim());
+        // A provider's text search may not recognize a featured alias such as gcal.
+        const entries = matchAppCatalog(query, app) ? query : await provider.catalog(context);
+        return entries.filter((entry) => entry.connectorId === provider.describe().id);
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+  const catalog = listings.flatMap((entries) => entries ?? []);
   // An app connected through any provider counts, even if another provider lists it first.
   const entry =
     matchAppCatalog(
       catalog.filter((item) => item.connected),
       app,
     ) ?? matchAppCatalog(catalog, app);
-  if (!entry) return { error: "No such app is available in the connector catalog." };
+  if (!entry)
+    return {
+      // An unconfigured provider answers with an empty catalog; one that failed is not counted.
+      error: listings.every((entries) => entries?.length === 0)
+        ? "This server has no connector provider set up, so no app can be connected here. Do the work without the app and tell the person that whoever runs this server must set one up first."
+        : "No such app is available in the connector catalog.",
+    };
   const provider = providers.find((provider) => provider.describe().id === entry.connectorId);
   const reconnect =
     entry.connected && ((await provider?.needsReconnect?.(context, entry.slug)) ?? false);
