@@ -5,18 +5,14 @@ import { WorkspacePathError } from "../computers/screens/computer-support.js";
 
 const PARALLEL_WRITES = 8;
 
-/**
- * The name keeps the folder readable; the suffix from the skill's id keeps two skills whose
- * names reduce alike from writing into one folder.
- */
 function skillFolder(skill: { id: string; name: string }): string {
   const slug = skill.name
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[-.]+|-+$/g, "")
     .slice(0, 64);
-  const suffix = createHash("sha256").update(skill.id).digest("hex").slice(0, 8);
-  return path.posix.join("skills", `${slug || "skill"}-${suffix}`);
+  const idDigest = createHash("sha256").update(skill.id).digest("hex").slice(0, 8);
+  return path.posix.join("skills", `${slug || "skill"}-${idDigest}`);
 }
 
 function skillFilePath(folder: string, relative: string): string {

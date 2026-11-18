@@ -144,7 +144,6 @@ export type PlaceSkillFiles = (skill: {
 }) => Promise<string | undefined>;
 
 export interface LoadedSkill {
-  /** Stable for the same skill across reads; names the skill's folder on the bot's computer. */
   id: string;
   name: string;
   description: string;
