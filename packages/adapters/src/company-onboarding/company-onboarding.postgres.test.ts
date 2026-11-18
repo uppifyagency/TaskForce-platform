@@ -611,6 +611,46 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     expect((await teamOf(actor)).bots).toEqual([]);
   });
 
+  it("puts back a lost backup job when the onboarding is read while work is open", async () => {
+    const actor = await space();
+    const answer = deferred<string>();
+    const reading = service({ runtime: scriptedModel([answer.promise]).runtime });
+    await runAsTenant(actor, () => reading.company.analyze(actor, INPUT));
+    await runAsTenant(actor, () => reading.company.read(actor));
+    const row = await runAsSystem("test", () =>
+      prisma.companyOnboarding.findUniqueOrThrow({ where: { spaceId: actor.spaceId } }),
+    );
+    const backup = {
+      name: "company.onboarding",
+      payload: { onboardingId: row.id },
+      replaceKey: `company.onboarding:${row.id}`,
+      keepExisting: true,
+    };
+    expect(reading.jobs.enqueue).toHaveBeenCalledWith(expect.objectContaining(backup));
+    const [job] = reading.jobs.enqueue.mock.calls[0] as unknown as [{ availableAt: Date }];
+    expect(job.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    answer.resolve(ANSWER);
+    const view = await settled(actor, reading.company);
+    if (view.status !== "proposed") throw new Error(`expected a proposal, got ${view.status}`);
+
+    const confirming = service();
+    await runAsTenant(actor, () => confirming.company.read(actor));
+    expect(confirming.jobs.enqueue).not.toHaveBeenCalled();
+    const release = deferred<void>();
+    const held = withLease(prisma, backup.replaceKey, { ttlMs: 30_000 }, () => release.promise);
+    try {
+      await runAsTenant(actor, () =>
+        confirming.company.confirm(actor, { analysisId: view.analysisId, draft: view.draft }),
+      );
+      confirming.jobs.enqueue.mockClear();
+      await runAsTenant(actor, () => confirming.company.read(actor));
+      expect(confirming.jobs.enqueue).toHaveBeenCalledWith(expect.objectContaining(backup));
+    } finally {
+      release.resolve();
+      await held;
+    }
+  });
+
   it("keeps a Chief the person already has, writing its instructions only when empty", async () => {
     const actor = await space();
     const { company, view } = await proposed(actor);

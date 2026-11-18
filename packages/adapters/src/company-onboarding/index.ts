@@ -74,6 +74,8 @@ const MATERIALIZE_TIMEOUT_MS = 60_000;
 const BACKUP_MARGIN_MS = 30_000;
 const RETRY_DELAY_MS = 15_000;
 const LEASE_TTL_MS = 30_000;
+/** Longer than any live attempt runs, so a job locked this long ago lost its worker. */
+const ABANDONED_LOCK_MS = ANALYZE_TIMEOUT_MS + BACKUP_MARGIN_MS;
 
 export interface CompanyOnboardingDeps {
   prisma: PrismaClient;
@@ -88,6 +90,7 @@ export interface CompanyOnboardingDeps {
 }
 
 export interface CompanyOnboardingService {
+  /** Also the recovery for lost work: the page reads again on reconnect and on focus. */
   read(actor: Actor): Promise<CompanyOnboarding>;
   /** Records the submission and starts reading in this process without waiting for it. */
   analyze(actor: Actor, input: CompanyInput): Promise<CompanyOnboarding>;
@@ -361,6 +364,17 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         where: { spaceId: actor.spaceId },
         select: VIEW_COLUMNS,
       });
+      if (row?.status === "reading" || row?.status === "confirming")
+        // A backup job that ran out of tries, or vanished with a dead worker, would leave the
+        // spinner up for good. A live one is left alone.
+        await bestEffort(
+          "company onboarding backup",
+          deps.jobs.enqueue({
+            ...companyOnboardingJob(row.id, new Date()),
+            keepExisting: true,
+            replaceLockedBefore: new Date(Date.now() - ABANDONED_LOCK_MS),
+          }),
+        );
       if (row) return view(row);
       return (await spaceHasBots(actor.spaceId)) ? { status: "not_offered" } : { status: "empty" };
     },
