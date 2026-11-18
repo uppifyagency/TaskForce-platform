@@ -337,6 +337,13 @@ export function mcpServerNeedsSignIn(server: Parameters<typeof mcpServerConnecti
   return state !== "disabled" && state !== "connected" && server.oauthStatus !== "connected";
 }
 
+/** Which bots can use an MCP server: all of them, or only `botIds`. */
+export const McpAgentAccessSchema = z.object({
+  allBots: z.boolean(),
+  botIds: z.array(Id).max(500).default([]),
+});
+export type McpAgentAccess = z.infer<typeof McpAgentAccessSchema>;
+
 export const BotMcpServerSchema = z.object({
   id: Id,
   botId: Id,

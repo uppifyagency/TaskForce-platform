@@ -21,6 +21,7 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpAgentAccessSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
   McpServerSchema,
@@ -96,12 +97,21 @@ export const integrationsRpc = {
             .optional(),
           /** Plugins only: which parts to add; all supported parts when omitted. */
           pluginParts: z.array(PluginPartSchema).min(1).max(2).optional(),
+          /** Plugins only: the bots in this Space that get its connectors; none when omitted. */
+          pluginBots: McpAgentAccessSchema.optional(),
         }),
       )
       .output(CapabilityInstallSchema),
     /** Add or remove parts of an installed plugin at its pinned version; no parts removes it. */
     pluginParts: oc
-      .input(z.object({ id: Id, parts: z.array(PluginPartSchema).max(2) }))
+      .input(
+        z.object({
+          id: Id,
+          parts: z.array(PluginPartSchema).max(2),
+          /** The bots in this Space that get a connector this adds; none when omitted. */
+          bots: McpAgentAccessSchema.optional(),
+        }),
+      )
       .output(z.object({ install: CapabilityInstallSchema.nullable() })),
     /** Fetch and parse a plugin repo without installing: shows the skills,
      * MCP endpoints, variables, and skipped parts before confirmation. */
@@ -140,7 +150,7 @@ export const integrationsRpc = {
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
-        .input(z.object({ id: Id, allBots: z.boolean(), botIds: z.array(Id).max(500).default([]) }))
+        .input(McpAgentAccessSchema.extend({ id: Id }))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
     },
     assignments: {
