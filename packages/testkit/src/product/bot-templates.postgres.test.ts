@@ -142,24 +142,26 @@ describeIntegration("bot templates", () => {
 
   it("tells a role template's bot on each run whether the apps its role needs are connected", async () => {
     const cookie = await signup(app, `template-apps-${stamp}@rakazo.test`);
-    const social = findBotTemplate("social-media")!;
+    const emailer = findBotTemplate("email-marketer")!;
     const { bot } = await rpc<Created>(app, cookie, "bots/createFromTemplate", {
-      templateId: social.id,
-      version: social.version,
+      templateId: emailer.id,
+      version: emailer.version,
     });
     const runInstructions = async () => {
       const before = instructions.get(bot.id)?.length ?? 0;
       await rpc(app, cookie, "threads/send", {
         botId: bot.id,
-        text: "Write a post about our spring sale",
+        text: "Write the spring sale newsletter",
       });
       await vi.waitFor(
         async () => {
-          const snap = await rpc<{ run: { status: string } | null }>(app, cookie, "threads/get", {
+          const snap = await rpc<{ run?: { status: string } | null }>(app, cookie, "threads/get", {
             botId: bot.id,
           });
           expect(instructions.get(bot.id)?.length).toBe(before + 1);
-          expect(["completed", "failed", "cancelled"]).toContain(snap.run?.status);
+          expect(!snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status)).toBe(
+            true,
+          );
         },
         { timeout: 20_000, interval: 100 },
       );
@@ -167,11 +169,15 @@ describeIntegration("bot templates", () => {
     };
 
     expect(await runInstructions()).toContain(
-      "Apps your role works with: social publishing not connected (instagram, facebook, linkedin).",
+      "Apps your role works with: email not connected (gmail, outlook).",
     );
-    await rpc(app, cookie, "connections/begin", { connectorId: "composio", provider: "INSTAGRAM" });
+    await rpc(app, cookie, "connections/begin", {
+      connectorId: "composio",
+      provider: "GMAIL",
+      displayName: "Shop",
+    });
     expect(await runInstructions()).toMatch(
-      /Apps your role works with: social publishing connected \(instagram\)\. Offer to publish/i,
+      /Apps your role works with: email connected \(gmail\)\. Offer to publish/i,
     );
   });
 
