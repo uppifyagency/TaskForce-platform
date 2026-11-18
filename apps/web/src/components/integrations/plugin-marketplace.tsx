@@ -10,13 +10,17 @@ import type {
 import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@rakazo/contracts";
 import { installedPluginParts, pluginSite } from "@rakazo/core";
 import { Button, Spinner } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronLeft, FileText, Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
+import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
+import type { AgentAccess } from "./agent-access";
+import { AgentAccessControl } from "./agent-access";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
 
 export type PluginSelection = {
@@ -165,6 +169,10 @@ export function PluginDetail({
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [attempt, setAttempt] = useState(0);
+  // The plugin's connectors reach only the bots chosen here before they are added.
+  const [access, setAccess] = useState<AgentAccess>({ allBots: false, botIds: [] });
+  const botsQuery = useQuery(useSpaceQueries().bots.list.queryOptions());
+  const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const live = useRef(true);
   const spaceCount = useOwnSpaces().length;
   useEffect(() => {
@@ -228,7 +236,12 @@ export function PluginDetail({
     run(
       key,
       async () => {
-        if (install) await rpc.capabilities.pluginParts({ id: install.id, parts: next });
+        if (install)
+          await rpc.capabilities.pluginParts({
+            id: install.id,
+            parts: next,
+            bots: next.includes("connector") ? access : undefined,
+          });
         else if (preview)
           await rpc.capabilities.install({
             kind: "plugin",
@@ -237,6 +250,7 @@ export function PluginDetail({
             pluginDigest: preview.digest,
             config: {},
             pluginParts: next,
+            pluginBots: access,
           });
         setConfirmRemove(false);
         await onChanged();
@@ -454,10 +468,21 @@ export function PluginDetail({
 
       {!skillsOnly && (managed || connectorCount) ? (
         <section>
-          <h3 className="mb-2 flex gap-2 px-1 text-body font-medium text-foreground">
-            <Trans>Apps</Trans>
-            <span className="text-muted-foreground">{managed ? 1 : connectorCount}</span>
-          </h3>
+          <div className="mb-2 flex items-center justify-between gap-3 px-1">
+            <h3 className="flex gap-2 text-body font-medium text-foreground">
+              <Trans>Apps</Trans>
+              <span className="text-muted-foreground">{managed ? 1 : connectorCount}</span>
+            </h3>
+            {managed || parts.includes("connector") ? null : (
+              <AgentAccessControl
+                bots={bots}
+                access={access}
+                disabled={busy}
+                withOneBot
+                onChange={setAccess}
+              />
+            )}
+          </div>
           <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
             {managed ? (
               <li className="flex items-center gap-3 px-4 py-3">
