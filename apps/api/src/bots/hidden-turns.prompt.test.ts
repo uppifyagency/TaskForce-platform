@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { botIntroPrompt, HANG_UP_PROMPT, mcpConnectedPrompt } from "./hidden-turns.prompt.js";
+import {
+  botIntroPrompt,
+  HANG_UP_PROMPT,
+  mcpConnectedPrompt,
+  roleTemplateFirstPrompt,
+} from "./hidden-turns.prompt.js";
 
 describe("hidden turn prompts", () => {
   it("renders the creation intro with every tool and with none", () => {
@@ -32,6 +37,26 @@ describe("hidden turn prompts", () => {
     expect(withName).toContain("greets them by first name");
     expect(noName).toContain("Its question greets them in a few words");
     expect(noName).not.toContain("first name");
+  });
+
+  it("asks a role's new bot for the company until shared memory has its profile", () => {
+    const role = { title: "Web builder", summary: "Builds and updates the company's web pages" };
+    expect(
+      roleTemplateFirstPrompt({ userName: "Ada", role, hasCompanyProfile: false }),
+    ).toMatchInlineSnapshot(`
+        "You were just added as the company's Web builder: Builds and updates the company's web pages.
+        There is no company profile in shared memory yet. Call ask_user right away, with no text before it. Its question greets them by first name in a few words and says in one line what you do, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.
+        Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with save_shared_memory to company/profile.md: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.
+        Then ask, again with ask_user, what to work on first.
+        Do not change your profile."
+      `);
+    expect(
+      roleTemplateFirstPrompt({ userName: "", role, hasCompanyProfile: true }),
+    ).toMatchInlineSnapshot(`
+        "You were just added as the company's Web builder: Builds and updates the company's web pages.
+        Call ask_user right away, with no text before it. Its question greets them in a few words and says in one line what you do, then asks what to work on first, with two to four short options that fit your role and this company's profile, never a stock list. They can also type their own answer.
+        Do not change your profile."
+      `);
   });
 
   it("renders the hang-up and connected-server turns", () => {

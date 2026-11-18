@@ -358,11 +358,14 @@ export function botsRoutes(ctx: RouterContext) {
       templates: authed.bots.templates.handler(async ({ context }) =>
         listBotTemplates(agentImportServices, context.actor),
       ),
-      // Like an import, the bot starts inert: no intro run, and its routines are paused.
       createFromTemplate: authed.bots.createFromTemplate.handler(async ({ context, input }) =>
         createBotFromTemplate(
           agentImportServices,
           () => managedAppCatalog(deps.connectors, context.actor, "bots.createFromTemplate"),
+          {
+            allowed: () => canStartFirstTurn(deps, context.actor),
+            wake: (runId) => wakeRun(deps.jobs, runId),
+          },
           context.actor,
           input,
           context.signal,

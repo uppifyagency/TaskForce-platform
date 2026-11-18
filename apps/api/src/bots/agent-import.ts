@@ -49,6 +49,7 @@ import {
   isUniqueViolation,
   JsonColumnMismatchError,
   readJsonColumn,
+  recordFirstTurn,
   reportJsonColumnOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -376,15 +377,20 @@ export type ImportedBotRequest = Pick<
   cards?: MessageBlock[];
   /** Runs first in the create's transaction. */
   beforeWrite?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** The hidden prompt of the bot's opening turn, recorded in the create's transaction. */
+  firstTurn?: string;
 };
 
-/** `created` is false when the key's earlier create is returned instead. */
+/**
+ * `created` is false when the key's earlier create is returned instead. `firstRunId` is the
+ * opening turn this create recorded, for the caller to wake.
+ */
 export async function writeImportedBot<PreparedKey>(
   services: AgentImportServices<PreparedKey>,
   actor: Actor,
   input: ImportedBotRequest,
   signal?: AbortSignal,
-): Promise<{ bot: Bot; created: boolean }> {
+): Promise<{ bot: Bot; created: boolean; firstRunId?: string }> {
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const { importKey, digest } = input;
   const already = async () => {
@@ -498,6 +504,7 @@ export async function writeImportedBot<PreparedKey>(
   const routineRows: Routine[] = [];
   const setup: AgentImportSetupItem[] = [];
   const added: { threadId: string; seq: number }[] = [];
+  let firstRunId: string | null = null;
   const announceAdded = async (
     tx: Prisma.TransactionClient,
     botId: string,
@@ -519,6 +526,7 @@ export async function writeImportedBot<PreparedKey>(
     for (const list of [record.mcpServers, credentials, routineRows, setup, added]) {
       list.length = 0;
     }
+    firstRunId = null;
     await input.beforeWrite?.(tx);
     for (const prepared of preparedKeys) {
       const credential = await services.writeModelKey(tx, actor, prepared);
@@ -690,6 +698,14 @@ export async function writeImportedBot<PreparedKey>(
         created: record as unknown as Prisma.InputJsonValue,
       },
     });
+    if (input.firstTurn) {
+      firstRunId = await recordFirstTurn(tx, {
+        ...owner,
+        botId,
+        threadId: thread.id,
+        prompt: input.firstTurn,
+      });
+    }
   };
   let bot: Bot;
   try {
@@ -732,7 +748,7 @@ export async function writeImportedBot<PreparedKey>(
       .announceRoutine(actor, { id: bot.id, thread }, row)
       .catch(settle("imported routine notice"));
   }
-  return { bot, created: true };
+  return { bot, created: true, ...(firstRunId ? { firstRunId } : {}) };
 }
 
 /** Only the actor's own rows are read; unknown ids are not done. */

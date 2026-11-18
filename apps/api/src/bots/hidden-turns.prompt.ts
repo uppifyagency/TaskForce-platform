@@ -1,3 +1,5 @@
+import { COMPANY_PROFILE_PATH } from "@rakazo/core/company";
+
 /** The creation intro's hidden prompt. It names only the tools this bot still has. */
 export function botIntroPrompt(input: {
   userName: string;
@@ -29,6 +31,26 @@ export function botIntroPrompt(input: {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export function roleTemplateFirstPrompt(input: {
+  userName: string;
+  role: { title: string; summary: string };
+  hasCompanyProfile: boolean;
+}): string {
+  const byName = input.userName ? " by first name" : "";
+  const greeting = `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and says in one line what you do`;
+  return [
+    `You were just added as the company's ${input.role.title}: ${input.role.summary}.`,
+    input.hasCompanyProfile
+      ? `${greeting}, then asks what to work on first, with two to four short options that fit your role and this company's profile, never a stock list. They can also type their own answer.`
+      : [
+          `There is no company profile in shared memory yet. ${greeting}, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.`,
+          `Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with save_shared_memory to ${COMPANY_PROFILE_PATH}: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.`,
+          "Then ask, again with ask_user, what to work on first.",
+        ].join("\n"),
+    "Do not change your profile.",
+  ].join("\n");
 }
 
 /** The card is closed by a marker; the run that follows finishes whatever the call left open. */

@@ -19,13 +19,24 @@ import {
   BOT_TEMPLATES,
   botTemplateApps,
   buildSkillMd,
+  displayName,
   findBotTemplate,
   renameRoutineSkillMentions,
   renameSkillMd,
 } from "@rakazo/core";
+import type { RoleDefinition } from "@rakazo/core/company";
+import { COMPANY_PROFILE_PATH, findRole, parseRoleId } from "@rakazo/core/company";
+import type { PrismaClient } from "@rakazo/db";
 import { availableInSpace, Prisma } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
 import { requestDigest, savedTimeZone, writeImportedBot } from "./agent-import.js";
+import { roleTemplateFirstPrompt } from "./hidden-turns.prompt.js";
+
+/** Whether a new bot can take its opening turn here, and how to start it once committed. */
+export interface FirstTurnStarter {
+  allowed: () => Promise<boolean>;
+  wake: (runId: string) => Promise<void>;
+}
 
 /** One bot per template: creating it again returns the bot it made, until that bot is archived or deleted. */
 function importKey(templateId: string): string {
@@ -127,13 +138,30 @@ export function templateAppCards(
     .map(appConnectCard);
 }
 
+async function roleFirstTurn(prisma: PrismaClient, actor: Actor, role: RoleDefinition) {
+  const [user, profile] = await Promise.all([
+    prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
+    prisma.memoryDocument.findFirst({
+      where: { spaceId: actor.spaceId, scope: "user", path: COMPANY_PROFILE_PATH },
+      select: { id: true },
+    }),
+  ]);
+  return roleTemplateFirstPrompt({
+    userName: displayName(user?.name, ""),
+    role,
+    hasCompanyProfile: Boolean(profile),
+  });
+}
+
 /**
  * Creates the template's bot like an agent import: one transaction, paused routines, a setup
- * checklist, and cards for missing apps. Nothing is connected or run for the user.
+ * checklist, and cards for missing apps. Nothing is connected or run for the user, except that
+ * a role's bot opens its chat with one question, recorded with the bot so it is asked once.
  */
 export async function createBotFromTemplate<PreparedKey>(
   services: AgentImportServices<PreparedKey>,
   appCatalog: () => Promise<ConnectionCatalogItem[]>,
+  firstTurn: FirstTurnStarter,
   actor: Actor,
   input: { templateId: string; version: number; name?: string },
   signal?: AbortSignal,
@@ -166,6 +194,11 @@ export async function createBotFromTemplate<PreparedKey>(
         });
       }
       request.cards = templateAppCards(template, template.apps.length ? await appCatalog() : []);
+      const roleId = parseRoleId(template.id);
+      request.firstTurn =
+        roleId && (await firstTurn.allowed())
+          ? await roleFirstTurn(services.prisma, actor, findRole(roleId))
+          : undefined;
       const built = templatePlan(template, await savedTimeZone(services.prisma, actor));
       // A skill an earlier copy of this bot added, still unchanged (perhaps renamed on a clash),
       // is reused rather than added again; the routines' mentions are pointed at it.
@@ -236,7 +269,9 @@ export async function createBotFromTemplate<PreparedKey>(
       });
     },
   };
-  return writeImportedBot(services, actor, request, signal);
+  const { firstRunId, ...result } = await writeImportedBot(services, actor, request, signal);
+  if (firstRunId) await firstTurn.wake(firstRunId);
+  return result;
 }
 
 function escapeRegExp(value: string): string {
