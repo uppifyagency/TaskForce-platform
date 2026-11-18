@@ -229,10 +229,7 @@ export function resolveComputerNetworkPlan(
 
 const MAX_GID = 4_294_967_294;
 
-/**
- * Supplementary groups for computers, from SANDBOX_COMPUTER_GROUP_ADD (comma-separated numeric
- * group ids), for hosts that allow only certain groups to open sockets.
- */
+/** Supplementary group ids for computers, from comma-separated SANDBOX_COMPUTER_GROUP_ADD. */
 export function resolveComputerGroupAdd(value = process.env.SANDBOX_COMPUTER_GROUP_ADD): string[] {
   const raw = (value ?? "").trim();
   if (!raw) return [];
@@ -252,10 +249,9 @@ export function computerGroupAddMatches(current: string[] | null | undefined, de
 }
 
 /**
- * Checks the settings a runtime network mode depends on and returns the egress setting it allows.
- * A container on such a network has no address the supervisor can dial, so screens and control
- * go through loopback ports, and restricted egress, which is enforced on the per-bot bridge, is
- * not available.
+ * Checks the settings a runtime network mode depends on and returns the egress it allows. Such a
+ * computer has no address the supervisor can dial, so screens and control use loopback ports, and
+ * restricted egress, enforced on the per-bot bridge, is not available.
  */
 export function computerEgressForNetworkPlan(input: {
   plan: ComputerNetworkPlan;
