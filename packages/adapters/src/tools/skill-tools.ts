@@ -136,11 +136,52 @@ export function skillFiles(value: unknown): Record<string, string> {
   );
 }
 
+/** Writes a skill's files onto the bot's computer and answers the folder that holds them. */
+export type PlaceSkillFiles = (skill: {
+  name: string;
+  files: Record<string, string>;
+}) => Promise<string | undefined>;
+
+export interface LoadedSkill {
+  name: string;
+  description: string;
+  source: SkillSource;
+  readOnly: boolean;
+  content: string;
+  files: Record<string, string>;
+}
+
+export async function skillReadAnswer(
+  skill: LoadedSkill,
+  file: string | undefined,
+  placeFiles?: PlaceSkillFiles,
+): Promise<Record<string, unknown>> {
+  const paths = Object.keys(skill.files).sort();
+  const wanted = file?.trim().replace(/^\.\//, "");
+  if (wanted) {
+    // Only exact stored paths resolve, so no path can reach outside the skill.
+    const text = skill.files[wanted];
+    if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
+    return { name: skill.name, file: wanted, content: text };
+  }
+  const folder = paths.length ? await placeFiles?.(skill) : undefined;
+  return {
+    name: skill.name,
+    description: skill.description,
+    source: skill.source,
+    readOnly: skill.readOnly,
+    content: skill.content,
+    ...(paths.length ? { files: paths } : {}),
+    ...(folder ? { folderOnComputer: folder } : {}),
+  };
+}
+
 export async function skillReadFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
   input: SkillReadInput,
   whenNotFound?: (input: SkillReadInput) => Promise<Record<string, unknown> | undefined>,
+  placeFiles?: PlaceSkillFiles,
 ): Promise<Record<string, unknown>> {
   const skill = await findOwnedSkill(prisma, owner, input);
   if (!skill) return (await whenNotFound?.(input)) ?? { error: "Skill not found." };
@@ -150,23 +191,7 @@ export async function skillReadFromTool(
         where: { id: skill.id, ...availableInSpace(owner) },
         select: { files: true },
       });
-  const files = skillFiles(row?.files);
-  const paths = Object.keys(files).sort();
-  const wanted = input.file?.trim().replace(/^\.\//, "");
-  if (wanted) {
-    // Only exact stored paths resolve, so no path can reach outside the skill.
-    const text = files[wanted];
-    if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
-    return { name: skill.name, file: wanted, content: text };
-  }
-  return {
-    name: skill.name,
-    description: skill.description,
-    source: skill.source,
-    readOnly: skill.readOnly,
-    content: skill.content,
-    ...(paths.length ? { files: paths } : {}),
-  };
+  return skillReadAnswer({ ...skill, files: skillFiles(row?.files) }, input.file, placeFiles);
 }
 
 export async function skillCreateFromTool(

@@ -298,6 +298,8 @@ export interface SandboxKindCapabilities {
   serverOwnsStoredTeamHome: boolean;
   /** The computer works in a copy on a host that outlives it; the stored home only backs it up. */
   storedHomeIsBackup: boolean;
+  /** Commands run in a sandbox apart from the server and the user's own machine. */
+  sandboxed: boolean;
 }
 
 export interface SandboxCapabilities {

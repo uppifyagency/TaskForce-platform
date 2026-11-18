@@ -232,6 +232,8 @@ describePostgres("role skills (PostgreSQL)", () => {
       const ctx = {
         deps: { prisma, ...deps },
         run: { spaceId: tenant.spaceId, userId: tenant.userId },
+        tools: { builtins: [] },
+        computer: { kind: "none", stored: { kind: "none" } },
         context: { signal: new AbortController().signal },
       } as unknown as RunContext;
       const toolCall = { args } as unknown as ToolCall;

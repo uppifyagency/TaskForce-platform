@@ -101,3 +101,143 @@ describe("routine tools in a group run", () => {
     expect(deleteMany).not.toHaveBeenCalled();
   });
 });
+
+function skillRun(options: { kind: string; files: Record<string, string>; shell?: boolean }) {
+  const row = {
+    id: "skill-1",
+    spaceId: "s",
+    userId: "u",
+    name: "Hello world",
+    description: "Says hello",
+    content: "---\nname: Hello world\ndescription: Says hello\n---\nRun scripts/hello.sh.",
+    source: "user",
+    files: options.files,
+  };
+  const writeFile = vi.fn(async () => undefined);
+  const getComputer = vi.fn(async () => ({
+    id: "c",
+    botId: "b",
+    kind: options.kind,
+    providerRef: "c",
+  }));
+  const ctx = {
+    deps: {
+      prisma: {
+        agentSkill: {
+          findMany: vi.fn(async () => [row]),
+          findFirst: vi.fn(async () => ({ files: row.files })),
+        },
+      },
+      sandbox: { writeFile },
+    },
+    run: { id: "run-1", spaceId: "s", userId: "u", threadId: "t" },
+    bot: { id: "b", name: "Bot" },
+    thread: { id: "t", groupId: null },
+    tools: { offered: [], builtins: options.shell === false ? [] : [{ name: "shell" }] },
+    computer: {
+      kind: options.kind,
+      stored: { kind: options.kind },
+      mode: "personal",
+      get: getComputer,
+      checkpoint: { markDirty: vi.fn() },
+    },
+    context: { signal: new AbortController().signal },
+  } as unknown as RunContext;
+  const read = (args: Record<string, unknown>) =>
+    taskTools.skill_read!(ctx, {
+      name: "skill_read",
+      args,
+      finish: async (result: unknown) => result,
+    } as unknown as ToolCall);
+  return { read, writeFile, getComputer };
+}
+
+describe("skill_read on a bot's computer", () => {
+  const files = { "scripts/hello.sh": "#!/bin/sh\necho hello", "README.md": "Read me" };
+
+  it("writes the skill's files to its folder and answers the folder, the same on every read", async () => {
+    const { read, writeFile } = skillRun({ kind: "fake", files });
+    const first = await read({ name: "Hello world" });
+    expect(first).toMatchObject({
+      folderOnComputer: "skills/hello-world",
+      files: ["README.md", "scripts/hello.sh"],
+    });
+    const written = writeFile.mock.calls.map((args) => (args as unknown[])[1]);
+    expect(written).toEqual(
+      expect.arrayContaining([
+        {
+          path: "skills/hello-world/scripts/hello.sh",
+          content: expect.any(Uint8Array),
+          executable: true,
+        },
+        {
+          path: "skills/hello-world/README.md",
+          content: expect.any(Uint8Array),
+          executable: false,
+        },
+      ]),
+    );
+    expect(await read({ name: "Hello world" })).toEqual(first);
+    expect(writeFile.mock.calls.map((args) => (args as unknown[])[1])).toEqual([
+      ...written,
+      ...written,
+    ]);
+  });
+
+  it("writes nothing when one path leaves the skill folder", async () => {
+    for (const bad of ["../escape.sh", "scripts/../../escape.sh", "/etc/passwd", "C:/x", "a\\b"]) {
+      const { read, writeFile } = skillRun({ kind: "fake", files: { ...files, [bad]: "x" } });
+      const answer = await read({ name: "Hello world" });
+      expect(answer).not.toHaveProperty("folderOnComputer");
+      expect(answer).toMatchObject({ content: expect.stringContaining("hello.sh") });
+      expect(writeFile).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    ["no computer", { kind: "none" }],
+    ["the user's own machine", { kind: "desktop" }],
+    ["no shell in this run", { kind: "fake", shell: false }],
+  ])("keeps today's answer with %s", async (_label, options) => {
+    const { read, writeFile } = skillRun({ ...options, files });
+    const answer = await read({ name: "Hello world" });
+    expect(answer).toMatchObject({ files: ["README.md", "scripts/hello.sh"] });
+    expect(answer).not.toHaveProperty("folderOnComputer");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("leaves a skill with only text files as it was, without touching the computer", async () => {
+    const { read, writeFile, getComputer } = skillRun({
+      kind: "fake",
+      files: { "README.md": "Read me", "references/guide.md": "#Guide" },
+    });
+    expect(await read({ name: "Hello world" })).toEqual({
+      name: "Hello world",
+      description: "Says hello",
+      source: "user",
+      readOnly: false,
+      content: expect.stringContaining("hello.sh"),
+      files: ["README.md", "references/guide.md"],
+    });
+    expect(getComputer).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("places a skill whose only runnable file is under scripts/", async () => {
+    const { read, writeFile } = skillRun({ kind: "fake", files: { "scripts/run.py": "print(1)" } });
+    expect(await read({ name: "Hello world" })).toMatchObject({
+      folderOnComputer: "skills/hello-world",
+    });
+    expect(writeFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads one file as text without writing", async () => {
+    const { read, writeFile } = skillRun({ kind: "fake", files });
+    expect(await read({ name: "Hello world", file: "README.md" })).toEqual({
+      name: "Hello world",
+      file: "README.md",
+      content: "Read me",
+    });
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+});

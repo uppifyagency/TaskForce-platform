@@ -11,6 +11,7 @@ export const desktopComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: true,
+    sandboxed: false,
   },
   async create(opts) {
     const { assertHostCommandsAllowed, DesktopSandboxProvider } = await import(
