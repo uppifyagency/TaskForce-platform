@@ -71,7 +71,6 @@ function reachablePage(ctx: RunContext, pageId: string) {
   };
 }
 
-/** The page takes the slot from whichever of the person's pages in this Space held it. */
 async function takeSlot(
   tx: Prisma.TransactionClient,
   ctx: RunContext,

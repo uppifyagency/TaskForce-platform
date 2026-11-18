@@ -261,7 +261,6 @@ describePages("pages", () => {
     const first = (await lastResult(analyst.id)) as { pageId: string };
     expect(await marketing()).toMatchObject({ id: first.pageId, botId: analyst.id });
 
-    // A second page takes the slot; marking an existing page writes no version.
     await save({ title: "Leads", source: page("Leads"), slot: "marketing" });
     const second = (await lastResult(analyst.id)) as { pageId: string };
     expect(await marketing()).toMatchObject({ id: second.pageId });
@@ -269,7 +268,6 @@ describePages("pages", () => {
     expect(await lastResult(analyst.id)).toEqual({ pageId: first.pageId, slot: "marketing" });
     expect(await marketing()).toMatchObject({ id: first.pageId, currentVersion: 1 });
 
-    // Each person has their own marketing page.
     const otherCookie = await signup(app, `pages-slot-other-${stamp}@rakazo.test`, "Other");
     expect(await rpc(app, otherCookie, "pages/slot", { slot: "marketing" })).toBeNull();
 

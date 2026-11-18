@@ -15,7 +15,6 @@ export function MarketingRow({
   leading?: ReactNode;
 }) {
   const { t } = useLingui();
-  // A failed read leaves the row out, as before any page exists.
   const page = useScreenQuery(rpcQuery("pages/slot", { slot: "marketing" })).data;
   if (!page) return null;
   return (
