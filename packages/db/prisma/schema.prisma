@@ -1643,6 +1643,19 @@ model CompanyOnboarding {
   @@map("company_onboardings")
 }
 
+/// A skill folder of a public repository at one commit. Public text, the same for every Space,
+/// so it has no tenant columns; a commit never changes, so a row is never updated.
+model PinnedSkill {
+  source      String   @id
+  name        String
+  description String
+  content     String
+  files       Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  @@map("pinned_skills")
+}
+
 /// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
 /// deleting a bot or spreading bots over Spaces never resets what its owner has sent.
 model BotEmailSend {
