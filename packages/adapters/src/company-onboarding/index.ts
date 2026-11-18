@@ -47,9 +47,13 @@ import { normalizeWebsiteUrl, readCompanySite } from "./site-reader.js";
  * The only writer of `company_onboardings`. The row is a state machine:
  *
  *   (none) -analyze-> reading -settle-> proposed -confirm-> confirming -settle-> confirmed
- *                       |  ^               |
- *                       |  +----analyze----+  (a new analysisId; older work settles nothing)
+ *                       |  ^               |                  |    ^
+ *                       |  +----analyze----+                  |    +---confirm---+
+ *                       |  (a new analysisId;                 +-settle-> confirm_failed
+ *                       |   older work settles nothing)
  *                       +-settle-> failed -analyze-> reading
+ *
+ * The draft confirm accepts is final: a failed confirm keeps it, and confirming again makes it.
  *
  * Every move is one conditional update on the status it leaves, so two actors on one move
  * change the row once.
@@ -59,6 +63,7 @@ const CompanyOnboardingStatus = z.enum([
   "failed",
   "proposed",
   "confirming",
+  "confirm_failed",
   "confirmed",
 ]);
 
@@ -136,6 +141,14 @@ type ViewRow = {
 
 const ROLE_LISTINGS = ROLE_CATALOG.map(({ id, title, summary }) => ({ id, title, summary }));
 
+const storedDraft = (row: { id: string; draft: unknown }) =>
+  readJsonColumn(
+    CompanyDraftSchema,
+    row.draft,
+    { table: "company_onboardings", column: "draft", id: row.id },
+    "reject",
+  );
+
 function view(row: ViewRow): CompanyOnboarding {
   const submitted = { websiteUrl: row.websiteUrl, description: row.description };
   const status = CompanyOnboardingStatus.parse(row.status);
@@ -148,16 +161,13 @@ function view(row: ViewRow): CompanyOnboarding {
         status,
         ...submitted,
         analysisId: row.analysisId,
-        draft: readJsonColumn(
-          CompanyDraftSchema,
-          row.draft,
-          { table: "company_onboardings", column: "draft", id: row.id },
-          "reject",
-        ),
+        draft: storedDraft(row),
         roles: ROLE_LISTINGS,
       };
     case "confirming":
       return { status };
+    case "confirm_failed":
+      return { status, analysisId: row.analysisId, draft: storedDraft(row) };
     case "confirmed":
       if (!row.chiefBotId || !row.groupId)
         throw new Error(`Confirmed company onboarding ${row.id} has no team`);
@@ -316,14 +326,7 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
   }
 
   async function materializeRow(row: TeamRow, attempt: BackgroundJobAttempt | undefined) {
-    const draft = readyDraft(
-      readJsonColumn(
-        CompanyDraftSchema,
-        row.draft,
-        { table: "company_onboardings", column: "draft", id: row.id },
-        "reject",
-      ),
-    );
+    const draft = readyDraft(storedDraft(row));
     if (!draft) throw new Error(`Company onboarding ${row.id} holds a draft confirm cannot build`);
     try {
       await withLease(
@@ -342,12 +345,11 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         if (attempt) throw new RetryJobLaterError(LEASE_TTL_MS, { cause: error });
         return;
       }
-      // Back to the review screen. Confirming again reuses the bots made for members still in the
-      // draft and removes the rest.
+      // Confirming again finishes the same draft and reuses what this try made.
       await handOff(row.id, attempt, error, async () => {
         const { count } = await prisma.companyOnboarding.updateMany({
           where: { id: row.id, status: "confirming" },
-          data: { status: "proposed" },
+          data: { status: "confirm_failed" },
         });
         if (count === 1) await deps.events.publishSpaceChange?.(row.spaceId, "company");
       });
@@ -438,13 +440,15 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         select: { id: true, status: true, analysisId: true },
       });
       if (!row) throw new CompanyOnboardingConflictError("company_onboarding_stale");
-      if (row.status === "proposed") {
+      if (row.status === "proposed" || row.status === "confirm_failed") {
         if (row.analysisId !== input.analysisId)
           throw new CompanyOnboardingConflictError("company_onboarding_stale");
+        // The first accepted draft wins, so a retry after a failed confirm makes the stored one.
+        const accepted = row.status === "proposed" ? { draft, userId: actor.userId } : {};
         const moved = await prisma.$transaction(async (tx) => {
           const { count } = await tx.companyOnboarding.updateMany({
-            where: { id: row.id, status: "proposed", analysisId: input.analysisId },
-            data: { status: "confirming", draft, userId: actor.userId },
+            where: { id: row.id, status: row.status, analysisId: input.analysisId },
+            data: { status: "confirming", ...accepted },
           });
           if (count === 1)
             await deps.jobs.enqueueIn(

@@ -80,6 +80,16 @@ export function CompanyStep(props: {
             onSkip={props.onSkip}
           />
         );
+      case "confirm_failed":
+        return (
+          <ConfirmFailed
+            pending={confirm.pending}
+            error={confirm.error}
+            onRetry={() =>
+              confirm.run({ analysisId: onboarding.analysisId, draft: onboarding.draft })
+            }
+          />
+        );
       default:
         return onboarding satisfies never;
     }
@@ -175,6 +185,20 @@ function Reading(props: { onSkip: () => void }) {
       <LoadingState label={t`Reading your website`} />
       <Button type="button" variant="ghost" onClick={props.onSkip}>
         <Trans>Skip</Trans>
+      </Button>
+    </div>
+  );
+}
+
+/** The accepted team is final, so the only way on is to make it again. */
+function ConfirmFailed(props: { pending: boolean; error: Error | null; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-8">
+      <p role="alert" className="text-body-sm text-destructive">
+        {props.error ? errorText(props.error) : <Trans>Could not create your team.</Trans>}
+      </p>
+      <Button type="button" disabled={props.pending} onClick={props.onRetry}>
+        <Trans>Try again</Trans>
       </Button>
     </div>
   );
