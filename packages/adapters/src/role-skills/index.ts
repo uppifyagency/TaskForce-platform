@@ -7,6 +7,8 @@ import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import type { PluginRepoFetcher } from "../integrations/plugin-connectors.js";
 import { isPluginLoadFault, previewPluginInstall } from "../integrations/plugin-connectors.js";
+import type { PlaceSkillFiles } from "../tools/skill-tools.js";
+import { skillReadAnswer } from "../tools/skill-tools.js";
 import type { PinnedSkillSource } from "./sources.js";
 import { pinnedSkillSource } from "./sources.js";
 
@@ -44,6 +46,7 @@ export async function readRoleSkill(
   deps: RoleSkillDeps,
   input: { name?: string; skillId?: string; file?: string },
   signal?: AbortSignal,
+  placeFiles?: PlaceSkillFiles,
 ): Promise<Record<string, unknown> | undefined> {
   if (deps.companyOnboardingEnabled !== true || input.skillId || !input.name) return undefined;
   const skill = findSkillByName(ROLE_SKILLS, input.name);
@@ -51,21 +54,7 @@ export async function readRoleSkill(
   const source = pinnedSkillSource(skill);
   const pinned = (await storedSkill(deps.prisma, source)) ?? (await loadOnce(deps, skill, signal));
   if (!pinned) return { error: UNAVAILABLE };
-  const paths = Object.keys(pinned.files).sort();
-  const wanted = input.file?.trim().replace(/^\.\//, "");
-  if (wanted) {
-    const text = pinned.files[wanted];
-    if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
-    return { name: pinned.name, file: wanted, content: text };
-  }
-  return {
-    name: pinned.name,
-    description: pinned.description,
-    source: "plugin",
-    readOnly: true,
-    content: pinned.content,
-    ...(paths.length ? { files: paths } : {}),
-  };
+  return skillReadAnswer({ ...pinned, source: "plugin", readOnly: true }, input.file, placeFiles);
 }
 
 async function storedSkill(

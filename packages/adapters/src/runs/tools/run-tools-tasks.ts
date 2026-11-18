@@ -1,3 +1,6 @@
+import { bestEffort } from "@rakazo/logging";
+import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
+import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   desktopGuardApplies,
   desktopProtectionGuardMessage,
@@ -31,6 +34,8 @@ import {
   scheduleTimingArgs,
   updateScheduleFromTool,
 } from "../../tools/schedule-tools.js";
+import { writeSkillFiles } from "../../tools/skill-files.js";
+import type { PlaceSkillFiles } from "../../tools/skill-tools.js";
 import {
   skillCreateFromTool,
   skillDeleteFromTool,
@@ -68,6 +73,29 @@ export async function scheduleCreateRefusal(
       ...scheduleCreateFields(args),
     }));
   return error ? { error } : undefined;
+}
+
+/**
+ * Writes a skill's files onto the bot's own computer so `shell` can run them there. Only a
+ * sandboxed computer whose `shell` the run offers takes them; a failed write leaves the skill
+ * readable as text.
+ */
+function skillFilesPlacer(ctx: RunContext, tool: string): PlaceSkillFiles | undefined {
+  const kind = ctx.computer.kind ?? ctx.computer.stored.kind;
+  const runsShell = ctx.tools.builtins.some((offered) => offered.name === "shell");
+  if (!runsShell || !sandboxKindCapabilities(kind).sandboxed) return undefined;
+  return (skill) =>
+    bestEffort(
+      "write skill files to the computer",
+      writeSkillFiles(async (file) => {
+        ctx.computer.checkpoint.markDirty();
+        await ctx.deps.sandbox.writeFile(
+          await ctx.computer.get("tool", tool),
+          { ...file, path: resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, file.path) },
+          ctx.context,
+        );
+      }, skill),
+    );
 }
 
 /** The task catalog, scratchpad, ticket board, schedules and skills. */
@@ -265,6 +293,7 @@ export const taskTools: ToolHandlers = {
   async skill_read(ctx, call) {
     const { deps, run } = ctx;
     const { args } = call;
+    const placeFiles = skillFilesPlacer(ctx, call.name);
     return skillReadFromTool(
       deps.prisma,
       {
@@ -276,7 +305,8 @@ export const taskTools: ToolHandlers = {
         skillId: args.skillId ? String(args.skillId) : undefined,
         file: args.file ? String(args.file) : undefined,
       },
-      (input) => readRoleSkill(deps, input, ctx.context.signal),
+      (input) => readRoleSkill(deps, input, ctx.context.signal, placeFiles),
+      placeFiles,
     );
   },
   async skill_create(ctx, call) {

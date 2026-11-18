@@ -11,6 +11,7 @@ export const wuyingComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: true,
+    sandboxed: true,
   },
   env: {
     wuyingAccessKeyId: { name: "WUYING_ACCESS_KEY_ID", required: true },

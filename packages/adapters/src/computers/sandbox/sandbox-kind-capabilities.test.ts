@@ -20,29 +20,30 @@ type Row = [
   serverHomeMount: SandboxKindCapabilities["serverHomeMount"],
   serverOwnsStoredTeamHome: boolean,
   storedHomeIsBackup: boolean,
+  sandboxed: boolean,
 ];
 
 // What the per-kind id lists in shared code answered before providers declared these themselves,
 // except boxd and railway: those lists had left out their terminal and stored team home.
 const EXPECTED: Record<KnownSandboxKind, Row> = {
-  none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false],
-  docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true],
-  e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false],
-  boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],
-  incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
-  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true],
-  desktop: [false, false, true, true, DEFAULT_SCREEN, "never", false, true],
-  fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false],
+  none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false, false],
+  docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true, true],
+  e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true],
+  boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false, true],
+  incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true, true],
+  desktop: [false, false, true, true, DEFAULT_SCREEN, "never", false, true, false],
+  fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false, true],
 };
-const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
+const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false, false];
 
 function capabilities([
   terminal,
@@ -53,6 +54,7 @@ function capabilities([
   serverHomeMount,
   serverOwnsStoredTeamHome,
   storedHomeIsBackup,
+  sandboxed,
 ]: Row): SandboxKindCapabilities {
   return {
     terminal,
@@ -63,6 +65,7 @@ function capabilities([
     serverHomeMount,
     serverOwnsStoredTeamHome,
     storedHomeIsBackup,
+    sandboxed,
   };
 }
 
