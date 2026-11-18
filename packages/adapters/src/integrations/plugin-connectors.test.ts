@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { deferred, flush } from "@rakazo/core/test-async";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
 import type { PluginRepoFile } from "./plugin-connectors.js";
@@ -913,5 +914,99 @@ describe("example plugins", () => {
     expect(plugin.mcpServers.map((s) => s.name)).toEqual(servers);
     const builtins = BUILTIN_AGENT_SKILLS.map((s) => s.name.toLowerCase());
     expect(plugin.skills.some((s) => builtins.includes(s.name))).toBe(false);
+  });
+});
+
+describe("GitHub download faults", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const source = parsePluginSource("https://github.com/example/plugin@main");
+  const rawManifest = `https://raw.githubusercontent.com/example/plugin/${SHA}/plugin.json`;
+  function flakyReader(firstFailure: Error) {
+    let failed = false;
+    return vi.fn(async (url: string) => {
+      if (url.includes("/commits/"))
+        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/git/trees/"))
+        return JSON.stringify({
+          tree: [{ path: "plugin.json", type: "blob", mode: "100644", size: 80 }],
+          truncated: false,
+        });
+      if (!failed) {
+        failed = true;
+        throw firstFailure;
+      }
+      return JSON.stringify(manifest);
+    });
+  }
+  const rawCalls = (read: ReturnType<typeof flakyReader>) =>
+    read.mock.calls.filter(([url]) => url === rawManifest).length;
+
+  it("waits the time a rate-limited host asks for, then downloads the file", async () => {
+    vi.useFakeTimers();
+    const read = flakyReader(
+      Object.assign(new Error("Request failed: HTTP 429"), { status: 429, retryAfterMs: 2_000 }),
+    );
+    const repo = fetchGitHubRepo(source, undefined, read);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(rawCalls(read)).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(repo).resolves.toMatchObject({ resolvedSha: SHA });
+    expect(rawCalls(read)).toBe(2);
+  });
+  it.each([
+    ["a timeout", new DOMException("The operation timed out", "TimeoutError")],
+    [
+      "a failed name lookup",
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("getaddrinfo EAI_AGAIN"), { code: "EAI_AGAIN" }),
+      }),
+    ],
+    ["a server error", Object.assign(new Error("Request failed: HTTP 503"), { status: 503 })],
+  ])("downloads the file again after %s", async (_, failure) => {
+    vi.useFakeTimers();
+    const read = flakyReader(failure);
+    const repo = fetchGitHubRepo(source, undefined, read);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(repo).resolves.toMatchObject({ resolvedSha: SHA });
+    expect(rawCalls(read)).toBe(2);
+  });
+  it("does not ask again for a file the repository does not have", async () => {
+    const read = flakyReader(Object.assign(new Error("Request failed: HTTP 404"), { status: 404 }));
+    await expect(fetchGitHubRepo(source, undefined, read)).rejects.toThrow(/HTTP 404/);
+    expect(rawCalls(read)).toBe(1);
+  });
+  it("keeps a bounded number of file downloads in flight", async () => {
+    const skills = Array.from({ length: 20 }, (_, i) => `skills/s${i}/SKILL.md`);
+    const gate = deferred();
+    let inFlight = 0;
+    let most = 0;
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits/"))
+        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/git/trees/"))
+        return JSON.stringify({
+          tree: ["plugin.json", ...skills].map((path) => ({
+            path,
+            type: "blob",
+            mode: "100644",
+            size: 80,
+          })),
+          truncated: false,
+        });
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await gate.promise;
+      inFlight--;
+      return url.endsWith("plugin.json") ? JSON.stringify(manifest) : skill;
+    });
+    const repo = fetchGitHubRepo(source, undefined, read);
+    await flush();
+    expect(inFlight).toBe(8);
+    gate.resolve();
+    await repo;
+    expect(most).toBe(8);
+    expect(read).toHaveBeenCalledTimes(23);
   });
 });

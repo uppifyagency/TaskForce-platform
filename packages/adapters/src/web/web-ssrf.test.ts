@@ -231,6 +231,20 @@ describe("web SSRF policy", () => {
     ).rejects.toThrow("Request failed: HTTP 404");
   });
 
+  it("reports the status and the wait a rate-limited host asks for", async () => {
+    await expect(
+      fetchSafeWebBytes("https://example.test/", {
+        fetch: async () =>
+          new Response("slow down", { status: 429, headers: { "retry-after": "3" } }),
+        resolveHostname: publicResolver,
+      }),
+    ).rejects.toMatchObject({
+      message: "Request failed: HTTP 429",
+      status: 429,
+      retryAfterMs: 3_000,
+    });
+  });
+
   it("stops at maxRedirects", async () => {
     const fetched: string[] = [];
     const fetchMock: typeof fetch = async (input) => {
