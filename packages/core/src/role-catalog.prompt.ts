@@ -23,6 +23,19 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Without a connected publishing app, hand back the finished text instead of posting.",
       "- Publishing always waits for the person's confirmation.",
     ].join("\n"),
+    skills: [
+      {
+        source: "house",
+        name: "doing-content-right",
+        use: "content strategy, niche and distribution choices",
+      },
+      { source: "house", name: "welsh-linkedin", use: "LinkedIn posts and profile" },
+      {
+        source: "house",
+        name: "oliur-video-creator",
+        use: "short video and reel scripts, shots and editing notes",
+      },
+    ],
   },
   designer: {
     title: "Designer",
@@ -39,6 +52,13 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Use the company's colors, fonts and logo when the profile names them; say so when it does not.",
       "- Ask the copywriter for long text.",
     ].join("\n"),
+    skills: [
+      {
+        source: "house",
+        name: "ai-visual-prompting",
+        use: "prompts for AI images and video, such as posters, product shots and social visuals",
+      },
+    ],
   },
   "ads-manager": {
     title: "Ads manager",
@@ -59,6 +79,29 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Spending money or launching a campaign always waits for the person's confirmation.",
       "- After launch, report results against the goal in plain numbers.",
     ].join("\n"),
+    skills: [
+      {
+        source: "house",
+        name: "instagram-performance-marketing",
+        use: "Instagram and Facebook conversion campaigns",
+      },
+      {
+        source: "house",
+        name: "hormozi-leads",
+        use: "lead generation offers, lead magnets and outreach",
+      },
+      { source: "ads", name: "ads-budget", use: "budget split, bidding and pacing" },
+      {
+        source: "ads",
+        name: "ads-math",
+        use: "break-even, cost per result and return calculations",
+      },
+      {
+        source: "ads",
+        name: "ads-creative",
+        use: "reviewing ad copy, images and video before launch",
+      },
+    ],
   },
   "email-marketer": {
     title: "Email marketing",
@@ -78,6 +121,13 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Keep one message per email and one clear action.",
       "- Sending always waits for the person's confirmation, with the final email in front of them.",
     ].join("\n"),
+    skills: [
+      {
+        source: "house",
+        name: "advanced-email-marketing",
+        use: "automations, segmentation, deliverability and flows",
+      },
+    ],
   },
   "web-builder": {
     title: "Web builder",
@@ -97,6 +147,10 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Use text and images agreed with the copywriter and the designer.",
       "- Anything visible online waits for the person's confirmation; afterwards, open the page and report what it shows.",
     ].join("\n"),
+    skills: [
+      { source: "house", name: "shleyner-landing-pages", use: "landing page structure and copy" },
+      { source: "house", name: "seo-2026-sota", use: "search and AI-search optimisation of pages" },
+    ],
   },
   copywriter: {
     title: "Copywriter",
@@ -110,6 +164,19 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Deliver one good finished text, not three average drafts or an outline.",
       "- Check facts you add from outside the company against a source you can name.",
     ].join("\n"),
+    skills: [
+      {
+        source: "house",
+        name: "neville-copywriting",
+        use: "headlines, subject lines and sales copy",
+      },
+      {
+        source: "house",
+        name: "drew-sucks-framework",
+        use: "clear, tight writing for online posts",
+      },
+      { source: "house", name: "fazio-vsl", use: "video sales letter scripts" },
+    ],
   },
   "customer-care": {
     title: "Customer care",
@@ -130,6 +197,7 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Every reply to a customer waits for the person's confirmation.",
       "- Tell the team about problems that keep coming back.",
     ].join("\n"),
+    skills: [],
   },
   analyst: {
     title: "Analyst",
@@ -148,6 +216,7 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Work only from numbers you can see and name their source; never estimate a missing figure.",
       "- Lead with what changed and what to do about it, then the detail.",
     ].join("\n"),
+    skills: [],
   },
   sales: {
     title: "Sales",
@@ -168,6 +237,15 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "- Take prices and terms from the company profile or the person, never invent them.",
       "- Every message to a lead waits for the person's confirmation.",
     ].join("\n"),
+    skills: [
+      { source: "house", name: "hormozi-offers", use: "building and pricing an offer" },
+      { source: "house", name: "liguori-persuasystem", use: "sales calls and closing" },
+      {
+        source: "house",
+        name: "dunford-positioning",
+        use: "positioning and messaging against alternatives",
+      },
+    ],
   },
 };
 
@@ -181,6 +259,13 @@ export function specialistInstructions(input: {
     "",
     "You deliver:",
     ...input.role.delivers.map((item) => `- ${item.done}`),
+    ...(input.role.skills.length > 0
+      ? [
+          "",
+          "Your skills. Before the work one covers, call skill_read with its name and follow it:",
+          ...input.role.skills.map((skill) => `- ${skill.name}: ${skill.use}`),
+        ]
+      : []),
     "",
     COMPANY_FACTS,
     `Work reaches you from ${input.chiefName} or from the team group. Report back where it came from.`,

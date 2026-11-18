@@ -27,6 +27,8 @@ type SkillOwner = {
   userId: string;
 };
 
+type SkillReadInput = { name?: string; skillId?: string; file?: string };
+
 type AgentSkillRow = {
   id: string;
   name: string;
@@ -137,10 +139,11 @@ export function skillFiles(value: unknown): Record<string, string> {
 export async function skillReadFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
-  input: { name?: string; skillId?: string; file?: string },
+  input: SkillReadInput,
+  whenNotFound?: (input: SkillReadInput) => Promise<Record<string, unknown> | undefined>,
 ): Promise<Record<string, unknown>> {
   const skill = await findOwnedSkill(prisma, owner, input);
-  if (!skill) return { error: "Skill not found." };
+  if (!skill) return (await whenNotFound?.(input)) ?? { error: "Skill not found." };
   const row = skill.id.startsWith("builtin:")
     ? null
     : await prisma.agentSkill.findFirst({
