@@ -142,7 +142,6 @@ export type PlaceSkillFiles = (skill: {
   files: Record<string, string>;
 }) => Promise<string | undefined>;
 
-/** A skill as `skill_read` loaded it, with the text of every file beside its SKILL.md. */
 export interface LoadedSkill {
   name: string;
   description: string;
@@ -152,7 +151,6 @@ export interface LoadedSkill {
   files: Record<string, string>;
 }
 
-/** What `skill_read` answers: one file by its exact path, or the skill with its file list. */
 export async function skillReadAnswer(
   skill: LoadedSkill,
   file: string | undefined,

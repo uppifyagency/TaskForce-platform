@@ -75,11 +75,6 @@ export async function scheduleCreateRefusal(
   return error ? { error } : undefined;
 }
 
-/**
- * Writes a skill's files onto the bot's own computer so `shell` can run them there. Only a
- * sandboxed computer whose `shell` the run offers takes them; a failed write leaves the skill
- * readable as text.
- */
 function skillFilesPlacer(ctx: RunContext, tool: string): PlaceSkillFiles | undefined {
   const kind = ctx.computer.kind ?? ctx.computer.stored.kind;
   const runsShell = ctx.tools.builtins.some((offered) => offered.name === "shell");

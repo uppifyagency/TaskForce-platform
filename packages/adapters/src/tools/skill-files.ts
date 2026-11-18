@@ -4,7 +4,6 @@ import { WorkspacePathError } from "../computers/screens/computer-support.js";
 
 const PARALLEL_WRITES = 8;
 
-/** Where a skill's files go in the bot's home, named after the skill. */
 export function skillFolder(name: string): string {
   const slug = name
     .toLowerCase()
@@ -14,7 +13,6 @@ export function skillFolder(name: string): string {
   return path.posix.join("skills", slug || "skill");
 }
 
-/** A stored path inside the skill folder, refused when it is absolute or climbs out of it. */
 function skillFilePath(folder: string, relative: string): string {
   const segments = relative.split("/");
   if (
