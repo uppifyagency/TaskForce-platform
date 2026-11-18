@@ -138,11 +138,14 @@ export function skillFiles(value: unknown): Record<string, string> {
 
 /** Writes a skill's files onto the bot's computer and answers the folder that holds them. */
 export type PlaceSkillFiles = (skill: {
+  id: string;
   name: string;
   files: Record<string, string>;
 }) => Promise<string | undefined>;
 
 export interface LoadedSkill {
+  /** Stable for the same skill across reads; names the skill's folder on the bot's computer. */
+  id: string;
   name: string;
   description: string;
   source: SkillSource;

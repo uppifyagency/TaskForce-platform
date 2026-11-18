@@ -53,7 +53,11 @@ export async function readRoleSkill(
   const source = pinnedSkillSource(skill);
   const pinned = (await storedSkill(deps.prisma, source)) ?? (await loadOnce(deps, skill, signal));
   if (!pinned) return { error: UNAVAILABLE };
-  return skillReadAnswer({ ...pinned, source: "plugin", readOnly: true }, input.file, placeFiles);
+  return skillReadAnswer(
+    { ...pinned, id: source, source: "plugin", readOnly: true },
+    input.file,
+    placeFiles,
+  );
 }
 
 async function storedSkill(

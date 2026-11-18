@@ -174,19 +174,20 @@ describe("skill_read on a bot's computer", () => {
     const { read, writeFile } = skillRun({ kind: "fake", files });
     const first = await read({ name: "Hello world" });
     expect(first).toMatchObject({
-      folderOnComputer: "skills/hello-world",
+      folderOnComputer: expect.stringMatching(/^skills\/hello-world-[0-9a-f]{8}$/),
       files: ["README.md", "scripts/hello.sh"],
     });
+    const { folderOnComputer } = first as { folderOnComputer: string };
     const written = writeFile.mock.calls.map((args) => (args as unknown[])[1]);
     expect(written).toEqual(
       expect.arrayContaining([
         {
-          path: "skills/hello-world/scripts/hello.sh",
+          path: `${folderOnComputer}/scripts/hello.sh`,
           content: expect.any(Uint8Array),
           executable: true,
         },
         {
-          path: "skills/hello-world/README.md",
+          path: `${folderOnComputer}/README.md`,
           content: expect.any(Uint8Array),
           executable: false,
         },
@@ -258,7 +259,7 @@ describe("skill_read on a bot's computer", () => {
   it("places a skill whose only runnable file is under scripts/", async () => {
     const { read, writeFile } = skillRun({ kind: "fake", files: { "scripts/run.py": "print(1)" } });
     expect(await read({ name: "Hello world" })).toMatchObject({
-      folderOnComputer: "skills/hello-world",
+      folderOnComputer: expect.stringMatching(/^skills\/hello-world-[0-9a-f]{8}$/),
     });
     expect(writeFile).toHaveBeenCalledTimes(1);
   });

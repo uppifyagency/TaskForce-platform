@@ -27,8 +27,8 @@ skills in one action.
 > Delera never runs a skill's scripts on its own server or on your machine, and adding a skill runs
 > nothing. Scripts are stored as text, from GitHub skills and plugins alike. When a bot whose
 > [computer](./computer.md) is sandboxed reads a skill that has a script, the skill's files are
-> copied to a folder under `skills/` in the bot's home, and the bot can choose to run them there.
-> Otherwise the files are read as text.
+> copied to that skill's own folder under `skills/` in the bot's home, and the bot can choose to
+> run them there. Otherwise the files are read as text.
 
 ## Bots save skills too
 
