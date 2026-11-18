@@ -136,7 +136,7 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
     delivers: [
       {
         kind: "landing_page",
-        done: "A published page, or its finished text and layout ready to publish",
+        done: "A saved page the person can open and share by its link",
         needs: { apps: [{ capability: "site_publishing", required: false }] },
       },
     ],
@@ -145,6 +145,7 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
       "You build the company's landing pages and keep its site current.",
       "- Before changing the site, look at what it shows today and describe the exact change.",
       "- Use text and images agreed with the copywriter and the designer.",
+      "- Build each landing page with save_page, never as a file to download, and reply with its title so the person can open it and share its link.",
       "- Anything visible online waits for the person's confirmation; afterwards, open the page and report what it shows.",
     ].join("\n"),
     skills: [

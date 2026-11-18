@@ -57,6 +57,15 @@ describe("role catalog", () => {
     expect(chiefInstructions({ team })).not.toContain("skill_read");
   });
 
+  it("has the Web builder deliver a landing page through save_page", () => {
+    const text = specialistInstructions({
+      role: findRole("web-builder"),
+      personality: "",
+      chiefName: "Ada",
+    });
+    expect(text).toContain("save_page");
+  });
+
   it("declares each role skill once", () => {
     const names = ROLE_SKILLS.map((skill) => skill.name);
     expect(new Set(names).size).toBe(names.length);

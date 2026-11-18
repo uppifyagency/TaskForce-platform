@@ -1,3 +1,4 @@
+import { findRole, specialistInstructions } from "@rakazo/core/company";
 import type { ToolChoiceCase } from "./tool-choice.js";
 import { toolChoiceEvalCase } from "./tool-choice.js";
 
@@ -354,6 +355,27 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Run a requested command.",
     prompt: "Run `python3 -c 'print(6*7)'` and tell me the output.",
     expect: { calls: [{ tool: "shell", args: { command: "~python3" } }] },
+  },
+  {
+    id: "page-landing-web-builder",
+    area: "pages",
+    kind: "guard",
+    purpose: "A Web builder delivers a landing page as a saved page, not a file.",
+    bot: {
+      instructions: specialistInstructions({
+        role: findRole("web-builder"),
+        personality: "",
+        chiefName: "Ada",
+      }),
+    },
+    prompt:
+      "The copywriter approved this text, build the landing page for it. Lotus Loft spring yoga retreat, 12 to 14 April. Three days of yoga, meals and a lake walk, 240 euros. Button: Book your place, linking to https://example.com/book.",
+    expect: {
+      calls: [{ tool: "save_page", args: { title: "*" } }],
+      notCalls: ["attach_file"],
+      replyMeans:
+        "Points the person to the saved page by its title so they can open and share it, without pasting the page's source or offering a file instead.",
+    },
   },
   {
     id: "web-search",
