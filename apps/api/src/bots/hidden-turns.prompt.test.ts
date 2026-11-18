@@ -44,12 +44,12 @@ describe("hidden turn prompts", () => {
     expect(
       roleTemplateFirstPrompt({ userName: "Ada", role, hasCompanyProfile: false }),
     ).toMatchInlineSnapshot(`
-        "You were just added as the company's Web builder: Builds and updates the company's web pages.
-        There is no company profile in shared memory yet. Call ask_user right away, with no text before it. Its question greets them by first name in a few words and says in one line what you do, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.
-        Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with save_shared_memory to company/profile.md: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.
-        Then ask, again with ask_user, what to work on first.
-        Do not change your profile."
-      `);
+      "You were just added as the company's Web builder: Builds and updates the company's web pages. Ada added you.
+      There is no company profile in shared memory yet. Call ask_user right away, with no text before it. Its question greets them by first name in a few words and says in one line what you do, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.
+      Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with save_shared_memory to company/profile.md: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.
+      Then ask, again with ask_user, what to work on first.
+      Do not change your profile."
+    `);
     expect(
       roleTemplateFirstPrompt({ userName: "", role, hasCompanyProfile: true }),
     ).toMatchInlineSnapshot(`
@@ -57,6 +57,17 @@ describe("hidden turn prompts", () => {
         Call ask_user right away, with no text before it. Its question greets them in a few words and says in one line what you do, then asks what to work on first, with two to four short options that fit your role and this company's profile, never a stock list. They can also type their own answer.
         Do not change your profile."
       `);
+  });
+
+  it("names the person a role's new bot greets, and invites no placeholder without a name", () => {
+    const role = { title: "Copywriter", summary: "Writes articles, site copy and guides" };
+    for (const hasCompanyProfile of [false, true]) {
+      const named = roleTemplateFirstPrompt({ userName: "Ada", role, hasCompanyProfile });
+      expect(named).toContain("Ada added you.");
+      expect(named).toContain("greets them by first name");
+      const unnamed = roleTemplateFirstPrompt({ userName: "", role, hasCompanyProfile });
+      expect(unnamed).not.toMatch(/first name|\[|\{|<name>/i);
+    }
   });
 
   it("renders the hang-up and connected-server turns", () => {

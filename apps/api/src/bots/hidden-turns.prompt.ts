@@ -41,7 +41,12 @@ export function roleTemplateFirstPrompt(input: {
   const byName = input.userName ? " by first name" : "";
   const greeting = `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and says in one line what you do`;
   return [
-    `You were just added as the company's ${input.role.title}: ${input.role.summary}.`,
+    [
+      `You were just added as the company's ${input.role.title}: ${input.role.summary}.`,
+      input.userName ? `${input.userName} added you.` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" "),
     input.hasCompanyProfile
       ? `${greeting}, then asks what to work on first, with two to four short options that fit your role and this company's profile, never a stock list. They can also type their own answer.`
       : [

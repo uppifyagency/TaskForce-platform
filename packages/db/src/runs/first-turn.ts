@@ -2,8 +2,9 @@ import type { Prisma } from "../database/client.js";
 
 /**
  * Records a new bot's opening turn: the hidden prompt of a `created` run. A bot gets one, so
- * nothing is recorded once it has any run. Call it inside a transaction opened with
- * `THREAD_LOCK_TRANSACTION_OPTIONS`, and wake the returned run after commit.
+ * nothing is recorded once it has any run. It locks the thread row, which snapshot reads may
+ * hold, so a transaction on an existing thread needs `THREAD_LOCK_TRANSACTION_OPTIONS`; one that
+ * created the thread itself waits on no one. Wake the returned run after commit.
  */
 export async function recordFirstTurn(
   tx: Prisma.TransactionClient,
