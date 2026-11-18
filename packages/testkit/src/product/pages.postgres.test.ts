@@ -244,6 +244,37 @@ describePages("pages", () => {
     });
   });
 
+  it("lets a bot make one of its pages the person's marketing page", async () => {
+    const cookie = await signup(app, `pages-slot-${stamp}@rakazo.test`, "Slot Owner");
+    const analyst = await createBot(app, cookie, "Analyst");
+    const save = (args: unknown) =>
+      sendAndWait(app, cookie, analyst.id, { text: `call save_page with ${JSON.stringify(args)}` });
+    const marketing = () =>
+      rpc<PageSummary | null>(app, cookie, "pages/slot", { slot: "marketing" });
+
+    expect(await marketing()).toBeNull();
+    await save({ title: "Campaigns", source: page("Ads"), slot: "billboard" });
+    expect(await lastResult(analyst.id)).toMatchObject({ error: expect.stringMatching(/^slot/) });
+    expect(await marketing()).toBeNull();
+
+    await save({ title: "Campaigns", source: page("Ads"), slot: "marketing" });
+    const first = (await lastResult(analyst.id)) as { pageId: string };
+    expect(await marketing()).toMatchObject({ id: first.pageId, botId: analyst.id });
+
+    await save({ title: "Leads", source: page("Leads"), slot: "marketing" });
+    const second = (await lastResult(analyst.id)) as { pageId: string };
+    expect(await marketing()).toMatchObject({ id: second.pageId });
+    await save({ pageId: first.pageId, slot: "marketing" });
+    expect(await lastResult(analyst.id)).toEqual({ pageId: first.pageId, slot: "marketing" });
+    expect(await marketing()).toMatchObject({ id: first.pageId, currentVersion: 1 });
+
+    const otherCookie = await signup(app, `pages-slot-other-${stamp}@rakazo.test`, "Other");
+    expect(await rpc(app, otherCookie, "pages/slot", { slot: "marketing" })).toBeNull();
+
+    await rpc(app, cookie, "pages/remove", { pageId: first.pageId });
+    expect(await marketing()).toBeNull();
+  });
+
   it("keeps a page to the bot that made it, in any of its chats, and to its group", async () => {
     const cookie = await signup(app, `pages-scope-${stamp}@rakazo.test`, "Scope Owner");
     const maker = await createBot(app, cookie, "Maker");

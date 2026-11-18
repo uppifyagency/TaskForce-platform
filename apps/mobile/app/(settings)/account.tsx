@@ -16,6 +16,7 @@ import {
   ApprovalModeRow,
   ApprovalRulesRow,
 } from "../../components/settings/approval-settings-rows";
+import { MarketingRow } from "../../components/settings/marketing-row";
 import {
   SettingsGroup,
   SettingsRow,
@@ -286,7 +287,14 @@ export default function Account() {
         </SettingsGroup>
         {focus !== "usage" ? planGroups : null}
 
-        <SettingsGroup>{shortcuts.map(settingsLink)}</SettingsGroup>
+        <SettingsGroup>
+          {shortcuts.map(settingsLink)}
+          <MarketingRow
+            key="marketing"
+            disabled={signingOut}
+            leading={icon({ ios: "megaphone", android: "megaphone-outline" })}
+          />
+        </SettingsGroup>
 
         <SettingsGroup>
           {[

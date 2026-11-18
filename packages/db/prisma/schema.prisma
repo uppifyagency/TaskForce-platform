@@ -2070,12 +2070,16 @@ model Page {
   shareSecretId  String?       @unique
   shareSecret    Secret?       @relation(fields: [shareSecretId], references: [id], onDelete: SetNull)
   pinnedAt       DateTime?
+  /// The Space feature this page stands for, such as the marketing page Settings opens; one per
+  /// person and Space. Values are the closed list in `PAGE_SLOTS`.
+  slot           String?
   currentVersion Int           @default(1)
   createdAt      DateTime      @default(now())
   /// Set when the page's content or title changes; pinning or sharing it is not an update.
   updatedAt      DateTime      @default(now())
   versions       PageVersion[]
 
+  @@unique([spaceId, userId, slot])
   @@index([spaceId, userId, updatedAt])
   @@index([botId])
   @@index([groupId])

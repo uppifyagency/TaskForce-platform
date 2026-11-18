@@ -274,7 +274,9 @@ vi.mock("../api/api", async (importOriginal) => ({
               ? account.plans
               : method === "billing/status"
                 ? account.billing
-                : {},
+                : method === "pages/slot"
+                  ? null
+                  : {},
   ),
   selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
@@ -960,6 +962,33 @@ it("shows the spending limit only once its read says so, and leaves it out when 
   expect(rows(failed)).not.toContain("Spending limit");
   expect(rows(failed)).toContain("Skills");
   vi.mocked(rpc).mockImplementation(fallback);
+});
+
+it("shows Marketing once the Space has a marketing page and opens it over settings", async () => {
+  const fallback = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation(async (...args) =>
+    args[0] === "pages/slot" ? ({ id: "page-1", title: "Marketing" } as never) : fallback(...args),
+  );
+  const events: string[] = [];
+  const unregister = registerSettingsSheet(() => events.push("close"));
+  account.push.mockImplementation((href: unknown) => events.push(JSON.stringify(href)));
+  try {
+    const view = await renderAccount();
+    await act(flush);
+    const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
+    expect(titles.slice(titles.indexOf("Artifacts"), titles.indexOf("Artifacts") + 2)).toEqual([
+      "Artifacts",
+      "Marketing",
+    ]);
+    await view.press("Marketing");
+    expect(events).toEqual([
+      "close",
+      JSON.stringify({ pathname: "/page", params: { pageId: "page-1" } }),
+    ]);
+  } finally {
+    unregister();
+    vi.mocked(rpc).mockImplementation(fallback);
+  }
 });
 
 it("shows the Board shortcut only to accounts that turned it on in Labs", async () => {

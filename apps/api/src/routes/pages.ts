@@ -5,6 +5,7 @@ import {
   removePage,
   renamePage,
   setPageVisibility,
+  slotPage,
 } from "../content/pages.js";
 import type { RouterContext } from "./context.js";
 
@@ -19,6 +20,9 @@ export function pagesRoutes(ctx: RouterContext) {
     pages: {
       list: authed.pages.list.handler(({ context, input }) =>
         listPages(deps.prisma, context.actor, input),
+      ),
+      slot: authed.pages.slot.handler(({ context, input }) =>
+        slotPage(deps.prisma, context.actor, input.slot),
       ),
       get: authed.pages.get.handler(({ context, input }) =>
         getPage(pageDeps(), context.actor, input),

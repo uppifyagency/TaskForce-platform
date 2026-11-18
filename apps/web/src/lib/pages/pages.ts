@@ -13,9 +13,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { useSpaceQueries } from "../query/query";
 import { errorCode } from "../query/user-error";
-
-/** The search parameter naming the page open full screen over a chat. */
-export const PAGE_PARAM = "page";
+import { PAGE_PARAM } from "./page-path";
 
 function readTheme(): "light" | "dark" {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";

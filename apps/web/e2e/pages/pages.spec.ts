@@ -134,6 +134,35 @@ test("a week calendar keeps its days aligned in a desktop two-column page", asyn
   await captureScreenshot(page, testInfo, "page-calendar-two-columns");
 });
 
+test("Settings opens the marketing page once a bot has made one", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signup(page, `pages-marketing-${Date.now()}@rakazo.test`, "password12", "Marketing Owner");
+  await completeOnboarding(page);
+  const botId = activeBotId(page);
+  const settings = page.getByTestId("user-settings");
+  const marketing = settings.getByTestId("settings-nav-marketing");
+
+  await page.goto("/app?settings=general");
+  await expect(settings.getByTestId("settings-nav-general")).toBeVisible();
+  await expect(marketing).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "settings-without-marketing-page");
+
+  await page.goto(`/app/${botId}`);
+  const title = "Marketing";
+  await send(
+    page,
+    `call save_page with ${JSON.stringify({ title, source: dashboard("2.1%"), slot: "marketing" })}\nthen say Done.`,
+  );
+  await expect(page.getByTestId("page-card")).toHaveCount(1, { timeout: 30_000 });
+
+  await page.goto(`/app/${botId}?settings=general`);
+  await expect(marketing).toHaveText("Marketing");
+  await captureScreenshot(page, testInfo, "settings-with-marketing-page");
+  await marketing.click();
+  await expect(settings).toHaveCount(0);
+  await expect(pageFrame(page, title).getByText("Headline figures")).toBeAttached();
+});
+
 test("shared page contents jump below the header and copy fallback", async ({
   page,
   browser,

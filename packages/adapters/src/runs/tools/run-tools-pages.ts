@@ -1,6 +1,12 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { PAGE_TITLE_MAX_LENGTH, PageTitleSchema } from "@rakazo/contracts";
+import type { MessageBlock, PageSlot } from "@rakazo/contracts";
+import {
+  PAGE_SLOTS,
+  PAGE_TITLE_MAX_LENGTH,
+  PageSlotSchema,
+  PageTitleSchema,
+} from "@rakazo/contracts";
 import { CARD_TITLE_ESCAPED_CHARACTERS, containsSecret, redactSecrets } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { isUniqueViolation } from "@rakazo/db";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
@@ -63,6 +69,19 @@ function reachablePage(ctx: RunContext, pageId: string) {
     userId: run.userId,
     OR: thread.groupId ? [{ botId: bot.id }, { groupId: thread.groupId }] : [{ botId: bot.id }],
   };
+}
+
+async function takeSlot(
+  tx: Prisma.TransactionClient,
+  ctx: RunContext,
+  pageId: string,
+  slot: PageSlot,
+) {
+  await tx.page.updateMany({
+    where: { spaceId: ctx.run.spaceId, userId: ctx.run.userId, slot, id: { not: pageId } },
+    data: { slot: null },
+  });
+  await tx.page.update({ where: { id: pageId }, data: { slot } });
 }
 
 function editsGiven(args: Record<string, unknown>): boolean {
@@ -202,6 +221,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     if (!parsed.success) return { error: "title must be 1 to 200 characters." };
     title = redactSecrets(parsed.data, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH);
   }
+  let slot: PageSlot | undefined;
+  if (argumentGiven(args.slot)) {
+    const parsed = PageSlotSchema.safeParse(args.slot);
+    if (!parsed.success) return { error: `slot must be one of: ${PAGE_SLOTS.join(", ")}.` };
+    slot = parsed.data;
+  }
 
   const page = pageId
     ? await deps.prisma.page.findFirst({
@@ -218,6 +243,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   if (pageId && !page) return { error: "No page with that pageId belongs to this bot or chat." };
   const current = page?.versions[0]?.source ?? "";
 
+  if (page && !hasSource && !hasEdits && !title && slot) {
+    try {
+      await deps.prisma.$transaction((tx) => takeSlot(tx, ctx, page.id, slot));
+    } catch (error) {
+      if (isUniqueViolation(error))
+        return { error: "The page changed while saving; retry.", unchanged: true };
+      throw error;
+    }
+    return { pageId: page.id, slot };
+  }
   if (page && !hasSource && !hasEdits && !title) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
     // taints this run like any other outside content; saves only confirm this run's own write.
@@ -271,6 +306,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             versions: { create: { version: 1, title: title!, source, code: check.code } },
           },
         });
+        if (slot) await takeSlot(tx, ctx, created.id, slot);
         return { pageId: created.id, version: 1, title: created.title };
       }
       const version = page.currentVersion + 1;
@@ -300,6 +336,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       await tx.pageVersion.create({
         data: { pageId: page.id, version, title: nextTitle, source, code: check.code },
       });
+      if (slot) await takeSlot(tx, ctx, page.id, slot);
       return { pageId: page.id, version, title: nextTitle };
     });
   } catch (error) {

@@ -10,7 +10,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Settings, Trash2 } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
-import { PAGE_PARAM } from "../../lib/pages/pages";
+import { pageInChatPath } from "../../lib/pages/page-path";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
@@ -319,12 +319,13 @@ export function ShellDialogs({
           closeMobileSidebar();
           navigate(`/app/${id}`);
         }}
-        pages={pages.data?.items.filter((page) => page.groupId || page.botId)}
+        pages={pages.data?.items.filter((page) => pageInChatPath(page))}
         onSearchChange={setPageSearch}
         onSelectPage={(page) => {
+          const path = pageInChatPath(page);
+          if (!path) return;
           closeMobileSidebar();
-          const chat = page.groupId ? `/app/g/${page.groupId}` : `/app/${page.botId}`;
-          navigate(`${chat}?${PAGE_PARAM}=${encodeURIComponent(page.id)}`);
+          navigate(path);
         }}
         actions={paletteActions.map((action) => ({
           ...action,

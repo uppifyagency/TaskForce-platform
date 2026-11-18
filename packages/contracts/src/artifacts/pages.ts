@@ -20,6 +20,11 @@ export const PageSourceSchema = z
     `Page source must fit within ${PAGE_SOURCE_MAX_BYTES} UTF-8 bytes`,
   );
 
+/** Space features a page can stand for; each person has at most one page per slot in a Space. */
+export const PAGE_SLOTS = ["marketing"] as const;
+export const PageSlotSchema = z.enum(PAGE_SLOTS);
+export type PageSlot = z.infer<typeof PageSlotSchema>;
+
 export const PageVisibilitySchema = z.enum(["private", "link"]);
 export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
 
