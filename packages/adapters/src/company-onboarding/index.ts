@@ -457,7 +457,11 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         if (row.analysisId !== input.analysisId)
           throw new CompanyOnboardingConflictError("company_onboarding_stale");
         // The first accepted draft wins, so a retry after a failed confirm makes the stored one.
-        const accepted = row.status === "proposed" ? { draft, userId: actor.userId } : {};
+        // Whoever retries makes it, in case the person who confirmed first has left the Space.
+        const accepted = {
+          userId: actor.userId,
+          ...(row.status === "proposed" ? { draft } : {}),
+        };
         const moved = await prisma.$transaction(async (tx) => {
           const { count } = await tx.companyOnboarding.updateMany({
             where: { id: row.id, status: row.status, analysisId: input.analysisId },
