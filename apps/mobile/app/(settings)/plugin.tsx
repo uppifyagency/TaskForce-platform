@@ -62,7 +62,6 @@ function PluginScreen() {
   const [lastBotId, setLastBotId] = useState<string | null>(null);
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
-  // The plugin's connectors reach only the bots chosen here before they are added.
   const [access, setAccess] = useState<McpAgentAccess>({ allBots: false, botIds: [] });
 
   useFocusEffect(

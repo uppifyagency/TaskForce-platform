@@ -191,15 +191,10 @@ async function addServers(
     "add a plugin's connectors where it is installed",
     () => addServerRows(tx, install, plugin, prepared, shared),
   );
-  if (bots && serverIds.length) await assignServers(tx, actor, serverIds, bots);
+  if (bots && serverIds.length) await assignToSpaceBots(tx, actor, serverIds, bots);
 }
 
-/**
- * Gives the chosen bots of the actor's space the plugin's servers. "All bots" means the bots in
- * this space now: the server's own `allBots` would reach the owner's bots in every space the
- * install is available in.
- */
-async function assignServers(
+async function assignToSpaceBots(
   tx: Prisma.TransactionClient,
   actor: Actor,
   serverIds: string[],
@@ -208,7 +203,7 @@ async function assignServers(
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const botIds = [...new Set(access.botIds)];
   const bots = await tx.bot.findMany({
-    where: access.allBots ? owner : { ...owner, id: { in: botIds } },
+    where: access.allBots ? { ...owner, archivedAt: null } : { ...owner, id: { in: botIds } },
     select: { id: true },
   });
   if (!access.allBots && bots.length !== botIds.length) throw new IsolationError();

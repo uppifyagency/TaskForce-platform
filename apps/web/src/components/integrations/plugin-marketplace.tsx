@@ -169,7 +169,6 @@ export function PluginDetail({
   const [allSkills, setAllSkills] = useState(false);
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [attempt, setAttempt] = useState(0);
-  // The plugin's connectors reach only the bots chosen here before they are added.
   const [access, setAccess] = useState<AgentAccess>({ allBots: false, botIds: [] });
   const botsQuery = useQuery(useSpaceQueries().bots.list.queryOptions());
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);

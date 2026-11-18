@@ -52,7 +52,6 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   ).toBeVisible();
   await expect(dialog.getByText(/^Not added/)).toHaveCount(0);
   expect(await rpc(page, "capabilities/list", undefined)).toEqual([]);
-  // The connector reaches only the bots chosen before connecting.
   const access = dialog.getByTestId("agent-access");
   await expect(access).toContainText("No bots");
   await captureScreenshot(page, testInfo, "integrations-plugin-detail");

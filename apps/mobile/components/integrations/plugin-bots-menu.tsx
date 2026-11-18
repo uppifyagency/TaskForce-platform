@@ -5,7 +5,6 @@ import { StyleSheet, Text, View } from "react-native";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 
-/** Which bots get a plugin's connectors: all of them, or the ones checked in the native menu. */
 export function PluginBotsMenu({
   bots,
   access,

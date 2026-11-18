@@ -39,7 +39,6 @@ const fetcher: PluginRepoFetcher = async (ref) => {
   };
 };
 
-/** A remote MCP server with one tool, answering JSON over the fetch the connector is given. */
 async function fakeMcp(_input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if ((init?.method ?? "GET") !== "POST") return new Response(null, { status: 405 });
   const message = JSON.parse(await new Response(init?.body).text());
@@ -110,7 +109,6 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
     return row.id;
   }
 
-  /** The install's tools a run of the bot is given by the MCP connector, which `find_tool` searches. */
   async function toolsOf(installId: string, botId: string, inSpace = spaceId) {
     const { slug } = await runAsSystem("plugin agents fixture", () =>
       prisma.mcpServer.findFirstOrThrow({ where: { installId } }),
