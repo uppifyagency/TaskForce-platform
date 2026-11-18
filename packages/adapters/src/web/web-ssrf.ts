@@ -7,7 +7,7 @@ import {
   isNonPublicAddress,
   normalizeHost,
 } from "@rakazo/contracts";
-import { ResponseTooLargeError, readBoundedResponseBytes } from "@rakazo/core";
+import { parseRetryAfter, ResponseTooLargeError, readBoundedResponseBytes } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
 import { egressRefused } from "../network/network-address.js";
@@ -284,7 +284,10 @@ async function followRedirects(
 
   if (!response.ok) {
     await cancelResponseBody(response, state.signal);
-    throw new Error(`Request failed: HTTP ${response.status}`);
+    throw Object.assign(new Error(`Request failed: HTTP ${response.status}`), {
+      status: response.status,
+      retryAfterMs: parseRetryAfter(response.headers.get("retry-after")),
+    });
   }
 
   const contentLength = response.headers.get("content-length");

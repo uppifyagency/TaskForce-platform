@@ -2,7 +2,7 @@
  * No repository code is executed and no files are written to the host. */
 import { createHash } from "node:crypto";
 import { McpServerConfigInput, trimEndChars, trimStartChars } from "@rakazo/contracts";
-import { buildSkillMd, deadlineSignal, findSkillByName, parseSkillMd } from "@rakazo/core";
+import { buildSkillMd, deadlineSignal, findSkillByName, parseSkillMd, retry } from "@rakazo/core";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
@@ -209,11 +209,19 @@ export type PluginTextReader = (
 const readPublicText: PluginTextReader = async (url, maxBytes, signal) =>
   (await fetchSafeWebText(url, { maxBytes, signal })).body;
 
+const READ_ATTEMPTS = 3;
+
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,
   signal?: AbortSignal,
-  read: PluginTextReader = readPublicText,
+  readOnce: PluginTextReader = readPublicText,
 ): ReturnType<PluginRepoFetcher> {
+  const read: PluginTextReader = (url, maxBytes, readSignal) =>
+    retry(() => readOnce(url, maxBytes, readSignal), {
+      attempts: READ_ATTEMPTS,
+      retryable: isTransientFetchError,
+      signal: readSignal,
+    });
   const url = new URL(ref.gitUrl);
   if (url.hostname !== "github.com")
     throw new Error("Only public github.com plugin sources are supported right now");
