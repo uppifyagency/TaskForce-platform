@@ -6,6 +6,7 @@ import {
   parseRoleId,
   ROLE_CATALOG,
   ROLE_SKILLS,
+  roleAppStatus,
   teamAppCapabilities,
 } from "./role-catalog.js";
 import { chiefInstructions, specialistInstructions } from "./role-catalog.prompt.js";
@@ -87,5 +88,16 @@ describe("role catalog", () => {
       { capability: "email", required: true },
       { capability: "crm", required: false },
     ]);
+  });
+
+  it("matches a connected app to the capability it covers, whatever its spelling", () => {
+    expect(roleAppStatus(findRole("sales"), ["Google_Calendar", "HubSpot", "gmail"])).toEqual([
+      { capability: "crm", connectedSlug: "hubspot" },
+      { capability: "email", connectedSlug: "gmail" },
+    ]);
+    expect(roleAppStatus(findRole("social-media"), ["gmail"])).toEqual([
+      { capability: "social_publishing", connectedSlug: undefined },
+    ]);
+    expect(roleAppStatus(findRole("copywriter"), ["gmail"])).toEqual([]);
   });
 });

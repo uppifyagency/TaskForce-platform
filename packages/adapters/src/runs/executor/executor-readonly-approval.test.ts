@@ -339,6 +339,7 @@ function fixture({
     spendingLimit: spending.client.spendingLimit,
     payment: spending.client.payment,
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     run: {
       findFirst: vi.fn(
         async (_query?: {

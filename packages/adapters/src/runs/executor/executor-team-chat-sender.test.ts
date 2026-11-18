@@ -113,6 +113,7 @@ async function teamChatRun(input: {
     $queryRaw: vi.fn(async () => []),
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
+    agentImport: { findFirst: vi.fn(async () => null) },
     run: {
       findFirst: vi.fn(async () => original),
       findUnique: vi.fn(async () => run),

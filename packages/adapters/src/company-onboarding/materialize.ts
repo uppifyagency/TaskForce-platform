@@ -20,8 +20,19 @@ import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.pro
 const CHIEF_SPAWN_KEY = "onboarding:first";
 const CHIEF_NAME = "Chief";
 
+const SPECIALIST_SPAWN_KEY_PREFIX = "company";
+
 const specialistSpawnKey = (onboardingId: string, memberId: string) =>
-  `company:${onboardingId}:${memberId}`;
+  `${SPECIALIST_SPAWN_KEY_PREFIX}:${onboardingId}:${memberId}`;
+
+export function specialistOfSpawnKey(
+  spawnKey: string,
+): { onboardingId: string; memberId: string } | undefined {
+  const [prefix, onboardingId, memberId, ...rest] = spawnKey.split(":");
+  return prefix === SPECIALIST_SPAWN_KEY_PREFIX && onboardingId && memberId && rest.length === 0
+    ? { onboardingId, memberId }
+    : undefined;
+}
 
 export interface MaterializeDeps {
   prisma: PrismaClient;
