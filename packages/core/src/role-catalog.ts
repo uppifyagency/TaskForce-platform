@@ -55,6 +55,17 @@ export interface RoleDeliverable {
   needs?: RoleNeeds;
 }
 
+export const ROLE_SKILL_SOURCE_IDS = ["house", "ads"] as const;
+export type RoleSkillSourceId = (typeof ROLE_SKILL_SOURCE_IDS)[number];
+
+export interface RoleSkill {
+  source: RoleSkillSourceId;
+  /** The skill's own name, the one `skill_read` takes. */
+  name: string;
+  /** When to open it, one short line written for the bot. */
+  use: string;
+}
+
 export interface RoleDefinition {
   id: RoleId;
   title: string;
@@ -66,6 +77,7 @@ export interface RoleDefinition {
   needs: RoleNeeds;
   /** Written for the bot. */
   instructions: string;
+  skills: readonly RoleSkill[];
 }
 
 export type RoleSpec = Omit<RoleDefinition, "id">;
@@ -75,6 +87,12 @@ export function findRole(id: RoleId): RoleDefinition {
 }
 
 export const ROLE_CATALOG: readonly RoleDefinition[] = ROLE_IDS.map(findRole);
+
+export const ROLE_SKILLS: readonly RoleSkill[] = [
+  ...new Map(
+    ROLE_CATALOG.flatMap((role) => role.skills).map((skill) => [skill.name, skill]),
+  ).values(),
+];
 
 export function parseRoleId(value: string): RoleId | undefined {
   return ROLE_IDS.find((id) => id === value);
