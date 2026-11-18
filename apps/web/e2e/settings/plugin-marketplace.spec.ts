@@ -52,7 +52,14 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   ).toBeVisible();
   await expect(dialog.getByText(/^Not added/)).toHaveCount(0);
   expect(await rpc(page, "capabilities/list", undefined)).toEqual([]);
+  // The connector reaches only the bots chosen before connecting.
+  const access = dialog.getByTestId("agent-access");
+  await expect(access).toContainText("No bots");
   await captureScreenshot(page, testInfo, "integrations-plugin-detail");
+  await access.getByRole("button").click();
+  await page.getByRole("menuitemcheckbox", { name: "Chief", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(access).not.toContainText("No bots");
 
   // Connecting adds only the connector; the skills are a separate choice.
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
@@ -74,7 +81,10 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   const servers = await rpc<McpServer[]>(page, "mcp/servers/list", undefined);
   const server = servers.find((row) => row.installId === install.id)!;
   expect(server.oauthStatus).toBe("none");
-  expect(await rpc(page, "mcp/assignments/list", { botId })).toEqual([]);
+  expect(await rpc<BotMcpServer[]>(page, "mcp/assignments/list", { botId })).toContainEqual(
+    expect.objectContaining({ serverId: server.id }),
+  );
+  await expect(dialog.getByText("In this bot", { exact: true })).toBeVisible();
 
   // Closing the provider must not claim Connected or lose the install.
   const cancelledPopup = page.waitForEvent("popup", { timeout: 30_000 });
@@ -96,11 +106,6 @@ test("Integrations installs a plugin, completes real broker OAuth against a fake
   )!;
   expect(connected).toMatchObject({ oauthStatus: "connected", hasSecret: true });
   expect(JSON.stringify(connected)).not.toContain("fake-marketplace-access");
-  await dialog.getByRole("button", { name: "Use in this bot", exact: true }).click();
-  await expect(dialog.getByText("In this bot", { exact: true })).toBeVisible();
-  expect(await rpc<BotMcpServer[]>(page, "mcp/assignments/list", { botId })).toContainEqual(
-    expect.objectContaining({ serverId: server.id }),
-  );
   await captureScreenshot(page, testInfo, "integrations-plugin-connected");
 
   await dialog.getByRole("button", { name: "Close integrations", exact: true }).click();
