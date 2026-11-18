@@ -166,6 +166,28 @@
     "skipped": [],
     "builtinNames": []
   },
+  "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/fitzpatrick-mom-test": {
+    "skills": [
+      {
+        "name": "fitzpatrick-mom-test",
+        "files": [
+          "chapters/ch01-the-mom-test.md",
+          "chapters/ch02-avoiding-bad-data.md",
+          "chapters/ch03-asking-important-questions.md",
+          "chapters/ch04-keeping-it-casual.md",
+          "chapters/ch05-commitment-and-advancement.md",
+          "chapters/ch06-finding-conversations.md",
+          "chapters/ch07-choosing-your-customers.md",
+          "chapters/ch08-running-the-process.md",
+          "cheatsheet.md",
+          "glossary.md",
+          "patterns.md"
+        ]
+      }
+    ],
+    "skipped": [],
+    "builtinNames": []
+  },
   "https://github.com/uppifyagency/vlad-skills@02c40be5bc7bbbf30d67f9c678c2a4e64f410019#skills/hormozi-leads": {
     "skills": [
       {
