@@ -82,7 +82,6 @@ export interface CompanyOnboardingDeps {
   runtime: AgentRuntime;
   memory: Pick<MemoryStore, "commit">;
   appCatalog?: MaterializeDeps["appCatalog"];
-  lifecycle: MaterializeDeps["lifecycle"];
   resolveModel: (scope: { userId: string; spaceId: string }) => Promise<AgentRunRequest["model"]>;
   /** Tests read fixtures; production reads the web. */
   readSite?: (websiteUrl: string, signal: AbortSignal) => Promise<SitePage[]>;

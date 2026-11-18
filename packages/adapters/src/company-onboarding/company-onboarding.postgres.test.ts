@@ -166,7 +166,6 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       readSite: async () => PAGES,
       memory: sharedMemory(),
       appCatalog: catalogProvider.catalog,
-      lifecycle: { prisma, sandbox: {} as never, home: {} as never, jobs: jobs as never },
       ...overrides,
     });
     return { company, jobs, events };
