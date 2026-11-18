@@ -68,11 +68,12 @@ describePostgres("company_pages (PostgreSQL)", () => {
 
   /** The handler as a run in `runSpace` calls it, with the database the run's tenant sees. */
   function call(tenant: { userId: string; spaceId: string }, args: Record<string, unknown>) {
-    const ctx = { deps: { prisma }, run: { spaceId: tenant.spaceId } } as unknown as RunContext;
+    const ctx = {
+      deps: { prisma, companyOnboardingEnabled: true },
+      run: { spaceId: tenant.spaceId },
+    } as unknown as RunContext;
     const toolCall = { args, finish: async (result: unknown) => result } as unknown as ToolCall;
-    return runAsTenant({ ...tenant, email: "", isDeploymentOwner: false }, () =>
-      companyPagesTools.company_pages!(ctx, toolCall),
-    );
+    return runAsTenant(tenant, () => companyPagesTools.company_pages!(ctx, toolCall));
   }
 
   const offered = (spaceId: string, companyOnboardingEnabled: boolean) =>
@@ -113,12 +114,13 @@ describePostgres("company_pages (PostgreSQL)", () => {
     const other = await space();
     // The run's own Space scopes the read, and row security keeps the row out of another tenant.
     expect(await call(other, {})).toEqual({ pages: [] });
-    const ctx = { deps: { prisma }, run: { spaceId: owner.spaceId } } as unknown as RunContext;
+    const ctx = {
+      deps: { prisma, companyOnboardingEnabled: true },
+      run: { spaceId: owner.spaceId },
+    } as unknown as RunContext;
     const toolCall = { args: {}, finish: async (result: unknown) => result } as unknown as ToolCall;
-    expect(
-      await runAsTenant({ ...other, email: "", isDeploymentOwner: false }, () =>
-        companyPagesTools.company_pages!(ctx, toolCall),
-      ),
-    ).toEqual({ pages: [] });
+    expect(await runAsTenant(other, () => companyPagesTools.company_pages!(ctx, toolCall))).toEqual(
+      { pages: [] },
+    );
   });
 });
