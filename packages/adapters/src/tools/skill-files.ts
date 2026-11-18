@@ -1,16 +1,18 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { PortableFile } from "@rakazo/adapter-kit";
 import { WorkspacePathError } from "../computers/screens/computer-support.js";
 
 const PARALLEL_WRITES = 8;
 
-function skillFolder(name: string): string {
-  const slug = name
+function skillFolder(skill: { id: string; name: string }): string {
+  const slug = skill.name
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[-.]+|-+$/g, "")
     .slice(0, 64);
-  return path.posix.join("skills", slug || "skill");
+  const idDigest = createHash("sha256").update(skill.id).digest("hex").slice(0, 8);
+  return path.posix.join("skills", `${slug || "skill"}-${idDigest}`);
 }
 
 function skillFilePath(folder: string, relative: string): string {
@@ -39,10 +41,10 @@ export function hasRunnableFile(files: Record<string, string>): boolean {
  */
 export async function writeSkillFiles(
   write: (file: PortableFile) => Promise<void>,
-  skill: { name: string; files: Record<string, string> },
+  skill: { id: string; name: string; files: Record<string, string> },
 ): Promise<string | undefined> {
   if (!hasRunnableFile(skill.files)) return undefined;
-  const folder = skillFolder(skill.name);
+  const folder = skillFolder(skill);
   const encoder = new TextEncoder();
   const files: PortableFile[] = Object.entries(skill.files).map(([relative, text]) => ({
     path: skillFilePath(folder, relative),
