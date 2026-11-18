@@ -5,8 +5,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
-import type { PluginRepoFetcher } from "../plugin-connectors.js";
-import { isPluginLoadFault, previewPluginInstall } from "../plugin-connectors.js";
+import type { PluginRepoFetcher } from "../integrations/plugin-connectors.js";
+import { isPluginLoadFault, previewPluginInstall } from "../integrations/plugin-connectors.js";
 import type { PinnedSkillSource } from "./sources.js";
 import { pinnedSkillSource } from "./sources.js";
 

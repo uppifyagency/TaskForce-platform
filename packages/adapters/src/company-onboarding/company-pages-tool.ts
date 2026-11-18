@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import type { ToolHandlers } from "../run-tool-gate.js";
+import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
 import { readCompanyPages } from "./index.js";
 import type { SitePage } from "./site-reader.js";
 

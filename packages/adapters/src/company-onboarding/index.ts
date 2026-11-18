@@ -33,8 +33,8 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
-import { UnavailableModelForAuthError } from "../model-selection.js";
-import { wakeRun } from "../wake-run.js";
+import { UnavailableModelForAuthError } from "../models/model-selection.js";
+import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { teamReadyPrompt } from "./company-team.prompt.js";
 import type { MaterializeDeps, MaterializedTeam } from "./materialize.js";
 import { materializeTeam } from "./materialize.js";

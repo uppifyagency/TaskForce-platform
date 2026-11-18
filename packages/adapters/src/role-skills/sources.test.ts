@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { findSkillByName } from "@rakazo/core";
 import { ROLE_CATALOG, ROLE_SKILLS } from "@rakazo/core/company";
 import { describe, expect, it } from "vitest";
-import { BUILTIN_AGENT_SKILLS } from "../builtin-skills.prompt.js";
-import { previewPluginInstall } from "../plugin-connectors.js";
+import { previewPluginInstall } from "../integrations/plugin-connectors.js";
+import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
 import { pinnedSkillSource } from "./sources.js";
 
 const PINS_FILE = "./role-skill-pins.json";

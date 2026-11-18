@@ -15,9 +15,9 @@ import type { PrismaClient } from "@rakazo/db";
 import { recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
-import { isRuntimeFailureText } from "../history-compaction.js";
-import { parseModelJson } from "../model-json.js";
-import { UnavailableModelForAuthError } from "../model-selection.js";
+import { parseModelJson } from "../models/model-json.js";
+import { UnavailableModelForAuthError } from "../models/model-selection.js";
+import { isRuntimeFailureText } from "../runtime/context/history-compaction.js";
 import {
   companyProposalInstructions,
   companyProposalPrompt,

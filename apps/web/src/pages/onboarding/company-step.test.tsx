@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { queryClient } from "../../lib/query";
+import { queryClient } from "../../lib/query/query";
 import { CompanyStep } from "./company-step";
 
 vi.mock("@lingui/react/macro", () => {
@@ -21,7 +21,7 @@ const { onboarding, frames } = vi.hoisted(() => ({
   onboarding: { company: vi.fn(), analyzeCompany: vi.fn(), confirmCompany: vi.fn() },
   frames: { push: (_frame: { type: string }) => {} },
 }));
-vi.mock("../../lib/rpc", async () => {
+vi.mock("../../lib/query/rpc", async () => {
   const { deferred: next } = await import("@rakazo/core/test-async");
   const rpc = {
     onboarding,

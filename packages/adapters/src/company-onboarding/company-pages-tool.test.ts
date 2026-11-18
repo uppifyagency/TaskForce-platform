@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { partitionTools } from "../builtin-tool-bridge.js";
-import { selectBuiltinToolsForRun } from "../run-tool-selection.js";
+import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
+import { partitionTools } from "../tools/builtin-tool-bridge.js";
 import { companyPagesResult } from "./company-pages-tool.js";
 
 const PAGES = [

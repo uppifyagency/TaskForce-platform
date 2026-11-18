@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ResolveHostname } from "../web-ssrf.js";
+import type { ResolveHostname } from "../web/web-ssrf.js";
 import { normalizeWebsiteUrl, pickSiteLinks, readCompanySite } from "./site-reader.js";
 
 const publicResolver: ResolveHostname = async () => [{ address: "203.0.113.10", family: 4 }];

@@ -8,8 +8,8 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RunContext } from "../run-context.js";
-import type { ToolCall } from "../run-tool-gate.js";
+import type { RunContext } from "../runs/assembly/run-context.js";
+import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { companyPagesOffered, companyPagesTools } from "./company-pages-tool.js";
 import type { SitePage } from "./site-reader.js";
 

@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { Link } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
-import { WindowChrome } from "./WindowChrome";
+import { WindowChrome } from "../components/WindowChrome";
 
 export function NotFoundPage() {
   return (

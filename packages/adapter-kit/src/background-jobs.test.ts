@@ -50,6 +50,7 @@ function handlers(): BackgroundJobHandlers {
     "media.poll": vi.fn(async () => undefined),
     "push.receipt": vi.fn(async () => undefined),
     "company.onboarding": vi.fn(async () => undefined),
+    "email.lifecycle": vi.fn(async () => undefined),
   };
 }
 

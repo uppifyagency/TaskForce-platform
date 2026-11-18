@@ -9,10 +9,10 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PluginRepoFetcher, PluginRepoFile } from "../plugin-connectors.js";
-import type { RunContext } from "../run-context.js";
-import type { ToolCall } from "../run-tool-gate.js";
-import { taskTools } from "../run-tools-tasks.js";
+import type { PluginRepoFetcher, PluginRepoFile } from "../integrations/plugin-connectors.js";
+import type { RunContext } from "../runs/assembly/run-context.js";
+import type { ToolCall } from "../runs/tools/run-tool-gate.js";
+import { taskTools } from "../runs/tools/run-tools-tasks.js";
 import type { RoleSkillDeps } from "./index.js";
 import { readRoleSkill } from "./index.js";
 

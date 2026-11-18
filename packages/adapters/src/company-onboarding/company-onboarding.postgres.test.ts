@@ -20,7 +20,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { UnavailableModelForAuthError } from "../model-selection.js";
+import { UnavailableModelForAuthError } from "../models/model-selection.js";
 import type { CompanyOnboardingDeps } from "./index.js";
 import { CompanyOnboardingConflictError, createCompanyOnboarding } from "./index.js";
 import type { SitePage } from "./site-reader.js";

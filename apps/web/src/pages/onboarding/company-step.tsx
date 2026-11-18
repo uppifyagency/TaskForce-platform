@@ -28,7 +28,7 @@ import { useEffect, useId, useState } from "react";
 import * as z from "zod";
 import { LoadingState } from "../../components/ai/primitives";
 import { PageLoading } from "../../components/PageLoading";
-import { errorText } from "../../lib/user-error";
+import { errorText } from "../../lib/query/user-error";
 import { useCompanyOnboarding } from "./use-company-onboarding";
 
 type Proposed = Extract<CompanyOnboarding, { status: "proposed" }>;
