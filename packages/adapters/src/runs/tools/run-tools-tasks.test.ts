@@ -114,6 +114,12 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
     files: options.files,
   };
   const writeFile = vi.fn(async () => undefined);
+  const getComputer = vi.fn(async () => ({
+    id: "c",
+    botId: "b",
+    kind: options.kind,
+    providerRef: "c",
+  }));
   const ctx = {
     deps: {
       prisma: {
@@ -132,7 +138,7 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
       kind: options.kind,
       stored: { kind: options.kind },
       mode: "personal",
-      get: vi.fn(async () => ({ id: "c", botId: "b", kind: options.kind, providerRef: "c" })),
+      get: getComputer,
       checkpoint: { markDirty: vi.fn() },
     },
     context: { signal: new AbortController().signal },
@@ -143,7 +149,7 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
       args,
       finish: async (result: unknown) => result,
     } as unknown as ToolCall);
-  return { read, writeFile };
+  return { read, writeFile, getComputer };
 }
 
 describe("skill_read on a bot's computer", () => {
@@ -198,6 +204,31 @@ describe("skill_read on a bot's computer", () => {
     expect(answer).toMatchObject({ files: ["README.md", "scripts/hello.sh"] });
     expect(answer).not.toHaveProperty("folderOnComputer");
     expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("leaves a skill with only text files as it was, without touching the computer", async () => {
+    const { read, writeFile, getComputer } = skillRun({
+      kind: "fake",
+      files: { "README.md": "Read me", "references/guide.md": "#Guide" },
+    });
+    expect(await read({ name: "Hello world" })).toEqual({
+      name: "Hello world",
+      description: "Says hello",
+      source: "user",
+      readOnly: false,
+      content: expect.stringContaining("hello.sh"),
+      files: ["README.md", "references/guide.md"],
+    });
+    expect(getComputer).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("places a skill whose only runnable file is under scripts/", async () => {
+    const { read, writeFile } = skillRun({ kind: "fake", files: { "scripts/run.py": "print(1)" } });
+    expect(await read({ name: "Hello world" })).toMatchObject({
+      folderOnComputer: "skills/hello-world",
+    });
+    expect(writeFile).toHaveBeenCalledTimes(1);
   });
 
   it("reads one file as text without writing", async () => {

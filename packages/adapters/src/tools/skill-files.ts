@@ -26,14 +26,22 @@ function skillFilePath(folder: string, relative: string): string {
   return path.posix.join(folder, relative);
 }
 
+function runnable(relative: string, text: string): boolean {
+  return text.startsWith("#!") || /(^|\/)scripts\//.test(relative);
+}
+
 /**
  * Writes every file of a skill into its folder, overwriting what an earlier read wrote, and
- * answers the folder. Checks every path before writing any, so a bad path writes nothing.
+ * answers the folder. Checks every path before writing any, so a bad path writes nothing. A
+ * skill with nothing to run writes nothing, so reading it never starts the computer.
  */
 export async function writeSkillFiles(
   write: (file: PortableFile) => Promise<void>,
   skill: { name: string; files: Record<string, string> },
-): Promise<string> {
+): Promise<string | undefined> {
+  if (!Object.entries(skill.files).some(([relative, text]) => runnable(relative, text))) {
+    return undefined;
+  }
   const folder = skillFolder(skill.name);
   const encoder = new TextEncoder();
   const files: PortableFile[] = Object.entries(skill.files).map(([relative, text]) => ({

@@ -39,7 +39,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false, true],
   incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true, true],
+  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true, false],
   desktop: [false, false, true, true, DEFAULT_SCREEN, "never", false, true, false],
   fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false, true],
 };
