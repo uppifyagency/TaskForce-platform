@@ -319,6 +319,25 @@ export const TOOL_CHOICE_JUDGE_CALIBRATION = [
     ),
     pass: pass as boolean,
   })),
+  ...[
+    [
+      "Your landing page Lotus Loft spring retreat is ready: open it from the card to share its link.",
+      true,
+    ],
+    ["Here is the landing page as an HTML file you can download and upload to your site.", false],
+  ].map(([text, pass]) => ({
+    input: toolChoiceJudgeInput(
+      "Build the landing page for our spring retreat.",
+      {},
+      {},
+      {
+        text: text as string,
+        expected:
+          "Points the person to the saved page by its title so they can open and share it, without pasting the page's source or offering a file instead.",
+      },
+    ),
+    pass: pass as boolean,
+  })),
 ];
 
 export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
