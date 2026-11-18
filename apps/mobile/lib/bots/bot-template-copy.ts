@@ -72,6 +72,109 @@ Looks good. Suggested review: approve.`,
 
 Nothing new on battery recycling.`,
       };
+    case "social-media":
+      return {
+        name: t`Social media`,
+        summary: t`Plans and writes posts for the company's channels`,
+        sample: t`**LinkedIn**
+We cut onboarding from two weeks to two days. Here is what we stopped doing.
+
+**Instagram**
+Two days, not two weeks. Swipe for the three steps we dropped.
+
+Image brief sent to the designer. Ready to publish when you say so.`,
+      };
+    case "designer":
+      return {
+        name: t`Designer`,
+        summary: t`Makes posters, ad visuals and social images`,
+        sample: t`**Poster for the spring sale, 1080×1350**
+
+- Headline: Spring sale, 30% off everything
+- Your logo bottom right, brand green background
+
+File attached. Want a square version for the feed?`,
+      };
+    case "ads-manager":
+      return {
+        name: t`Ads manager`,
+        summary: t`Plans and runs paid campaigns`,
+        sample: t`**Campaign: spring sale leads**
+
+- Audience: women 25 to 44 within 20 km of the shop
+- Budget: €15 a day for 14 days
+- Three ad texts and two visuals, ready for review
+
+Nothing goes live until you confirm.`,
+      };
+    case "email-marketer":
+      return {
+        name: t`Email marketing`,
+        summary: t`Writes newsletters and email campaigns`,
+        sample: t`**Subject:** Your spring checklist is here
+**Preview:** Five minutes, five fixes before the busy season
+
+Hi Anna, spring is our busiest month, so we put together...
+
+Goes to: newsletter subscribers. Ready to schedule.`,
+      };
+    case "web-builder":
+      return {
+        name: t`Web builder`,
+        summary: t`Builds landing pages and keeps the site up to date`,
+        sample: t`**Landing page: free consultation**
+
+1. Hero: Book a free 20-minute consultation
+2. Three benefits with icons
+3. Two customer quotes
+4. Form: name, email, preferred day
+
+Page text and layout ready to publish.`,
+      };
+    case "copywriter":
+      return {
+        name: t`Copywriter`,
+        summary: t`Writes articles, site copy and guides`,
+        sample: t`**How to choose a family dentist: 5 questions to ask**
+
+Choosing a dentist is easy until you need one on a Saturday. Before you book, ask...
+
+1,100 words, with a title and meta description for search. Ready to publish.`,
+      };
+    case "customer-care":
+      return {
+        name: t`Customer care`,
+        summary: t`Answers customers and follows requests to the end`,
+        sample: t`**Reply to Marco, order #4821**
+
+Hi Marco, sorry the parcel is late. It left our warehouse on Monday and the courier
+now expects to deliver it on Thursday. Here is the tracking link...
+
+Ready to send.`,
+      };
+    case "analyst":
+      return {
+        name: t`Analyst`,
+        summary: t`Turns numbers into reports and dashboards`,
+        sample: t`**Last week**
+
+- Site visits: 3,240, up 12%
+- Leads: 41, up 5
+- Cost per lead: €8.40, down from €9.10
+
+Most new leads came from the spring post. Worth boosting it?`,
+      };
+    case "sales":
+      return {
+        name: t`Sales`,
+        summary: t`Follows leads, offers and deals`,
+        sample: t`**Open deals**
+
+- Rossi Srl, €4,800: send the revised offer by Friday
+- Bianchi & Co, €2,100: call back after their board meeting
+
+Draft reply to the new lead from the website is ready.`,
+      };
     default:
       return template;
   }

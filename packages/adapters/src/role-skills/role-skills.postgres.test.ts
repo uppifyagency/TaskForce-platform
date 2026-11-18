@@ -84,11 +84,7 @@ describePostgres("role skills (PostgreSQL)", () => {
     input: { name?: string; skillId?: string; file?: string },
     signal?: AbortSignal,
   ) {
-    const deps: RoleSkillDeps = {
-      prisma,
-      companyOnboardingEnabled: true,
-      roleSkillFetcher: fetcher,
-    };
+    const deps: RoleSkillDeps = { prisma, roleSkillFetcher: fetcher };
     return runAsTenant(tenant, () => readRoleSkill(deps, input, signal));
   }
 
@@ -147,7 +143,7 @@ describePostgres("role skills (PostgreSQL)", () => {
         };
       },
     });
-    const deps = { prisma: counting, companyOnboardingEnabled: true, roleSkillFetcher: fetcher };
+    const deps = { prisma: counting, roleSkillFetcher: fetcher };
 
     const reads = [1, 2, 3].map(() =>
       runAsTenant(tenant, () => readRoleSkill(deps, { name: "ads-math" })),
@@ -219,15 +215,11 @@ describePostgres("role skills (PostgreSQL)", () => {
     await vi.waitFor(async () => expect(await storedCount()).toBe(1));
   });
 
-  it("leaves a name no role declares, a lookup by id and a server with the flag off to the caller", async () => {
+  it("leaves a name no role declares and a lookup by id to the caller", async () => {
     const fetcher = fetcherOf({ "fazio-vsl": skillFolder("fazio-vsl") });
     const tenant = await space();
     expect(await read(tenant, fetcher, { name: "not-a-role-skill" })).toBeUndefined();
     expect(await read(tenant, fetcher, { skillId: "fazio-vsl" })).toBeUndefined();
-    const off = await runAsTenant(tenant, () =>
-      readRoleSkill({ prisma, roleSkillFetcher: fetcher }, { name: "fazio-vsl" }),
-    );
-    expect(off).toBeUndefined();
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -249,7 +241,7 @@ describePostgres("role skills (PostgreSQL)", () => {
     it("reads a role skill and its files", async () => {
       const tenant = await space();
       const fetcher = fetcherOf({ "hormozi-leads": skillFolder("hormozi-leads") });
-      const on = { companyOnboardingEnabled: true, roleSkillFetcher: fetcher };
+      const on = { roleSkillFetcher: fetcher };
 
       expect(await skillRead(tenant, on, { name: "hormozi-leads" })).toMatchObject({
         name: "hormozi-leads",
@@ -266,13 +258,16 @@ describePostgres("role skills (PostgreSQL)", () => {
       });
     });
 
-    it("answers as before with the flag off", async () => {
-      const fetcher = fetcherOf({ "hormozi-leads": skillFolder("hormozi-leads") });
+    it("reads a role skill on a server without company onboarding", async () => {
+      const fetcher = fetcherOf({ "neville-copywriting": skillFolder("neville-copywriting") });
       const tenant = await space();
       expect(
-        await skillRead(tenant, { roleSkillFetcher: fetcher }, { name: "hormozi-leads" }),
-      ).toEqual({ error: "Skill not found." });
-      expect(fetcher).not.toHaveBeenCalled();
+        await skillRead(
+          tenant,
+          { companyOnboardingEnabled: false, roleSkillFetcher: fetcher },
+          { name: "neville-copywriting" },
+        ),
+      ).toMatchObject({ name: "neville-copywriting", source: "plugin" });
     });
 
     it("keeps a person's own skill of the same name", async () => {
@@ -290,11 +285,7 @@ describePostgres("role skills (PostgreSQL)", () => {
       const fetcher = fetcherOf({ "hormozi-leads": skillFolder("hormozi-leads") });
 
       expect(
-        await skillRead(
-          tenant,
-          { companyOnboardingEnabled: true, roleSkillFetcher: fetcher },
-          { name: "hormozi-leads" },
-        ),
+        await skillRead(tenant, { roleSkillFetcher: fetcher }, { name: "hormozi-leads" }),
       ).toMatchObject({ name: "Hormozi-Leads", source: "user", content: "Call ten people a day." });
       expect(fetcher).not.toHaveBeenCalled();
     });
@@ -305,11 +296,7 @@ describePostgres("role skills (PostgreSQL)", () => {
         throw new Error("Request failed: HTTP 503");
       });
       expect(
-        await skillRead(
-          tenant,
-          { companyOnboardingEnabled: true, roleSkillFetcher: failing },
-          { name: "hormozi-leads" },
-        ),
+        await skillRead(tenant, { roleSkillFetcher: failing }, { name: "hormozi-leads" }),
       ).toEqual(UNAVAILABLE);
     });
   });

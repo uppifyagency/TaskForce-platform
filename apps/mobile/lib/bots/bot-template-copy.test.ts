@@ -1,4 +1,5 @@
 import { BOT_TEMPLATES } from "@rakazo/core";
+import { parseRoleId } from "@rakazo/core/company";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetI18nForTests } from "../i18n/i18n";
 import { botTemplateCopy } from "./bot-template-copy";
@@ -17,9 +18,10 @@ describe("botTemplateCopy", () => {
     }
   });
 
-  it("translates every template", () => {
+  // Role templates are translated by the catalog update that follows the merge.
+  it("translates every template but the roles", () => {
     resetI18nForTests("de");
-    for (const template of BOT_TEMPLATES) {
+    for (const template of BOT_TEMPLATES.filter((item) => !parseRoleId(item.id))) {
       const copy = botTemplateCopy(template);
       expect(copy.summary).not.toBe(template.summary);
       expect(copy.sample).not.toBe(template.sample);

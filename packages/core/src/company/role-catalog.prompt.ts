@@ -255,23 +255,39 @@ export function specialistInstructions(input: {
   chiefName: string;
 }): string {
   const lines = [
-    input.role.instructions,
-    "",
-    "You deliver:",
-    ...input.role.delivers.map((item) => `- ${item.done}`),
-    ...(input.role.skills.length > 0
-      ? [
-          "",
-          "Your skills. Before the work one covers, call skill_read with its name and follow it:",
-          ...input.role.skills.map((skill) => `- ${skill.name}: ${skill.use}`),
-        ]
-      : []),
+    ...roleWork(input.role),
     "",
     COMPANY_FACTS,
     `Work reaches you from ${input.chiefName} or from the team group. Report back where it came from.`,
   ];
   if (input.personality) lines.push("", `Your style, not your facts: ${input.personality}`);
   return lines.join("\n");
+}
+
+/** A role's bot on its own, made from a template, with no company team around it. */
+export function roleBotInstructions(role: RoleDefinition): string {
+  return [
+    ...roleWork(role),
+    "",
+    "Do yourself any part a teammate would do; you work alone.",
+    "Take every fact about the company from memory. When it does not say, ask instead of guessing.",
+  ].join("\n");
+}
+
+function roleWork(role: RoleDefinition): string[] {
+  return [
+    role.instructions,
+    "",
+    "You deliver:",
+    ...role.delivers.map((item) => `- ${item.done}`),
+    ...(role.skills.length > 0
+      ? [
+          "",
+          "Your skills. Before the work one covers, call skill_read with its name and follow it:",
+          ...role.skills.map((skill) => `- ${skill.name}: ${skill.use}`),
+        ]
+      : []),
+  ];
 }
 
 export function chiefInstructions(input: {

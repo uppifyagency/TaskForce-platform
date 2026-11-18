@@ -12,6 +12,7 @@ import {
   BOT_TEMPLATE_CHANGED,
   BOT_TEMPLATE_IMPORT_KEY_PREFIX,
   CreateRoutineInput,
+  isInlineTemplateSkill,
 } from "@rakazo/contracts";
 import {
   appConnectCard,
@@ -92,7 +93,7 @@ export function templatePlan(template: BotTemplate, timezone: string): Built {
       },
     ],
     memory: [],
-    skills: template.skills.map((skill) => ({
+    skills: template.skills.filter(isInlineTemplateSkill).map((skill) => ({
       id: skill.name,
       title: skill.name,
       name: skill.name,
@@ -139,6 +140,7 @@ export async function createBotFromTemplate<PreparedKey>(
 ) {
   const template = findBotTemplate(input.templateId);
   if (!template) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
+  const skills = template.skills.filter(isInlineTemplateSkill);
   // Skills the plan reuses instead of adding, checked again when the bot is written.
   let reusedRows: { id: string; name: string; content: string }[] = [];
   const request: Parameters<typeof writeImportedBot>[2] = {
@@ -150,7 +152,7 @@ export async function createBotFromTemplate<PreparedKey>(
     selection: {
       instructions: ["instructions"],
       memory: [],
-      skills: template.skills.map((skill) => skill.name),
+      skills: skills.map((skill) => skill.name),
       model: false,
       mcpServers: [],
       routines: template.routines.map((_, index) => `routine-${index}`),
@@ -172,7 +174,7 @@ export async function createBotFromTemplate<PreparedKey>(
           AND: [
             availableInSpace(actor),
             {
-              OR: template.skills.map((skill) => ({
+              OR: skills.map((skill) => ({
                 name: { startsWith: skill.name, mode: "insensitive" as const },
               })),
             },
@@ -183,7 +185,7 @@ export async function createBotFromTemplate<PreparedKey>(
       });
       const reused = new Map<string, string>();
       reusedRows = [];
-      for (const skill of template.skills) {
+      for (const skill of skills) {
         const copy = new RegExp(`^${escapeRegExp(skill.name)}(?:-\\d+)?$`, "i");
         const row = kept.find(
           (item) =>
