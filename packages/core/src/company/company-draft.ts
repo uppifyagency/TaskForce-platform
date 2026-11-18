@@ -3,6 +3,8 @@ import { COMPANY_SPECIALISTS_MAX, CompanyDraftSchema } from "@rakazo/contracts";
 import type { RoleId } from "./role-catalog.js";
 import { findRole, parseRoleId } from "./role-catalog.js";
 
+export const COMPANY_PROFILE_PATH = "company/profile.md";
+
 const MEMBER_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 export function newCompanyMemberId(): string {

@@ -56,6 +56,7 @@ import {
   IsolationError,
   isRecordNotFound,
   recordComputerRunEnd,
+  recordFirstTurn,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
   settingsTarget,
@@ -278,6 +279,13 @@ function botSecretMetadataDto(
   };
 }
 
+export async function canStartFirstTurn(deps: RouterDeps, actor: Actor): Promise<boolean> {
+  // In the scripted test/eval runtime an automatic run would compete with the harness's next
+  // queued response.
+  if (deps.env.agentRuntime === "scripted") return false;
+  return !(await modelSetup(deps, actor)).needsModel;
+}
+
 /**
  * Creating a bot asks only for a name and a look, so one hidden-prompt turn greets the user and
  * asks what the bot is for. The executor limits the "created" trigger to that question and the
@@ -286,10 +294,7 @@ function botSecretMetadataDto(
 export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bot): Promise<void> {
   const threadId = bot.threadId;
   if (!threadId) return;
-  // In the scripted test/eval runtime an automatic run would compete with the harness's next
-  // queued response.
-  if (deps.env.agentRuntime === "scripted") return;
-  if ((await modelSetup(deps, actor)).needsModel) return;
+  if (!(await canStartFirstTurn(deps, actor))) return;
   const [user, space] = await Promise.all([
     deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
     deps.prisma.space.findUnique({
@@ -302,34 +307,19 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
     spaceName: space && !space.isDefault ? space.name.trim() || null : null,
     disabledBuiltinTools: bot.disabledBuiltinTools ?? [],
   });
-  const run = await deps.prisma.$transaction(async (tx) => {
-    // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    if (await tx.run.findFirst({ where: { botId: bot.id }, select: { id: true } })) return null;
-    const task = await tx.task.create({
-      data: {
+  // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
+  const runId = await deps.prisma.$transaction(
+    (tx) =>
+      recordFirstTurn(tx, {
         spaceId: actor.spaceId,
         botId: bot.id,
         threadId,
         userId: actor.userId,
         prompt,
-        status: "queued",
-      },
-    });
-    return tx.run.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        taskId: task.id,
-        userId: actor.userId,
-        status: "queued",
-        trigger: "created",
-      },
-      select: { id: true },
-    });
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (run) await wakeRun(deps.jobs, run.id);
+      }),
+    THREAD_LOCK_TRANSACTION_OPTIONS,
+  );
+  if (runId) await wakeRun(deps.jobs, runId);
 }
 
 export function botsRoutes(ctx: RouterContext) {
@@ -368,11 +358,14 @@ export function botsRoutes(ctx: RouterContext) {
       templates: authed.bots.templates.handler(async ({ context }) =>
         listBotTemplates(agentImportServices, context.actor),
       ),
-      // Like an import, the bot starts inert: no intro run, and its routines are paused.
       createFromTemplate: authed.bots.createFromTemplate.handler(async ({ context, input }) =>
         createBotFromTemplate(
           agentImportServices,
           () => managedAppCatalog(deps.connectors, context.actor, "bots.createFromTemplate"),
+          {
+            allowed: () => canStartFirstTurn(deps, context.actor),
+            wake: (runId) => wakeRun(deps.jobs, runId),
+          },
           context.actor,
           input,
           context.signal,

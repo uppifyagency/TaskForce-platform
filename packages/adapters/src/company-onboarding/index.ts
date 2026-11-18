@@ -28,6 +28,7 @@ import {
   LeaseHeldError,
   Prisma,
   readJsonColumn,
+  recordFirstTurn,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
 } from "@rakazo/db";
@@ -299,26 +300,10 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
       }
       await deps.jobs.cancelIn(tx, companyOnboardingJobKey(row.id));
       // A Chief the person already had may have had its first turn, and a bot gets only one.
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-      if (
-        !prompt ||
-        (await tx.run.findFirst({ where: { botId: target.botId }, select: { id: true } }))
-      )
-        return { seq };
-      const task = await tx.task.create({
-        data: { ...target, userId: row.userId, prompt, status: "queued" },
-      });
-      const run = await tx.run.create({
-        data: {
-          ...target,
-          taskId: task.id,
-          userId: row.userId,
-          status: "queued",
-          trigger: "created",
-        },
-        select: { id: true },
-      });
-      return { runId: run.id, seq };
+      const runId = prompt
+        ? await recordFirstTurn(tx, { ...target, userId: row.userId, prompt })
+        : null;
+      return { runId, seq };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
     if (!committed) return;
     if (committed.seq !== undefined) await deps.events.notify(target.threadId, committed.seq);
