@@ -193,15 +193,6 @@ export function SidebarFooter({
             ) : null}
             <Button
               variant="ghost"
-              data-testid="account-menu-marketing"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
-              onClick={onMarketing}
-            >
-              <Megaphone className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Marketing</Trans>
-            </Button>
-            <Button
-              variant="ghost"
               className="h-9 w-full justify-start gap-2.5 font-normal"
               aria-label={t`Settings`}
               onClick={onSettings}
@@ -235,6 +226,15 @@ export function SidebarFooter({
                 <Trans>Board</Trans>
               </Button>
             ) : null}
+            <Button
+              variant="ghost"
+              data-testid="account-menu-marketing"
+              className="h-9 w-full justify-start gap-2.5 font-normal"
+              onClick={onMarketing}
+            >
+              <Megaphone className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Marketing</Trans>
+            </Button>
             {links.map((link) => (
               <Button
                 key={link.id}

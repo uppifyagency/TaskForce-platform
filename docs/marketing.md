@@ -1,7 +1,7 @@
 # Marketing
 
-Marketing shows what your bots delivered in a month. Open it from **Marketing** in the account
-menu on the web, and in Settings on mobile.
+Marketing shows what your bots delivered in a month. Open it from **Marketing**, next to Board and
+Artifacts: in the account menu on the web, and in Settings on mobile.
 
 Pick a month (this month first, up to a year back). For that month the section shows:
 
