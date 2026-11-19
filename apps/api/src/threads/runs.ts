@@ -15,7 +15,7 @@ import { Prisma } from "@rakazo/db";
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
 // the turn passing on its result show in the chat, on the helper's card.
-const ACTIVITY_HIDDEN_TRIGGERS = [
+export const ACTIVITY_HIDDEN_TRIGGERS = [
   ...BACKGROUND_RUN_TRIGGERS,
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,

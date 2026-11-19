@@ -11,6 +11,7 @@ import { resolveBotAvatarSet, shiftMonth } from "@rakazo/contracts";
 import { wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { HIDDEN_ARTIFACT_MIME_TYPES, Prisma } from "@rakazo/db";
+import { ACTIVITY_HIDDEN_TRIGGERS } from "../threads/runs.js";
 import { slotPage } from "./pages.js";
 
 const RECENT_LIMIT = 10;
@@ -26,55 +27,64 @@ function monthBounds(month: string, timezone: string): Month {
   };
 }
 
-type CountRow = { botId: string; count: number; previous: number };
+type CountRow = { botId: string | null; total: boolean; count: number; previous: number };
 
-/** Per bot, what it delivered of one kind in the month and in the month before. */
+/**
+ * Per bot, how many things of one kind it delivered in the month and in the month before, plus a
+ * total row. A page or file counts once however often it was saved, so the total is its own count:
+ * a file two bots each saved a version of is one file.
+ */
 function countDeliveries(
   prisma: PrismaClient,
   actor: Actor,
   kind: DeliveryKind,
   { start, end, previousStart }: Month,
 ): Promise<CountRow[]> {
-  const counts = (at: Prisma.Sql) => Prisma.sql`
-    COUNT(*) FILTER (WHERE ${at} >= ${start})::int AS "count",
-    COUNT(*) FILTER (WHERE ${at} < ${start})::int AS "previous"`;
+  const counts = (thing: Prisma.Sql, at: Prisma.Sql, botId: Prisma.Sql) => Prisma.sql`
+    ${botId} AS "botId", GROUPING(${botId}) = 1 AS "total",
+    COUNT(DISTINCT ${thing}) FILTER (WHERE ${at} >= ${start})::int AS "count",
+    COUNT(DISTINCT ${thing}) FILTER (WHERE ${at} < ${start})::int AS "previous"`;
   switch (kind) {
-    // Each save of a page is a delivery; pages are the caller's own, as the pages list shows them.
+    // Pages a bot saved in the month; pages are the caller's own, as the pages list shows them.
     case "page":
       return prisma.$queryRaw<CountRow[]>(Prisma.sql`
-        SELECT p."botId", ${counts(Prisma.sql`v."createdAt"`)}
+        SELECT ${counts(Prisma.sql`p.id`, Prisma.sql`v."createdAt"`, Prisma.sql`p."botId"`)}
         FROM "page_versions" v JOIN "pages" p ON p.id = v."pageId"
         WHERE p."spaceId" = ${actor.spaceId} AND p."userId" = ${actor.userId}
           AND p."botId" IS NOT NULL
           AND v."createdAt" >= ${previousStart} AND v."createdAt" < ${end}
-        GROUP BY p."botId"`);
-    // Files a run attached, every version, as the Space's artifacts list shows them.
+        GROUP BY GROUPING SETS ((p."botId"), ())`);
+    // Files a run attached, one per family of versions, as the Space's artifacts list shows them.
     case "file":
       return prisma.$queryRaw<CountRow[]>(Prisma.sql`
-        SELECT "botId", ${counts(Prisma.sql`"createdAt"`)}
+        SELECT ${counts(Prisma.sql`COALESCE("rootArtifactId", id)`, Prisma.sql`"createdAt"`, Prisma.sql`"botId"`)}
         FROM "artifacts"
         WHERE "spaceId" = ${actor.spaceId} AND "botId" IS NOT NULL AND "runId" IS NOT NULL
           AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
           AND "createdAt" >= ${previousStart} AND "createdAt" < ${end}
-        GROUP BY "botId"`);
+        GROUP BY GROUPING SETS (("botId"), ())`);
     case "ticket":
       return prisma.$queryRaw<CountRow[]>(Prisma.sql`
-        SELECT "assigneeBotId" AS "botId", ${counts(Prisma.sql`"completedAt"`)}
+        SELECT ${counts(Prisma.sql`id`, Prisma.sql`"completedAt"`, Prisma.sql`"assigneeBotId"`)}
         FROM "tickets"
         WHERE "spaceId" = ${actor.spaceId} AND "assigneeBotId" IS NOT NULL AND status = 'done'
           AND "completedAt" >= ${previousStart} AND "completedAt" < ${end}
-        GROUP BY "assigneeBotId"`);
-    // The caller's own runs: a teammate's chats in a shared Space stay theirs.
+        GROUP BY GROUPING SETS (("assigneeBotId"), ())`);
+    // The caller's own runs, as Activity lists them: a teammate's chats in a shared Space stay theirs.
     case "run":
       return prisma.$queryRaw<CountRow[]>(Prisma.sql`
-        SELECT "botId", ${counts(Prisma.sql`"completedAt"`)}
+        SELECT ${counts(Prisma.sql`id`, Prisma.sql`"completedAt"`, Prisma.sql`"botId"`)}
         FROM "runs"
         WHERE "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId} AND status = 'completed'
+          AND trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
           AND "completedAt" >= ${previousStart} AND "completedAt" < ${end}
-        GROUP BY "botId"`);
+        GROUP BY GROUPING SETS (("botId"), ())`);
   }
 }
 
+type RecentRow = { id: string; title: string; botId: string; groupId: string | null; at: Date };
+
+/** Each page and file once, at its latest delivery in the month; tickets complete once. */
 async function recentDeliveries(
   prisma: PrismaClient,
   actor: Actor,
@@ -83,29 +93,27 @@ async function recentDeliveries(
 ): Promise<RecentDelivery[]> {
   const take = RECENT_LIMIT;
   const [pages, files, tickets] = await Promise.all([
-    prisma.page.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId: { not: null },
-        versions: { some: { createdAt: { gte: start, lt: end } } },
-      },
-      select: { id: true, title: true, botId: true, groupId: true, updatedAt: true },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      take,
-    }),
-    prisma.artifact.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        botId: { not: null },
-        runId: { not: null },
-        mimeType: { notIn: HIDDEN_ARTIFACT_MIME_TYPES },
-        createdAt: { gte: start, lt: end },
-      },
-      select: { id: true, rootArtifactId: true, name: true, botId: true, createdAt: true },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take,
-    }),
+    prisma.$queryRaw<RecentRow[]>(Prisma.sql`
+      SELECT p.id, p.title, p."botId", p."groupId", MAX(v."createdAt") AS "at"
+      FROM "page_versions" v JOIN "pages" p ON p.id = v."pageId"
+      WHERE p."spaceId" = ${actor.spaceId} AND p."userId" = ${actor.userId}
+        AND p."botId" IS NOT NULL
+        AND v."createdAt" >= ${start} AND v."createdAt" < ${end}
+      GROUP BY p.id
+      ORDER BY "at" DESC, p.id DESC
+      LIMIT ${take}`),
+    prisma.$queryRaw<RecentRow[]>(Prisma.sql`
+      SELECT * FROM (
+        SELECT DISTINCT ON (COALESCE("rootArtifactId", id))
+          COALESCE("rootArtifactId", id) AS id, name AS title, "botId", "groupId", "createdAt" AS "at"
+        FROM "artifacts"
+        WHERE "spaceId" = ${actor.spaceId} AND "botId" IS NOT NULL AND "runId" IS NOT NULL
+          AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
+          AND "createdAt" >= ${start} AND "createdAt" < ${end}
+        ORDER BY COALESCE("rootArtifactId", id), "createdAt" DESC, version DESC
+      ) latest
+      ORDER BY "at" DESC, id DESC
+      LIMIT ${take}`),
     withTickets
       ? prisma.ticket.findMany({
           where: {
@@ -121,33 +129,21 @@ async function recentDeliveries(
       : [],
   ]);
   const items: RecentDelivery[] = [
-    ...pages.flatMap((page) =>
-      page.botId
-        ? [
-            {
-              kind: "page" as const,
-              id: page.id,
-              title: page.title,
-              botId: page.botId,
-              groupId: page.groupId,
-              at: page.updatedAt.toISOString(),
-            },
-          ]
-        : [],
-    ),
-    ...files.flatMap((file) =>
-      file.botId
-        ? [
-            {
-              kind: "file" as const,
-              id: file.rootArtifactId ?? file.id,
-              title: file.name,
-              botId: file.botId,
-              at: file.createdAt.toISOString(),
-            },
-          ]
-        : [],
-    ),
+    ...pages.map((page) => ({
+      kind: "page" as const,
+      id: page.id,
+      title: page.title,
+      botId: page.botId,
+      groupId: page.groupId,
+      at: page.at.toISOString(),
+    })),
+    ...files.map((file) => ({
+      kind: "file" as const,
+      id: file.id,
+      title: file.title,
+      botId: file.botId,
+      at: file.at.toISOString(),
+    })),
     ...tickets.flatMap((ticket) =>
       ticket.assigneeBotId && ticket.completedAt
         ? [
@@ -171,7 +167,8 @@ async function botRows(
   counted: Map<string, Partial<Record<DeliveryKind, number>>>,
 ): Promise<BotDeliveries[]> {
   const bots = await prisma.bot.findMany({
-    where: { spaceId, id: { in: [...counted.keys()] } },
+    // An archived bot's chat no longer opens; its deliveries still count in the totals.
+    where: { spaceId, id: { in: [...counted.keys()] }, archivedAt: null },
     select: { id: true, spaceId: true, spawnKey: true, name: true, color: true, avatarSet: true },
   });
   const rows = await Promise.all(
@@ -217,14 +214,11 @@ export async function marketingSummary(
   const totals: DeliveryTotal[] = kinds.map((kind, index) => {
     const rows = counted[index] ?? [];
     for (const row of rows) {
-      if (row.count === 0) continue;
+      if (row.total || !row.botId || row.count === 0) continue;
       perBot.set(row.botId, { ...perBot.get(row.botId), [kind]: row.count });
     }
-    return {
-      kind,
-      count: rows.reduce((sum, row) => sum + row.count, 0),
-      previous: rows.reduce((sum, row) => sum + row.previous, 0),
-    };
+    const total = rows.find((row) => row.total);
+    return { kind, count: total?.count ?? 0, previous: total?.previous ?? 0 };
   });
   return {
     month,

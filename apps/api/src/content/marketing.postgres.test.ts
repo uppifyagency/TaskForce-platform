@@ -129,7 +129,12 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     botId: string,
     name: string,
     createdAt: Date,
-    options: { runId?: string | null; mimeType?: string } = {},
+    options: {
+      runId?: string | null;
+      mimeType?: string;
+      versionOf?: { id: string };
+      version?: number;
+    } = {},
   ) {
     return system.artifact.create({
       data: {
@@ -143,16 +148,24 @@ describePostgres("marketing summary (PostgreSQL)", () => {
         hash: randomUUID(),
         storageKey: randomUUID(),
         createdAt,
+        rootArtifactId: options.versionOf?.id,
+        version: options.version,
       },
     });
   }
 
-  async function finishedRun(actor: Actor, botId: string, completedAt: Date, status = "completed") {
+  async function finishedRun(
+    actor: Actor,
+    botId: string,
+    completedAt: Date,
+    status = "completed",
+    trigger = "chat",
+  ) {
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });
     const ids = { userId: actor.userId, spaceId: actor.spaceId, botId, threadId: thread.id };
     const task = await system.task.create({ data: { ...ids, prompt: "fixture", status } });
     await system.run.create({
-      data: { ...ids, taskId: task.id, trigger: "chat", status, completedAt },
+      data: { ...ids, taskId: task.id, trigger, status, completedAt },
     });
   }
 
@@ -221,13 +234,13 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     const idle = await newBot(owner, "Idle");
     const stranger = await newBot(outsider, "Stranger");
 
-    // Pages: each save counts, and only the person's own pages.
+    // Pages: each page once however often it was saved, and only the person's own pages.
     const brief = await page(owner, writer.id, "Launch brief", [MONTH_BEFORE, IN_MONTH, IN_MONTH]);
     await page(owner, designer.id, "Marketing", [IN_MONTH], "marketing");
     await page(partner, writer.id, "Partner notes", [IN_MONTH]);
     await page(outsider, stranger.id, "Elsewhere", [IN_MONTH]);
 
-    // Files: a run's attachments, every version; uploads and step screenshots are not deliveries.
+    // Files: a run's attachments; uploads and step screenshots are not deliveries.
     const poster = await file(owner, designer.id, "poster.png", IN_MONTH);
     await file(partner, designer.id, "flyer.png", IN_MONTH);
     await file(owner, designer.id, "old.png", MONTH_BEFORE);
@@ -274,20 +287,12 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     expect(seen.status).toBe(200);
     expect(seen.json.month).toBe(MONTH);
     expect(seen.json.deliveries.totals).toEqual([
-      { kind: "page", count: 3, previous: 1 },
+      { kind: "page", count: 2, previous: 1 },
       { kind: "file", count: 2, previous: 1 },
       { kind: "ticket", count: 1, previous: 0 },
       { kind: "run", count: 1, previous: 1 },
     ]);
     expect(seen.json.deliveries.bots).toEqual([
-      {
-        botId: writer.id,
-        name: "Writer",
-        color: writer.color,
-        avatarSet: expect.any(String),
-        role: null,
-        counts: { page: 2, ticket: 1, run: 1 },
-      },
       {
         botId: designer.id,
         name: "Designer",
@@ -295,6 +300,14 @@ describePostgres("marketing summary (PostgreSQL)", () => {
         avatarSet: expect.any(String),
         role: null,
         counts: { page: 1, file: 2 },
+      },
+      {
+        botId: writer.id,
+        name: "Writer",
+        color: writer.color,
+        avatarSet: expect.any(String),
+        role: null,
+        counts: { page: 1, ticket: 1, run: 1 },
       },
     ]);
     expect(seen.json.deliveries.bots.map((bot) => bot.botId)).not.toContain(idle.id);
@@ -368,5 +381,67 @@ describePostgres("marketing summary (PostgreSQL)", () => {
       count: 1,
       previous: 0,
     });
+  });
+  it("counts only the runs the person sees in Activity", async () => {
+    const actor = await person("runs");
+    const bot = await newBot(actor, "Runner");
+    await finishedRun(actor, bot.id, IN_MONTH);
+    await finishedRun(actor, bot.id, IN_MONTH, "completed", "routine");
+    for (const hidden of ["helper", "helper_result", "tickets"])
+      await finishedRun(actor, bot.id, IN_MONTH, "completed", hidden);
+    const seen = await summary(handlerWith([]), actor);
+    expect(seen.json.deliveries.totals.find((total) => total.kind === "run")?.count).toBe(2);
+    expect(seen.json.deliveries.bots[0]?.counts.run).toBe(2);
+  });
+
+  it("counts pages and files once each, however often they were saved", async () => {
+    const actor = await person("distinct");
+    const bot = await newBot(actor, "Saver");
+    await page(actor, bot.id, "Brief", [MONTH_BEFORE, IN_MONTH, IN_MONTH, IN_MONTH]);
+    const first = await file(actor, bot.id, "report.pdf", MONTH_BEFORE);
+    for (let version = 2; version <= 12; version++)
+      await file(actor, bot.id, "report.pdf", IN_MONTH, { versionOf: first, version });
+    const seen = await summary(handlerWith([]), actor);
+    expect(seen.json.deliveries.totals).toEqual([
+      { kind: "page", count: 1, previous: 1 },
+      { kind: "file", count: 1, previous: 1 },
+      { kind: "run", count: 0, previous: 0 },
+    ]);
+    expect(seen.json.deliveries.bots[0]?.counts).toEqual({ page: 1, file: 1 });
+  });
+
+  it("lists each page and file once in Recent, at its latest delivery in the month", async () => {
+    const actor = await person("recent");
+    const bot = await newBot(actor, "Maker");
+    const lateJune = new Date("2025-06-28T12:00:00Z");
+    const brief = await page(actor, bot.id, "Brief", [IN_MONTH, lateJune, MONTH_AFTER]);
+    const other = await page(actor, bot.id, "Other", [new Date("2025-06-10T12:00:00Z")]);
+    const first = await file(actor, bot.id, "report.pdf", new Date("2025-06-01T12:00:00Z"));
+    for (let version = 2; version <= 11; version++)
+      await file(actor, bot.id, "report.pdf", new Date(`2025-06-${10 + version}T12:00:00Z`), {
+        versionOf: first,
+        version,
+      });
+    const seen = await summary(handlerWith([]), actor);
+    expect(seen.json.deliveries.recent.map((item) => [item.kind, item.id, item.at])).toEqual([
+      ["page", brief.id, lateJune.toISOString()],
+      ["file", first.id, "2025-06-21T12:00:00.000Z"],
+      ["page", other.id, "2025-06-10T12:00:00.000Z"],
+    ]);
+  });
+
+  it("counts an archived bot's deliveries but leaves the bot out of the list", async () => {
+    const actor = await person("archived");
+    const bot = await newBot(actor, "Retired");
+    await file(actor, bot.id, "poster.png", IN_MONTH);
+    await finishedRun(actor, bot.id, IN_MONTH);
+    await system.bot.update({ where: { id: bot.id }, data: { archivedAt: new Date() } });
+    const seen = await summary(handlerWith([]), actor);
+    expect(seen.json.deliveries.totals).toEqual([
+      { kind: "page", count: 0, previous: 0 },
+      { kind: "file", count: 1, previous: 0 },
+      { kind: "run", count: 1, previous: 0 },
+    ]);
+    expect(seen.json.deliveries.bots).toEqual([]);
   });
 });
