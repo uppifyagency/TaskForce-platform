@@ -6,6 +6,7 @@ import { SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSpaceQueries } from "../../../lib/query/query";
+import { useEventListener } from "../../../lib/use-event-listener";
 import { ConnectorIcon } from "../../plugins/parts";
 import { AppConnectCard } from "../../shell/chat/message-cards";
 
@@ -18,6 +19,8 @@ export function MarketingSources() {
   const metricsQuery = useQuery(
     queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
   );
+  // A popup can return focus without changing the visibility of this page.
+  useEventListener(window, "focus", () => void metricsQuery.refetch({ cancelRefetch: false }));
   // A card stays while its connect runs, even if a read in between no longer offers it.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
   const metrics = metricsQuery.data;

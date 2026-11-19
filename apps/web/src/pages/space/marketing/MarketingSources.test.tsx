@@ -2,7 +2,7 @@
 
 import type { ConnectionCatalogItem, MarketingMetrics } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -146,30 +146,23 @@ it("keeps a card whose connect is running when the read on return no longer offe
   calls.metrics.mockResolvedValueOnce(metrics({ offers: [{ capability: "ads", item: ADS }] }));
   calls.metrics.mockResolvedValue(metrics({ sources: [ADS_SOURCE] }));
   const card = () => host.querySelector('[role="group"]');
-  try {
-    await show();
-    await vi.waitFor(() => expect(card()).not.toBeNull());
-    await act(async () => card()?.querySelector("button")?.click());
-    await vi.waitFor(() => expect(calls.complete).toHaveBeenCalled());
+  await show();
+  await vi.waitFor(() => expect(card()).not.toBeNull());
+  await act(async () => card()?.querySelector("button")?.click());
+  await vi.waitFor(() => expect(calls.complete).toHaveBeenCalled());
 
-    // Back from the sign-in popup: the page regains focus and reads again before the app reports.
-    await act(async () => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-    });
-    await vi.waitFor(() =>
-      expect(host.querySelector('[data-testid="marketing-source-c-ads"]')).not.toBeNull(),
-    );
+  // Back from the sign-in popup: the page regains focus and reads again before the app reports.
+  await act(async () => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="marketing-source-c-ads"]')).not.toBeNull(),
+  );
 
-    expect(card()?.querySelector("button")?.textContent).toBe("Waiting…");
-    const [, options] = calls.complete.mock.calls[0] as unknown as [
-      unknown,
-      { signal: AbortSignal },
-    ];
-    expect(options.signal.aborted).toBe(false);
-    await act(async () => connected.resolve({ status: "connected" }));
-    await vi.waitFor(() => expect(card()).toBeNull());
-  } finally {
-    focusManager.setFocused(undefined);
-  }
+  expect(card()?.querySelector("button")?.textContent).toBe("Waiting…");
+  const [, options] = calls.complete.mock.calls[0] as unknown as [unknown, { signal: AbortSignal }];
+  expect(options.signal.aborted).toBe(false);
+  await act(async () => connected.resolve({ status: "connected" }));
+  await vi.waitFor(() => expect(card()).toBeNull());
 });
