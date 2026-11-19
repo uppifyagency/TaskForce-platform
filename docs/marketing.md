@@ -1,7 +1,8 @@
 # Marketing
 
 Marketing shows the marketing apps you connected and what your bots delivered in a month. Open it
-from **Marketing** in the account menu on the web, and in Settings on mobile.
+from **Marketing**, next to Board and Artifacts: in the account menu on the web, and in Settings on
+mobile.
 
 ## Apps
 

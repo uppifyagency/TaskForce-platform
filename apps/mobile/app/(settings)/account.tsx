@@ -242,11 +242,6 @@ export default function Account() {
       href: "/artifacts",
       icon: { ios: "folder", android: "folder-outline" },
     },
-    {
-      title: t`Marketing`,
-      href: "/marketing",
-      icon: { ios: "megaphone", android: "megaphone-outline" },
-    },
     ...(hasLab(me?.labs, "board")
       ? [
           {
@@ -256,6 +251,11 @@ export default function Account() {
           } as const,
         ]
       : []),
+    {
+      title: t`Marketing`,
+      href: "/marketing",
+      icon: { ios: "megaphone", android: "megaphone-outline" },
+    },
   ];
 
   return (

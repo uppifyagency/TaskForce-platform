@@ -142,11 +142,11 @@ it("opens integrations and keeps the existing account actions and links", async 
   expect(onIntegrations).toHaveBeenCalledOnce();
   const menu = document.querySelector('[data-slot="popover-content"]')!;
   expect([...menu.querySelectorAll("button, a")].map((row) => row.textContent)).toEqual([
-    "Marketing",
     "Settings",
     "Skills",
     "Artifacts",
     "Board",
+    "Marketing",
     "Docs",
     "Log out",
   ]);
@@ -164,11 +164,15 @@ it("opens Marketing from the account menu", async () => {
   await act(async () => marketing.click());
   expect(onMarketing).toHaveBeenCalledOnce();
 });
-it("omits Board when unavailable", async () => {
+it("omits Board when unavailable and keeps Marketing after Artifacts", async () => {
   await render();
-  expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Board",
-  );
+  const menu = document.querySelector('[data-slot="popover-content"]')!;
+  expect(menu.textContent).not.toContain("Board");
+  const rows = [...menu.querySelectorAll("button, a")].map((row) => row.textContent);
+  expect(rows.slice(rows.indexOf("Artifacts"), rows.indexOf("Artifacts") + 2)).toEqual([
+    "Artifacts",
+    "Marketing",
+  ]);
 });
 
 it("falls back when app artwork fails and accepts replacement artwork", async () => {
@@ -309,14 +313,14 @@ async function openOrganizations() {
 
 it("shows the active organization as one row, even when it is the only one", async () => {
   const rows = await renderOrganizations([personal]);
-  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Marketing"]);
+  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Settings"]);
 });
 
 it("lists organizations in a submenu with the active one checked, then New organization", async () => {
   const onSwitch = vi.fn();
   const onCreate = vi.fn();
   const rows = await renderOrganizations([personal, work], onSwitch, onCreate);
-  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Marketing"]);
+  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Settings"]);
   const items = await openOrganizations();
   expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work", "New organization"]);
   expect(items[0]!.getAttribute("aria-current")).toBe("true");
