@@ -18,7 +18,7 @@ fills every block with example figures so you can see how it reads:
 - The example is the same every time you open the same month, and different from month to month.
   It names real apps from the catalog, but none of its numbers come from them.
 
-Apps you already connected for ads or CRM are listed under **Apps** with their state. For now every
+Under **Apps**, each ads or CRM account connected in this Space appears with its connection name and state. Changing the month updates the figures without refreshing these connections. For now every
 app reads **Not read yet**. Without an app integration set up on the server, the connect cards and
 the list are left out, and the example figures still show.
 

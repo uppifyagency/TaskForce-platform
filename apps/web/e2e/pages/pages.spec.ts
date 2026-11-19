@@ -172,8 +172,10 @@ test("the account menu opens the marketing section, which counts and links a bot
     connected: false,
     noAuth: false,
   });
-  await page.route("**/rpc/marketing/metrics", (route) =>
-    route.fulfill({
+  let catalogReads = 0;
+  await page.route("**/rpc/marketing/metrics", (route) => {
+    catalogReads++;
+    return route.fulfill({
       json: {
         json: {
           month: "2026-11",
@@ -190,21 +192,24 @@ test("the account menu opens the marketing section, which counts and links a bot
             },
           ],
           offers: [{ capability: "ads", item: app("ads-app", "Example Ads") }],
-          example: false,
           apps: [],
-          ads: null,
-          contacts: null,
-          deals: null,
         },
       },
-    }),
-  );
+    });
+  });
   await page.reload();
   const sources = page.getByTestId("marketing-sources");
   await expect(sources.getByRole("group", { name: "Example Ads connection" })).toBeVisible();
   await expect(sources.getByRole("button", { name: "Connect" })).toBeVisible();
   await expect(page.getByTestId("marketing-source-connection-crm")).toContainText("Not read yet");
   await captureScreenshot(page, testInfo, "marketing-apps");
+  const before = catalogReads;
+  const spend = page.getByTestId("marketing-tile-spend");
+  const thisMonth = await spend.textContent();
+  await page.getByTestId("marketing-month").click();
+  await page.getByRole("option").nth(1).click();
+  await expect.poll(() => spend.textContent()).not.toBe(thisMonth);
+  expect(catalogReads).toBe(before);
   await page.unroute("**/rpc/marketing/metrics");
 
   await page.goto(`/app/${botId}`);

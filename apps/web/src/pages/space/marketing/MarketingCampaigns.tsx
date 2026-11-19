@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AdRow, AdTotals, MarketingApp, MarketingMetrics } from "@rakazo/contracts";
+import type { AdRow, AdTotals, MarketingApp, MarketingFigures } from "@rakazo/contracts";
 import { costPerResult, formatCount, formatMoney, majorUnits } from "@rakazo/contracts";
 import { useMemo } from "react";
 import { DailyChart } from "./DailyChart";
@@ -21,7 +21,7 @@ export function MarketingCampaigns({
   apps,
   example,
 }: {
-  ads: NonNullable<MarketingMetrics["ads"]>;
+  ads: NonNullable<MarketingFigures["ads"]>;
   apps: MarketingApp[];
   example: boolean;
 }) {

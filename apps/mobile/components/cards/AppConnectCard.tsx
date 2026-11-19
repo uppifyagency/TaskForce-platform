@@ -14,13 +14,17 @@ import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { NativeActionButton } from "../native/native-action-button";
 
-/** In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does. */
+/**
+ * In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does.
+ * `onConnectingChange` says when a connect starts and ends, so a list can keep the card meanwhile.
+ */
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
   onConnected,
+  onConnectingChange,
   accessibilityActions,
   onAccessibilityAction,
 }: {
@@ -29,6 +33,7 @@ export function AppConnectCard({
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
   onConnected?: () => void;
+  onConnectingChange?: (connecting: boolean) => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -50,6 +55,7 @@ export function AppConnectCard({
     const controller = new AbortController();
     connectionAttempt.current = controller;
     setBusy(true);
+    onConnectingChange?.(true);
     setError(null);
     try {
       const started = await rpc(
@@ -89,6 +95,7 @@ export function AppConnectCard({
       if (connectionAttempt.current === controller) {
         connectionAttempt.current = null;
         setBusy(false);
+        onConnectingChange?.(false);
       }
     }
   }
@@ -115,9 +122,14 @@ export function AppConnectCard({
           >
             {view.title}
           </Text>
-          <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }} numberOfLines={1}>
-            {view.description}
-          </Text>
+          {view.description ? (
+            <Text
+              style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
+              numberOfLines={1}
+            >
+              {view.description}
+            </Text>
+          ) : null}
         </View>
         {view.showAuthorize && !readOnly ? (
           <NativeActionButton

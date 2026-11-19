@@ -1,6 +1,24 @@
 import { plural, t } from "@lingui/core/macro";
-import type { BotDeliveries, ContactSourceKind, RecentDelivery } from "@rakazo/contracts";
+import type {
+  BotDeliveries,
+  ContactSourceKind,
+  RecentDelivery,
+  RpcOutput,
+} from "@rakazo/contracts";
 import type { Href } from "expo-router";
+import { queryClient, rpcQuery } from "../query/query";
+
+/** Keep the current month's view mounted while the requested month loads in this Space. */
+export function monthlyMarketingQuery<P extends "marketing/summary" | "marketing/figures">(
+  procedure: P,
+  month?: string,
+) {
+  const current = rpcQuery(procedure, {});
+  return {
+    ...rpcQuery(procedure, month ? { month } : {}),
+    placeholderData: (): RpcOutput<P> | undefined => queryClient.getQueryData(current.queryKey),
+  };
+}
 
 /** A bot's month, one part per kind it delivered, such as ["3 pages", "1 file"]. */
 export function botCountParts({ counts }: BotDeliveries): string[] {

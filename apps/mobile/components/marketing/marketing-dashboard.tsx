@@ -1,12 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { AdRow, AdTotals, MarketingMetrics } from "@rakazo/contracts";
+import type { AdRow, AdTotals } from "@rakazo/contracts";
 import { costPerResult, formatCount, formatMoney, monthLabel } from "@rakazo/contracts";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { withAlpha } from "../../lib/appearance/ripple";
-import { sourceKindLabel } from "../../lib/marketing/marketing";
+import { monthlyMarketingQuery, sourceKindLabel } from "../../lib/marketing/marketing";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -19,12 +19,14 @@ import { MarketingSources } from "./marketing-sources";
  */
 export function MarketingDashboard({ month, locale }: { month?: string; locale: string }) {
   const { t } = useLingui();
-  const query = useScreenQuery(rpcQuery("marketing/metrics", month ? { month } : {}));
+  const query = useScreenQuery(monthlyMarketingQuery("marketing/figures", month));
+  const catalog = useScreenQuery(rpcQuery("marketing/metrics", {}));
   const styles = useThemedStyles(createStyles);
   const metrics = query.data;
   if (!metrics) return null;
-  const { example, apps, ads, contacts, deals } = metrics;
-  const appName = (app: string | null) => apps.find((entry) => entry.app === app)?.name;
+  const { example, ads, contacts, deals } = metrics;
+  const appName = (app: string | null) =>
+    catalog.data?.apps.find((entry) => entry.app === app)?.name;
   const notMeasured = t`Not measured`;
   const money = (value: number | null, currency: string | null) =>
     value === null || currency === null
@@ -35,7 +37,9 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
   const before = (value: string | null) =>
     value === null ? notMeasured : t`${value} the month before`;
   const mark = example ? <ExampleMark /> : undefined;
-  const sources = <MarketingSources metrics={metrics} onConnected={() => void query.refetch()} />;
+  const sources = (
+    <MarketingSources metrics={catalog.data} onConnected={() => void catalog.refetch()} />
+  );
   const channelRow = (row: AdRow) => (
     <SettingsRow
       key={`${row.connectionId}:${row.id}`}

@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { appConnectedInput, waitForConnection } from "@rakazo/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
+import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
@@ -134,19 +134,26 @@ function OnboardingFocusOptionLabel({
   }
 }
 
-/** In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does. */
+/**
+ * In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does.
+ * `onConnectingChange` says when a connect starts and ends, so a list can keep the card meanwhile.
+ */
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
   onConnected,
+  onConnectingChange,
+  className,
 }: {
   botId?: string;
   threadId?: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
   onConnected?: () => void;
+  onConnectingChange?: (connecting: boolean) => void;
+  className?: string;
 }) {
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);
@@ -161,6 +168,7 @@ export function AppConnectCard({
     const controller = new AbortController();
     connectionAttempt.current = controller;
     setBusy(true);
+    onConnectingChange?.(true);
     setError(null);
     try {
       const started = await rpc.connections.begin({
@@ -195,6 +203,7 @@ export function AppConnectCard({
       if (connectionAttempt.current === controller) {
         connectionAttempt.current = null;
         setBusy(false);
+        onConnectingChange?.(false);
       }
     }
   }
@@ -202,7 +211,7 @@ export function AppConnectCard({
     <BuiCard
       role="group"
       aria-label={t`${block.name} connection`}
-      className="w-full max-w-[440px] px-4 py-3.5"
+      className={cn("w-full max-w-[440px] px-4 py-3.5", className)}
     >
       <div className="flex items-center gap-3.5">
         {block.logo ? (
@@ -218,9 +227,11 @@ export function AppConnectCard({
         )}
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg font-medium text-foreground">{block.name}</span>
-          <span className="block truncate text-body-sm text-muted-foreground">
-            {block.description}
-          </span>
+          {block.description ? (
+            <span className="block truncate text-body-sm text-muted-foreground">
+              {block.description}
+            </span>
+          ) : null}
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />

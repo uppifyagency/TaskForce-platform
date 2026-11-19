@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router-test-support.js";
 
@@ -43,7 +43,11 @@ function metricsClient({
   rows?: Row[];
 }) {
   const reads: unknown[] = [];
-  const provider = { describe: () => ({ id: "apps" }), catalog: async () => catalog };
+  const provider = {
+    describe: () => ({ id: "apps" }),
+    catalog: vi.fn(async () => catalog),
+    listReconnectRefs: vi.fn(async () => []),
+  };
   const prisma = {
     user: { findUnique: async () => ({ timezone: "UTC" }) },
     connection: {
@@ -67,7 +71,7 @@ function metricsClient({
     } as unknown as RouterDeps),
     { context: { actor: ACTOR } as never },
   );
-  return { client, reads };
+  return { client, reads, provider };
 }
 
 describe("marketing.metrics", () => {
@@ -79,14 +83,19 @@ describe("marketing.metrics", () => {
     expect(metrics.sources).toEqual([]);
     expect(metrics.offers).toEqual([]);
     expect(reads).toEqual([]);
-    expect(metrics.example).toBe(true);
+
     expect(metrics.apps).toEqual([]);
   });
 
   it("marks the figures as an example and names their apps from the catalog", async () => {
-    const { client } = metricsClient({});
-
-    const metrics = await client.marketing.metrics({ month: "2026-03" });
+    const { client, provider } = metricsClient({});
+    const catalog = await client.marketing.metrics({});
+    const metrics = await client.marketing.figures({ month: "2026-03" });
+    const february = await client.marketing.figures({ month: "2026-02" });
+    expect(february.ads?.days).toHaveLength(28);
+    expect(february.ads?.totals).not.toEqual(metrics.ads?.totals);
+    expect(provider.catalog).toHaveBeenCalledTimes(1);
+    expect(provider.listReconnectRefs).toHaveBeenCalledTimes(1);
 
     expect(metrics.example).toBe(true);
     expect(metrics.ads?.channels.map((row) => row.app)).toEqual(["metaads", "googleads"]);
@@ -101,7 +110,7 @@ describe("marketing.metrics", () => {
       "won",
       "lost",
     ]);
-    expect(metrics.apps).toEqual([
+    expect(catalog.apps).toEqual([
       { app: "metaads", name: "Ads One", logo: "https://logos.example.test/metaads.png" },
       { app: "googleads", name: "Ads Two", logo: "https://logos.example.test/googleads.png" },
       { app: "hubspot", name: "CRM One", logo: "https://logos.example.test/hubspot.png" },
@@ -144,7 +153,7 @@ describe("marketing.metrics", () => {
         connectionId: "c-ads",
         connectorId: "apps",
         app: "googleads",
-        name: "Ads Two",
+        name: "Work ads",
         logo: "https://logos.example.test/googleads.png",
         domains: [],
         state: { kind: "not_measured", reason: "never_read" },
@@ -167,14 +176,34 @@ describe("marketing.metrics", () => {
     expect(metrics.offers).toEqual([]);
   });
 
-  it("does not offer an app the provider already reports connected", async () => {
+  it("offers an app the provider has connected for the person in another Space", async () => {
     const { client } = metricsClient({
       catalog: [app("metaads", "Ads One", true), app("hubspot", "CRM One")],
     });
 
     const metrics = await client.marketing.metrics({});
 
-    expect(metrics.offers.map((offer) => offer.capability)).toEqual(["crm"]);
+    expect(metrics.sources).toEqual([]);
+    expect(metrics.offers.map((offer) => [offer.capability, offer.item.connected])).toEqual([
+      ["ads", false],
+      ["crm", false],
+    ]);
+  });
+
+  it("tells two accounts of one app apart by their own names", async () => {
+    const { client } = metricsClient({
+      rows: [
+        { id: "c-1", connectorId: "apps", provider: "hubspot", displayName: "Shop CRM" },
+        { id: "c-2", connectorId: "apps", provider: "hubspot", displayName: "Agency CRM" },
+      ],
+    });
+
+    const metrics = await client.marketing.metrics({});
+
+    expect(metrics.sources.map((source) => [source.name, source.logo])).toEqual([
+      ["Shop CRM", "https://logos.example.test/hubspot.png"],
+      ["Agency CRM", "https://logos.example.test/hubspot.png"],
+    ]);
   });
 
   it("keeps a source the catalog no longer lists, under its own name", async () => {

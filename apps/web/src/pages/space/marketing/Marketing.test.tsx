@@ -3,10 +3,12 @@
 import type {
   AdRow,
   ConnectionCatalogItem,
+  MarketingFigures,
   MarketingMetrics,
   MarketingSummary,
 } from "@rakazo/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { deferred } from "@rakazo/core/test-async";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,15 +16,19 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
+  figures: vi.fn(),
   summary: vi.fn(),
   metrics: vi.fn(),
-  begin: vi.fn(async () => ({ connectionId: "connection", authorizationUrl: null })),
+  begin: vi.fn(async () => ({
+    connectionId: "connection",
+    authorizationUrl: null as string | null,
+  })),
   complete: vi.fn(async () => ({ status: "connected" })),
   appConnected: vi.fn(),
 }));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
-    marketing: { summary: calls.summary, metrics: calls.metrics },
+    marketing: { figures: calls.figures, summary: calls.summary, metrics: calls.metrics },
     connections: { begin: calls.begin, complete: calls.complete },
     onboarding: { appConnected: calls.appConnected },
   };
@@ -72,6 +78,16 @@ function row(id: string, name: string): AdRow {
   };
 }
 
+const ADS_SOURCE: MarketingMetrics["sources"][number] = {
+  connectionId: "c-ads",
+  connectorId: "apps",
+  app: "metaads",
+  name: "Ads One",
+  logo: null,
+  domains: [],
+  state: { kind: "not_measured", reason: "never_read" },
+};
+
 const SUMMARY: MarketingSummary = {
   month: "2026-11",
   currentMonth: "2026-11",
@@ -83,7 +99,9 @@ const SUMMARY: MarketingSummary = {
   page: null,
 };
 
-function metrics(parts: Partial<MarketingMetrics> = {}): MarketingMetrics {
+function metrics(
+  parts: Partial<MarketingMetrics & MarketingFigures> = {},
+): MarketingMetrics & MarketingFigures {
   return {
     month: "2026-11",
     currentMonth: "2026-11",
@@ -132,6 +150,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  calls.figures.mockResolvedValue(metrics());
   calls.summary.mockResolvedValue(SUMMARY);
 });
 
@@ -204,7 +223,7 @@ it("shows the figures in the person's locale and the row's currency", async () =
 });
 
 it("shows a figure nobody measured as not measured, never as zero", async () => {
-  calls.metrics.mockResolvedValue(
+  calls.figures.mockResolvedValue(
     metrics({
       contacts: { total: null, added: null, previousAdded: null, sources: [], days: [] },
       deals: {
@@ -223,7 +242,7 @@ it("shows a figure nobody measured as not measured, never as zero", async () => 
 });
 
 it("drops the example mark once the figures are the person's own", async () => {
-  calls.metrics.mockResolvedValue(metrics({ example: false }));
+  calls.figures.mockResolvedValue(metrics({ example: false }));
 
   await show();
   await vi.waitFor(() => expect(find("marketing-campaigns")).not.toBeNull());
@@ -276,4 +295,43 @@ it("leaves the apps list out when nothing is connected or offered", async () => 
   await vi.waitFor(() => expect(find("marketing-example")).not.toBeNull());
 
   expect(find("marketing-sources")).toBeNull();
+});
+
+it("keeps a card whose connect is running when the read on return no longer offers it", async () => {
+  const connected = deferred<{ status: string }>();
+  calls.begin.mockResolvedValueOnce({
+    connectionId: "connection",
+    authorizationUrl: "https://apps.example.test/authorize",
+  });
+  calls.complete.mockImplementationOnce(() => connected.promise);
+  vi.spyOn(window, "open").mockReturnValue(null);
+  calls.metrics.mockResolvedValueOnce(metrics({ offers: [{ capability: "ads", item: ADS }] }));
+  calls.metrics.mockResolvedValue(metrics({ sources: [ADS_SOURCE] }));
+  const card = () => find("marketing-example")?.querySelector('[role="group"]') ?? null;
+  try {
+    await show();
+    await vi.waitFor(() => expect(card()).not.toBeNull());
+    await act(async () => card()?.querySelector("button")?.click());
+    await vi.waitFor(() => expect(calls.complete).toHaveBeenCalled());
+
+    // Back from the sign-in popup: the page regains focus and reads again before the app reports.
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-testid="marketing-source-c-ads"]')).not.toBeNull(),
+    );
+
+    expect(card()?.querySelector("button")?.textContent).toBe("Waiting…");
+    const [, options] = calls.complete.mock.calls[0] as unknown as [
+      unknown,
+      { signal: AbortSignal },
+    ];
+    expect(options.signal.aborted).toBe(false);
+    await act(async () => connected.resolve({ status: "connected" }));
+    await vi.waitFor(() => expect(card()).toBeNull());
+  } finally {
+    focusManager.setFocused(undefined);
+  }
 });

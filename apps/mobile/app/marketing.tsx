@@ -15,9 +15,12 @@ import { mobileTokens } from "../lib/appearance/appearance";
 import { dateLocaleForUi, useUiLocale } from "../lib/i18n/i18n";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useSideInsets } from "../lib/layout/side-insets";
-import { botCountParts, recentDestination } from "../lib/marketing/marketing";
+import {
+  botCountParts,
+  monthlyMarketingQuery,
+  recentDestination,
+} from "../lib/marketing/marketing";
 import { native, useThemedStyles } from "../lib/native/native";
-import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { createSettingsPageStyles } from "../lib/settings/settings-page-styles";
 
@@ -30,7 +33,7 @@ export default function MarketingScreen() {
   const local = useThemedStyles(createStyles);
   const locale = dateLocaleForUi(useUiLocale());
   const [month, setMonth] = useState<string>();
-  const query = useScreenQuery(rpcQuery("marketing/summary", month ? { month } : {}));
+  const query = useScreenQuery(monthlyMarketingQuery("marketing/summary", month));
   useSpaceChanges("runs", query.refetch, useIsFocused());
   const summary = query.data;
   const kinds: Record<DeliveryKind, string> = {

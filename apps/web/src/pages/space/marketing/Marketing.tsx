@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MarketingMetrics } from "@rakazo/contracts";
+import type { MarketingFigures, MarketingMetrics } from "@rakazo/contracts";
 import { monthLabel, pickableMonths } from "@rakazo/contracts";
 import { Button, buttonVariants, OptionSelect } from "@rakazo/ui-web";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -28,13 +28,14 @@ export function MarketingPage() {
     ...queries.marketing.summary.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
-  const metricsQuery = useQuery({
-    ...queries.marketing.metrics.queryOptions({ input }),
+  const figuresQuery = useQuery({
+    ...queries.marketing.figures.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
+  const appsQuery = useQuery(queries.marketing.metrics.queryOptions({ input: {} }));
   const summary = summaryQuery.data;
-  const metrics = metricsQuery.data;
-  const failure = summaryQuery.error ?? metricsQuery.error;
+  const figures = figuresQuery.data;
+  const failure = summaryQuery.error ?? figuresQuery.error ?? appsQuery.error;
   const error = failure ? errorText(failure) : "";
   const pagePath = summary?.page ? pageInChatPath(summary.page) : null;
   const monthName = summary ? monthLabel(summary.month, i18n.locale || "en") : "";
@@ -87,11 +88,12 @@ export function MarketingPage() {
                 {summary.page.title}
               </Button>
             ) : null}
-            {metrics ? (
+            {figures ? (
               <Dashboard
-                metrics={metrics}
-                monthName={monthName}
-                onConnected={() => void metricsQuery.refetch()}
+                figures={figures}
+                catalog={appsQuery.data}
+                monthName={monthLabel(figures.month, i18n.locale || "en")}
+                onConnected={() => void appsQuery.refetch()}
               />
             ) : null}
             <MarketingDeliveries
@@ -107,16 +109,19 @@ export function MarketingPage() {
 }
 
 function Dashboard({
-  metrics,
+  figures,
   monthName,
+  catalog,
   onConnected,
 }: {
-  metrics: MarketingMetrics;
+  figures: MarketingFigures;
+  catalog: MarketingMetrics | undefined;
   monthName: string;
   onConnected: () => void;
 }) {
-  const { example, apps, ads, contacts, deals } = metrics;
-  const sources = <MarketingSources metrics={metrics} onConnected={onConnected} />;
+  const { example, ads, contacts, deals } = figures;
+  const apps = catalog?.apps ?? [];
+  const sources = <MarketingSources metrics={catalog} onConnected={onConnected} />;
   return (
     <>
       {example ? <MarketingExample>{sources}</MarketingExample> : sources}

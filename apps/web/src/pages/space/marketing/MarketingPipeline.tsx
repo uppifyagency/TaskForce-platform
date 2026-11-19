@@ -1,10 +1,10 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { DealStage, MarketingMetrics } from "@rakazo/contracts";
+import type { DealStage, MarketingFigures } from "@rakazo/contracts";
 import { formatCount, formatMoney } from "@rakazo/contracts";
 import { MarketingBlock, NotMeasured, Tile, TileGrid } from "./marketing-parts";
 
-type Deals = NonNullable<MarketingMetrics["deals"]>;
+type Deals = NonNullable<MarketingFigures["deals"]>;
 type Outcome = Deals["period"][number]["outcome"];
 
 /** Deals in each stage of each pipeline, and what the month created, won and lost. */

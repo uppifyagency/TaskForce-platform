@@ -151,18 +151,38 @@ export const MarketingAppSchema = z.strictObject({
 });
 export type MarketingApp = z.infer<typeof MarketingAppSchema>;
 
-/** The person's own marketing apps and figures; a teammate sees theirs, not these. */
+/** The person's own marketing apps in this Space. */
 export const MarketingMetricsSchema = z.object({
   month: MonthSchema,
   currentMonth: MonthSchema,
   sources: z.array(MarketingSourceSchema),
   offers: z.array(MarketingOfferSchema),
-  /** The figures are an example, not the person's data: no connected app measured them. */
-  example: z.boolean(),
   /** Names and logos for the apps the figures name; an app missing here shows without one. */
   apps: z.array(MarketingAppSchema),
+});
+export type MarketingMetrics = z.infer<typeof MarketingMetricsSchema>;
+
+export const MarketingFiguresSchema = z.object({
+  month: MonthSchema,
+  currentMonth: MonthSchema,
+  /** The figures are an example, not the person's data: no connected app measured them. */
+  example: z.boolean(),
   ads: MarketingAdsSchema.nullable(),
   contacts: MarketingContactsSchema.nullable(),
   deals: MarketingDealsSchema.nullable(),
 });
-export type MarketingMetrics = z.infer<typeof MarketingMetricsSchema>;
+export type MarketingFigures = z.infer<typeof MarketingFiguresSchema>;
+
+/**
+ * The offers to show: those read, plus any whose connect is still running though a later read no
+ * longer offers it, so its card stays until the connect ends.
+ */
+export function offersWhileConnecting(
+  read: MarketingOffer[],
+  connecting: MarketingOffer[],
+): MarketingOffer[] {
+  return [
+    ...read,
+    ...connecting.filter((held) => !read.some((offer) => offer.capability === held.capability)),
+  ];
+}

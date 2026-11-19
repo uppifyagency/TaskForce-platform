@@ -1,40 +1,56 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MarketingMetrics, MarketingSource } from "@rakazo/contracts";
+import type { MarketingMetrics, MarketingOffer, MarketingSource } from "@rakazo/contracts";
+import { offersWhileConnecting } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { AppConnectCard } from "../cards/AppConnectCard";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
-/** The person's marketing apps, and a card for each kind still to connect. */
+/**
+ * The person's marketing apps, and a card for each kind still to connect. The apps do not depend
+ * on the month, so the read is not keyed by it.
+ */
 export function MarketingSources({
   metrics,
   onConnected,
 }: {
-  metrics: MarketingMetrics;
+  metrics: MarketingMetrics | undefined;
   onConnected: () => void;
 }) {
   const { t } = useLingui();
-  if (metrics.sources.length === 0 && metrics.offers.length === 0) return null;
+  // A card stays while its connect runs, even if the read on return from the browser no longer
+  // offers it: unmounting would abort the connect before it reports back.
+  const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
+  const offers = offersWhileConnecting(metrics?.offers ?? [], connecting);
+  const sources = metrics?.sources ?? [];
+  if (sources.length === 0 && offers.length === 0) return null;
   const states: Record<MarketingSource["state"]["reason"], string> = {
     never_read: t`Not read yet`,
   };
   return (
     <>
-      {metrics.offers.length > 0 ? (
+      {offers.length > 0 ? (
         <View style={styles.offers}>
-          {metrics.offers.map((offer) => (
+          {offers.map((offer) => (
             <AppConnectCard
               key={offer.capability}
               block={appConnectCard(offer.item)}
               onConnected={onConnected}
+              onConnectingChange={(started) =>
+                setConnecting((held) => [
+                  ...held.filter((item) => item.capability !== offer.capability),
+                  ...(started ? [offer] : []),
+                ])
+              }
             />
           ))}
         </View>
       ) : null}
-      {metrics.sources.length > 0 ? (
+      {sources.length > 0 ? (
         <SettingsGroup label={t`Apps`}>
-          {metrics.sources.map((source) => (
+          {sources.map((source) => (
             <SettingsRow
               key={source.connectionId}
               title={source.name}

@@ -23,7 +23,7 @@ import {
   UpdateTicketInput,
 } from "./board.js";
 import { MarketingMonthInput, MarketingSummarySchema } from "./marketing.js";
-import { MarketingMetricsSchema } from "./marketing-metrics.js";
+import { MarketingFiguresSchema, MarketingMetricsSchema } from "./marketing-metrics.js";
 import {
   PAGE_LIST_MAX_LIMIT,
   PageDetailSchema,
@@ -90,6 +90,7 @@ export const artifactsRpc = {
     /** What the Space's bots delivered in a month, beside the month before. */
     summary: oc.input(MarketingMonthInput).output(MarketingSummarySchema),
     /** The marketing apps the caller connected in this Space, and the kinds still missing. */
+    figures: oc.input(MarketingMonthInput).output(MarketingFiguresSchema),
     metrics: oc.input(MarketingMonthInput).output(MarketingMetricsSchema),
   },
   /** Pages bots built for the caller in this Space. */

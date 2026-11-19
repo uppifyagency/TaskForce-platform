@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ContactSourceKind, MarketingApp, MarketingMetrics } from "@rakazo/contracts";
+import type { ContactSourceKind, MarketingApp, MarketingFigures } from "@rakazo/contracts";
 import { formatCount } from "@rakazo/contracts";
 import { useMemo } from "react";
 import { DailyChart } from "./DailyChart";
@@ -12,7 +12,7 @@ import {
   TileGrid,
 } from "./marketing-parts";
 
-type Contacts = NonNullable<MarketingMetrics["contacts"]>;
+type Contacts = NonNullable<MarketingFigures["contacts"]>;
 
 export function useSourceKindLabels(): Record<ContactSourceKind, string> {
   const { t } = useLingui();
