@@ -24,7 +24,7 @@ export type DeliveryKind = z.infer<typeof DeliveryKindSchema>;
 
 const Count = z.number().int().nonnegative();
 
-export const MarketingSummaryInput = z.strictObject({
+export const MarketingMonthInput = z.strictObject({
   /** Defaults to the current month. */
   month: MonthSchema.optional(),
 });

@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+
+import type { MarketingMetrics } from "@rakazo/contracts";
+import { notifyManager } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { act, useEffect } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { queryClient } from "../../lib/query/query";
+import { MarketingSources } from "./marketing-sources";
+
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("../../lib/api/api", () => ({
+  rpc,
+  currentApiBase: () => "http://api.test",
+  selectedSpaceId: () => "space-1",
+  captureApiRequestContext: async () => ({
+    apiBase: "http://api.test",
+    sessionGeneration: 1,
+    headers: { "x-rakazo-space-id": "space-1" },
+  }),
+}));
+vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../../lib/platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("expo-router", () => ({
+  useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
+}));
+vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
+vi.mock("react-native", () => ({
+  Linking: { openURL: vi.fn() },
+  StyleSheet: { create: <T,>(styles: T) => styles },
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+}));
+vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
+vi.mock("../settings/settings-group", () => ({
+  SettingsGroup: ({ label, children }: { label?: string; children: ReactNode }) => (
+    <section aria-label={label}>{children}</section>
+  ),
+  SettingsRow: ({ title, value }: { title: string; value?: string }) => (
+    <p>
+      {title}: {value}
+    </p>
+  ),
+}));
+vi.mock("../native/native-action-button", () => ({
+  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+// Cache updates reach the screen inside act instead of on a later timer.
+notifyManager.setScheduler((callback) => callback());
+
+const ADS_SOURCE: MarketingMetrics["sources"][number] = {
+  connectionId: "c-ads",
+  connectorId: "apps",
+  app: "metaads",
+  name: "Ads One",
+  logo: null,
+  domains: [],
+  state: { kind: "not_measured", reason: "never_read" },
+};
+
+function metrics(parts: Partial<MarketingMetrics>): MarketingMetrics {
+  return { month: "2026-11", currentMonth: "2026-11", sources: [], offers: [], ...parts };
+}
+
+let root: Root;
+let container: HTMLDivElement;
+let answers: MarketingMetrics[];
+beforeEach(() => {
+  vi.clearAllMocks();
+  queryClient.clear();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  root = createRoot(container);
+  answers = [];
+  rpc.mockImplementation(async (procedure: string) => {
+    switch (procedure) {
+      case "marketing/metrics":
+        return answers.length > 1 ? answers.shift() : answers[0];
+      case "connections/begin":
+        return { connectionId: "connection", authorizationUrl: null };
+      case "connections/complete":
+        return { status: "connected" };
+      default:
+        throw new Error(`unexpected ${procedure}`);
+    }
+  });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function show() {
+  await act(async () => root.render(<MarketingSources />));
+  await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+}
+
+it("shows nothing when no app is connected or offered", async () => {
+  answers = [metrics({})];
+
+  await show();
+
+  expect(container.textContent).toBe("");
+});
+
+it("connects an offered app outside a chat and then lists it", async () => {
+  answers = [
+    metrics({
+      offers: [
+        {
+          capability: "ads",
+          item: {
+            connectorId: "apps",
+            slug: "metaads",
+            name: "Ads One",
+            logo: null,
+            connected: false,
+            noAuth: false,
+          },
+        },
+      ],
+    }),
+    metrics({ sources: [ADS_SOURCE] }),
+  ];
+
+  await show();
+  const connect = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Connect",
+  );
+  await act(async () => connect?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toBe("Ads One: Not read yet"));
+  expect(rpc).toHaveBeenCalledWith(
+    "connections/begin",
+    { connectorId: "apps", provider: "metaads", displayName: "Ads One" },
+    expect.anything(),
+  );
+  expect(rpc.mock.calls.some(([procedure]) => procedure === "onboarding/appConnected")).toBe(false);
+});

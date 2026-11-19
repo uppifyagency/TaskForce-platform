@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { Actor, MarketingSummary } from "@rakazo/contracts";
+import type { Actor, MarketingMetrics, MarketingSummary } from "@rakazo/contracts";
 import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, createRepos, runAsTenant } from "@rakazo/db";
@@ -18,6 +18,19 @@ const MONTH = "2025-06";
 const IN_MONTH = new Date("2025-06-15T12:00:00Z");
 const MONTH_BEFORE = new Date("2025-05-20T12:00:00Z");
 const MONTH_AFTER = new Date("2025-07-02T12:00:00Z");
+
+const appsProvider = {
+  describe: () => ({ id: "apps" }),
+  catalog: async () =>
+    ["metaads", "hubspot"].map((slug) => ({
+      connectorId: "apps",
+      slug,
+      name: slug,
+      logo: null,
+      connected: false,
+      noAuth: false,
+    })),
+};
 
 describePostgres("marketing summary (PostgreSQL)", () => {
   let db: ReturnType<typeof createDb>;
@@ -64,6 +77,7 @@ describePostgres("marketing summary (PostgreSQL)", () => {
         sandboxProvider: "fake",
         deploymentLabs,
       },
+      connectors: { managedProviders: () => [appsProvider] },
       dataDir: "/tmp/rakazo-marketing-test",
     } as unknown as RouterDeps;
     return new RPCHandler(createRouter(deps), {
@@ -88,6 +102,19 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     );
     const body = (await response!.json()) as { json: unknown };
     return { status: response!.status, json: body.json as MarketingSummary };
+  }
+
+  async function metrics(handler: ReturnType<typeof handlerWith>, actor: Actor) {
+    const { response } = await handler.handle(
+      new Request("http://127.0.0.1/rpc/marketing/metrics", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: {} }),
+      }),
+      { prefix: "/rpc", context: { actor } },
+    );
+    const body = (await response!.json()) as { json: unknown };
+    return { status: response!.status, json: body.json as MarketingMetrics };
   }
 
   async function newBot(actor: Actor, name: string) {
@@ -443,5 +470,71 @@ describePostgres("marketing summary (PostgreSQL)", () => {
       { kind: "run", count: 1, previous: 0 },
     ]);
     expect(seen.json.deliveries.bots).toEqual([]);
+  });
+
+  it("lists only the caller's own marketing apps in a shared Space", async () => {
+    const ownerHome = await person("apps-owner");
+    const partnerHome = await person("apps-partner");
+    const spaceId = randomUUID();
+    const createdAt = new Date();
+    await system.space.create({
+      data: {
+        id: spaceId,
+        organizationId: ownerHome.spaceId,
+        name: "Shop",
+        createdByUserId: ownerHome.userId,
+      },
+    });
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId: ownerHome.spaceId,
+        userId: partnerHome.userId,
+        role: "member",
+        createdAt,
+      },
+    });
+    for (const [userId, role] of [
+      [ownerHome.userId, "owner"],
+      [partnerHome.userId, "member"],
+    ] as const) {
+      await system.spaceMember.create({
+        data: {
+          id: randomUUID(),
+          spaceId,
+          organizationId: ownerHome.spaceId,
+          userId,
+          role,
+          createdAt,
+        },
+      });
+    }
+    const owner: Actor = { ...ownerHome, spaceId };
+    const partner: Actor = { ...partnerHome, spaceId };
+    const connection = (actor: Actor, provider: string, status = "connected") =>
+      system.connection.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          connectorId: "apps",
+          provider,
+          displayName: provider,
+          status,
+        },
+      });
+    const partnerAds = await connection(partner, "metaads");
+    await connection(owner, "hubspot", "revoked");
+    const handler = handlerWith([]);
+
+    const seenByOwner = await metrics(handler, owner);
+    const seenByPartner = await metrics(handler, partner);
+
+    expect(seenByOwner.status).toBe(200);
+    expect(seenByOwner.json.sources).toEqual([]);
+    expect(seenByOwner.json.offers.map((offer) => offer.capability)).toEqual(["ads", "crm"]);
+    expect(seenByPartner.json.sources.map((source) => source.connectionId)).toEqual([
+      partnerAds.id,
+    ]);
+    expect(seenByPartner.json.offers.map((offer) => offer.capability)).toEqual(["crm"]);
   });
 });

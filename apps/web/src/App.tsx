@@ -72,7 +72,7 @@ const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
 );
 const MarketingPage = lazyComponent(() =>
-  import("./pages/space/Marketing").then((module) => module.MarketingPage),
+  import("./pages/space/marketing/Marketing").then((module) => module.MarketingPage),
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
