@@ -10,6 +10,7 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { pageInChatPath } from "../../../lib/pages/page-path";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
+import { useEventListener } from "../../../lib/use-event-listener";
 import { MarketingCampaigns } from "./MarketingCampaigns";
 import { MarketingDeliveries } from "./MarketingDeliveries";
 import { MarketingExample } from "./MarketingExample";
@@ -35,6 +36,8 @@ export function MarketingPage() {
   const appsQuery = useQuery(
     queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
   );
+  // A popup can return focus without changing the visibility of this page.
+  useEventListener(window, "focus", () => void appsQuery.refetch({ cancelRefetch: false }));
   const summary = summaryQuery.data;
   const figures = figuresQuery.data;
   const failure = summaryQuery.error ?? figuresQuery.error ?? appsQuery.error;
