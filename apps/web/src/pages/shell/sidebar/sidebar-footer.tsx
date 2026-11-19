@@ -19,6 +19,7 @@ import {
   Gauge,
   Link2,
   LogOut,
+  Megaphone,
   Plug,
   Plus,
   ScrollText,
@@ -47,6 +48,7 @@ type Props = {
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
   onArtifacts: () => void;
+  onMarketing: () => void;
   onSettings: () => void;
   /** How much of the member's allowance is used; the Usage row shows only with one. */
   usage?: string | null;
@@ -81,6 +83,7 @@ export function SidebarFooter({
   links = [],
   onLink,
   onArtifacts,
+  onMarketing,
   onSettings,
   usage,
   onUsage,
@@ -188,6 +191,15 @@ export function SidebarFooter({
                 </span>
               </Button>
             ) : null}
+            <Button
+              variant="ghost"
+              data-testid="account-menu-marketing"
+              className="h-9 w-full justify-start gap-2.5 font-normal"
+              onClick={onMarketing}
+            >
+              <Megaphone className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Marketing</Trans>
+            </Button>
             <Button
               variant="ghost"
               className="h-9 w-full justify-start gap-2.5 font-normal"
