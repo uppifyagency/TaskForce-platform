@@ -540,7 +540,7 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     expect(seenByPartner.json.offers.map((offer) => offer.capability)).toEqual(["crm"]);
   });
 
-  it("counts an app connected in this Space even before its row caught up, and offers it in another", async () => {
+  it("keeps an independently pending connection in a second Space pending when Marketing opens", async () => {
     const shop = await person("apps-reconcile");
     const elsewhere = { ...shop, spaceId: randomUUID() };
     await system.space.create({
@@ -561,14 +561,23 @@ describePostgres("marketing summary (PostgreSQL)", () => {
         createdAt: new Date(),
       },
     });
-    // The person left the browser before the app's sign-in reported back: the row stays pending.
-    const pending = await system.connection.create({
+    const connected = await system.connection.create({
       data: {
         spaceId: shop.spaceId,
         userId: shop.userId,
         connectorId: "apps",
         provider: "metaads",
         displayName: "Shop ads",
+        status: "connected",
+      },
+    });
+    const pending = await system.connection.create({
+      data: {
+        spaceId: elsewhere.spaceId,
+        userId: shop.userId,
+        connectorId: "apps",
+        provider: "metaads",
+        displayName: "Second ads",
         status: "pending",
       },
     });
@@ -580,9 +589,15 @@ describePostgres("marketing summary (PostgreSQL)", () => {
       const there = await metrics(handler, elsewhere);
 
       expect(here.json.sources.map((source) => [source.connectionId, source.name])).toEqual([
-        [pending.id, "Shop ads"],
+        [connected.id, "Shop ads"],
       ]);
       expect(here.json.offers.map((offer) => offer.capability)).toEqual(["crm"]);
+      expect(await system.connection.findUniqueOrThrow({ where: { id: pending.id } })).toEqual(
+        pending,
+      );
+      expect(await system.connection.findUniqueOrThrow({ where: { id: connected.id } })).toEqual(
+        connected,
+      );
       expect(there.json.sources).toEqual([]);
       expect(
         there.json.offers.map((offer) => [offer.capability, offer.item.slug, offer.item.connected]),

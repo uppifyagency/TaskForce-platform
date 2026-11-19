@@ -95,7 +95,7 @@ describe("marketing.metrics", () => {
     expect(february.ads?.days).toHaveLength(28);
     expect(february.ads?.totals).not.toEqual(metrics.ads?.totals);
     expect(provider.catalog).toHaveBeenCalledTimes(1);
-    expect(provider.listReconnectRefs).toHaveBeenCalledTimes(1);
+    expect(provider.listReconnectRefs).not.toHaveBeenCalled();
 
     expect(metrics.example).toBe(true);
     expect(metrics.ads?.channels.map((row) => row.app)).toEqual(["metaads", "googleads"]);

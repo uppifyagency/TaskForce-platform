@@ -32,7 +32,9 @@ export function MarketingPage() {
     ...queries.marketing.figures.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
-  const appsQuery = useQuery(queries.marketing.metrics.queryOptions({ input: {} }));
+  const appsQuery = useQuery(
+    queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
+  );
   const summary = summaryQuery.data;
   const figures = figuresQuery.data;
   const failure = summaryQuery.error ?? figuresQuery.error ?? appsQuery.error;

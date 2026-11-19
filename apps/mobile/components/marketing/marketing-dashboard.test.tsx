@@ -8,6 +8,7 @@ import { act, useEffect, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import MarketingScreen from "../../app/marketing";
 import { queryClient } from "../../lib/query/query";
 import { MarketingDashboard } from "./marketing-dashboard";
 
@@ -46,6 +47,8 @@ vi.mock("../../lib/platform/app-foreground", () => ({
   useAppForeground: () => useSyncExternalStore(app.subscribe, app.foreground),
 }));
 vi.mock("expo-router", () => ({
+  useRouter: () => ({}),
+  useIsFocused: () => true,
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
 }));
 vi.mock("../../lib/native/native", () => ({
@@ -57,6 +60,8 @@ vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ warning: "#000000" }),
 }));
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => null,
+  ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Linking: { openURL: vi.fn() },
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: ({ children, testID }: { children?: ReactNode; testID?: string }) => (
@@ -92,6 +97,24 @@ vi.mock("../native/native-action-button", () => ({
       {label}
     </button>
   ),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../ui/menu-picker", () => ({
+  MenuPicker: ({ onChange }: { onChange: (value: string) => void }) => (
+    <button type="button" onClick={() => onChange("2026-10")}>
+      October
+    </button>
+  ),
+}));
+vi.mock("../ui/load-failure", () => ({ LoadFailure: () => null }));
+vi.mock("../../lib/api/roster-signals", () => ({ useSpaceChanges: () => {} }));
+vi.mock("../../lib/i18n/i18n", () => ({ dateLocaleForUi: () => "en", useUiLocale: () => "en" }));
+
+vi.mock("../../lib/layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../lib/settings/settings-page-styles", () => ({
+  createSettingsPageStyles: () => ({}),
 }));
 // Cache updates reach the screen inside act instead of on a later timer.
 notifyManager.setScheduler((callback) => callback());
@@ -357,11 +380,48 @@ it("keeps a card whose connect is running when the read on return from the brows
   await vi.waitFor(() => expect(container.textContent).not.toContain("Waiting…"));
 });
 
-it("reads the selected month's figures without reading the apps again", async () => {
-  answers = [metrics({})];
-  await show();
-  answers = [metrics({ month: "2026-10" })];
-  await act(async () => root.render(<MarketingDashboard month="2026-10" locale="en" />));
-  await vi.waitFor(() => expect(container.textContent).toContain("80 added in October 2026"));
+it("keeps the apps mounted while an uncached month loads", async () => {
+  const nextMonth = deferred<unknown>();
+  const nextFigures = deferred<MarketingFigures>();
+  const summary = {
+    month: "2026-11",
+    currentMonth: "2026-11",
+    page: null,
+    deliveries: { totals: [], bots: [], recent: [] },
+  };
+  rpc.mockImplementation(async (procedure, input) => {
+    if (procedure === "marketing/figures") return input.month ? nextFigures.promise : metrics({});
+    if (procedure === "marketing/summary") return input.month ? nextMonth.promise : summary;
+    if (procedure === "marketing/metrics") return metrics({ sources: [ADS_SOURCE] });
+    throw new Error(procedure);
+  });
+  await act(async () => root.render(<MarketingScreen />));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ads One"));
+  const notice = container.querySelector('[data-testid="marketing-example"]');
+  const source = [...container.querySelectorAll("p")].find(
+    (row) => row.textContent === "Ads One | Not read yet",
+  );
+  if (!source) throw new Error("Connected source missing");
+  expect(notice?.contains(source)).toBe(true);
+  const picker = container.querySelector("button");
+  if (!picker) throw new Error("Month picker missing");
+  await act(async () => picker.click());
+  for (const procedure of ["marketing/summary", "marketing/figures"]) {
+    await vi.waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith(procedure, { month: "2026-10" }, expect.anything()),
+    );
+  }
+  expect(container.contains(source)).toBe(true);
+  await act(async () => nextMonth.resolve({ ...summary, month: "2026-10" }));
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Nothing delivered in October 2026"),
+  );
+  expect(container.contains(source)).toBe(true);
+  const october = metrics({ month: "2026-10" });
+  if (!october.contacts) throw new Error("Missing example contacts");
+  october.contacts.added = 73;
+  await act(async () => nextFigures.resolve(october));
+  await vi.waitFor(() => expect(container.textContent).toContain("73 added in October 2026"));
+  expect(container.contains(source)).toBe(true);
   expect(rpc.mock.calls.filter(([procedure]) => procedure === "marketing/metrics")).toHaveLength(1);
 });

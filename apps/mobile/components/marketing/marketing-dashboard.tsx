@@ -6,9 +6,9 @@ import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { withAlpha } from "../../lib/appearance/ripple";
-import { monthlyMarketingQuery, sourceKindLabel } from "../../lib/marketing/marketing";
+import { sourceKindLabel } from "../../lib/marketing/marketing";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { rpcQuery } from "../../lib/query/query";
+import { queryClient, rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { MarketingSources } from "./marketing-sources";
@@ -19,7 +19,12 @@ import { MarketingSources } from "./marketing-sources";
  */
 export function MarketingDashboard({ month, locale }: { month?: string; locale: string }) {
   const { t } = useLingui();
-  const query = useScreenQuery(monthlyMarketingQuery("marketing/figures", month));
+  // Keep the notice and its connect cards mounted while another month's figures load.
+  const figuresRead = {
+    ...rpcQuery("marketing/figures", month ? { month } : {}),
+    placeholderData: () => queryClient.getQueryData(rpcQuery("marketing/figures", {}).queryKey),
+  };
+  const query = useScreenQuery(figuresRead);
   const catalog = useScreenQuery(rpcQuery("marketing/metrics", {}));
   const styles = useThemedStyles(createStyles);
   const metrics = query.data;
