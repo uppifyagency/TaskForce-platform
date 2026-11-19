@@ -994,7 +994,8 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   act(() => root?.unmount());
 
   account.me = { ...account.me, labs: ["board"] };
-  expect(titles(await renderAccount())).toContain("Board");
+  const on = titles(await renderAccount());
+  expect(on.slice(on.indexOf("Board"), on.indexOf("Board") + 2)).toEqual(["Board", "Marketing"]);
 });
 
 it("hides Labs when the server turns every feature on for everyone", async () => {

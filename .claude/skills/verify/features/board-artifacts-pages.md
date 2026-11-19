@@ -14,8 +14,8 @@ The Board is a ticket board with six status columns. Artifacts lists files bots 
 
 ## How to get to it (user POV)
 
-- Account menu (`data-testid="user-menu-trigger"`), then "Board" or "Artifacts".
-- `/app/board`, `/app/artifacts`, `/app/artifacts/<id>`.
+- Account menu (`data-testid="user-menu-trigger"`), then "Board", "Artifacts" or "Marketing" (`data-testid="account-menu-marketing"`, right after Board, or after Artifacts when the board is off).
+- `/app/board`, `/app/artifacts`, `/app/artifacts/<id>`, `/app/marketing`.
 - Bot name pill in the chat header (`data-testid="bot-settings-trigger"`), then the "Pages" tab.
 
 ## Driving it with drive.mjs
