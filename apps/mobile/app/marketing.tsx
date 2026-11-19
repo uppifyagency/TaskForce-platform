@@ -91,7 +91,7 @@ export default function MarketingScreen() {
             {errorText(query.error, t`Try again.`)}
           </Text>
         ) : null}
-        <MarketingSources month={month} />
+        <MarketingSources />
         {empty ? (
           <Text style={local.message}>{t`Nothing delivered in ${monthName}`}</Text>
         ) : (

@@ -82,7 +82,7 @@ export function MarketingPage() {
                 {summary.page.title}
               </Button>
             ) : null}
-            <MarketingSources month={month} />
+            <MarketingSources />
             <Deliveries
               summary={summary}
               onOpen={(path) => navigate(path)}

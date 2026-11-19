@@ -1,16 +1,35 @@
 // @vitest-environment jsdom
 
 import type { MarketingMetrics } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act, useEffect, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { queryClient } from "../../lib/query/query";
 import { MarketingSources } from "./marketing-sources";
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const { rpc, app } = vi.hoisted(() => {
+  // Whether the app is in front; it leaves while the person signs in in the browser.
+  let foreground = true;
+  const listeners = new Set<() => void>();
+  return {
+    rpc: vi.fn(),
+    app: {
+      foreground: () => foreground,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      set(next: boolean) {
+        foreground = next;
+        for (const listener of listeners) listener();
+      },
+    },
+  };
+});
 vi.mock("../../lib/api/api", () => ({
   rpc,
   currentApiBase: () => "http://api.test",
@@ -22,7 +41,9 @@ vi.mock("../../lib/api/api", () => ({
   }),
 }));
 vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
-vi.mock("../../lib/platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("../../lib/platform/app-foreground", () => ({
+  useAppForeground: () => useSyncExternalStore(app.subscribe, app.foreground),
+}));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
 }));
@@ -78,6 +99,7 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
   answers = [];
+  app.set(true);
   rpc.mockImplementation(async (procedure: string) => {
     switch (procedure) {
       case "marketing/metrics":
@@ -143,4 +165,63 @@ it("connects an offered app outside a chat and then lists it", async () => {
     expect.anything(),
   );
   expect(rpc.mock.calls.some(([procedure]) => procedure === "onboarding/appConnected")).toBe(false);
+});
+
+it("keeps a card whose connect is running when the read on return from the browser no longer offers it", async () => {
+  const connected = deferred<{ status: string }>();
+  let completeSignal: AbortSignal | undefined;
+  const reads = [
+    metrics({
+      offers: [
+        {
+          capability: "ads",
+          item: {
+            connectorId: "apps",
+            slug: "metaads",
+            name: "Ads One",
+            logo: null,
+            connected: false,
+            noAuth: false,
+          },
+        },
+      ],
+    }),
+    metrics({ sources: [ADS_SOURCE] }),
+  ];
+  rpc.mockImplementation(
+    async (procedure: string, _input: unknown, options?: { signal?: AbortSignal }) => {
+      switch (procedure) {
+        case "marketing/metrics":
+          return reads.length > 1 ? reads.shift() : reads[0];
+        case "connections/begin":
+          // Signing in happens in the browser, so the app goes to the background.
+          app.set(false);
+          return {
+            connectionId: "connection",
+            authorizationUrl: "https://apps.example.test/authorize",
+          };
+        case "connections/complete":
+          completeSignal = options?.signal;
+          return connected.promise;
+        default:
+          throw new Error(`unexpected ${procedure}`);
+      }
+    },
+  );
+
+  await show();
+  const connect = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Connect",
+  );
+  await act(async () => connect?.click());
+  await vi.waitFor(() => expect(completeSignal).toBeDefined());
+
+  // Back from the browser before the app reports: the screen reads again in the foreground.
+  await act(async () => app.set(true));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ads One: Not read yet"));
+
+  expect(container.textContent).toContain("Waiting…");
+  expect(completeSignal?.aborted).toBe(false);
+  await act(async () => connected.resolve({ status: "connected" }));
+  await vi.waitFor(() => expect(container.textContent).toBe("Ads One: Not read yet"));
 });
