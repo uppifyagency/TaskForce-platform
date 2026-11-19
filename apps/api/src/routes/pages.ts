@@ -1,4 +1,5 @@
 import { marketingSummary } from "../content/marketing.js";
+import { marketingMetrics } from "../content/marketing-metrics.js";
 import {
   getPage,
   listPages,
@@ -22,6 +23,13 @@ export function pagesRoutes(ctx: RouterContext) {
       summary: authed.marketing.summary.handler(({ context, input }) =>
         marketingSummary(
           { prisma: deps.prisma, boardEnabled: () => hasBoard(context.actor.userId) },
+          context.actor,
+          input,
+        ),
+      ),
+      metrics: authed.marketing.metrics.handler(({ context, input }) =>
+        marketingMetrics(
+          { prisma: deps.prisma, connectors: deps.connectors },
           context.actor,
           input,
         ),
