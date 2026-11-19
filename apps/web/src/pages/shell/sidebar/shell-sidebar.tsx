@@ -423,6 +423,11 @@ function ShellSidebarFooter({
           closeMobileSidebar();
           navigate("/app/artifacts");
         }}
+        onMarketing={() => {
+          setMenuOpen(false);
+          closeMobileSidebar();
+          navigate("/app/marketing");
+        }}
         onSettings={() => {
           setMenuOpen(false);
           openSettings("general");

@@ -134,20 +134,19 @@ test("a week calendar keeps its days aligned in a desktop two-column page", asyn
   await captureScreenshot(page, testInfo, "page-calendar-two-columns");
 });
 
-test("Settings opens the marketing section, which counts and links a bot's page", async ({
+test("the account menu opens the marketing section, which counts and links a bot's page", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `pages-marketing-${Date.now()}@rakazo.test`, "password12", "Marketing Owner");
   await completeOnboarding(page);
   const botId = activeBotId(page);
-  const settings = page.getByTestId("user-settings");
-  const marketing = settings.getByTestId("settings-nav-marketing");
+  const marketing = page.getByTestId("account-menu-marketing");
 
-  await page.goto("/app?settings=general");
+  await page.getByTestId("user-menu-trigger").click();
   await expect(marketing).toHaveText("Marketing");
   await marketing.click();
-  await expect(settings).toHaveCount(0);
+  await expect(marketing).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/marketing$/);
   await expect(page.getByTestId("marketing-empty")).toBeVisible();
   await captureScreenshot(page, testInfo, "marketing-empty");

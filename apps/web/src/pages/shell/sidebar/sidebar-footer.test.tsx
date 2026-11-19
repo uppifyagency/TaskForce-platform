@@ -34,6 +34,7 @@ async function render(
   onIntegrations = vi.fn(),
   onBoard?: () => void,
   logos?: Array<{ name: string; logo?: string }>,
+  onMarketing = vi.fn(),
 ) {
   const email = "account@rakazo.test";
   await act(async () =>
@@ -56,6 +57,7 @@ async function render(
           onSkills={vi.fn()}
           onBoard={onBoard}
           onArtifacts={() => {}}
+          onMarketing={onMarketing}
           onSettings={() => {}}
           onLogOut={() => {}}
           signingOut={false}
@@ -140,6 +142,7 @@ it("opens integrations and keeps the existing account actions and links", async 
   expect(onIntegrations).toHaveBeenCalledOnce();
   const menu = document.querySelector('[data-slot="popover-content"]')!;
   expect([...menu.querySelectorAll("button, a")].map((row) => row.textContent)).toEqual([
+    "Marketing",
     "Settings",
     "Skills",
     "Artifacts",
@@ -150,6 +153,16 @@ it("opens integrations and keeps the existing account actions and links", async 
   expect(host.querySelector('[data-testid="user-menu-trigger"]')?.getAttribute("aria-label")).toBe(
     "Account menu for Demo User",
   );
+});
+it("opens Marketing from the account menu", async () => {
+  const onMarketing = vi.fn();
+  await render("Demo User", undefined, undefined, undefined, undefined, onMarketing);
+  const menu = document.querySelector('[data-slot="popover-content"]')!;
+  const marketing = [...menu.querySelectorAll("button")].find(
+    (button) => button.textContent === "Marketing",
+  )!;
+  await act(async () => marketing.click());
+  expect(onMarketing).toHaveBeenCalledOnce();
 });
 it("omits Board when unavailable", async () => {
   await render();
@@ -270,6 +283,7 @@ async function renderOrganizations(
           onIntegrations={() => {}}
           onSkills={() => {}}
           onArtifacts={() => {}}
+          onMarketing={() => {}}
           onSettings={() => {}}
           onLogOut={() => {}}
           signingOut={false}
@@ -295,14 +309,14 @@ async function openOrganizations() {
 
 it("shows the active organization as one row, even when it is the only one", async () => {
   const rows = await renderOrganizations([personal]);
-  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Settings"]);
+  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Marketing"]);
 });
 
 it("lists organizations in a submenu with the active one checked, then New organization", async () => {
   const onSwitch = vi.fn();
   const onCreate = vi.fn();
   const rows = await renderOrganizations([personal, work], onSwitch, onCreate);
-  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Settings"]);
+  expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual(["Personal", "Marketing"]);
   const items = await openOrganizations();
   expect(items.map((item) => item.textContent)).toEqual(["Personal", "Work", "New organization"]);
   expect(items[0]!.getAttribute("aria-current")).toBe("true");
