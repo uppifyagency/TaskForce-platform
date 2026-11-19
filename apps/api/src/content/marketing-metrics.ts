@@ -9,7 +9,7 @@ import type {
 import { matchAppCatalog, matchConnectedAppCatalog } from "@rakazo/core";
 import { APP_CAPABILITY_SLUGS, appMatchesSlug } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
-import { reconciledCatalog } from "../integrations/connection-catalog.js";
+import { bestEffort } from "@rakazo/logging";
 import { connectionContext } from "../integrations/connection-flows.js";
 import { pickedMonth } from "./marketing.js";
 
@@ -17,9 +17,8 @@ const CAPABILITIES = ["ads", "crm"] as const satisfies readonly MarketingOffer["
 
 /**
  * The marketing apps the caller connected in this Space, and for each kind with none, the app to
- * connect. Both come from the caller's connection rows here, read after the catalog brought them in
- * line with the provider, never from the catalog's own flag: that one is per person, not per
- * Space. Connections are the caller's own, so a teammate's apps are never sources here.
+ * connect. Only a completed connection in this Space is a source.
+ * The catalog supplies app metadata and can report connections from the person's other Spaces.
  */
 export async function marketingMetrics(
   deps: { prisma: PrismaClient; connectors: ConnectorRegistry },
@@ -33,8 +32,9 @@ export async function marketingMetrics(
   const context = connectionContext(actor, "marketing.metrics", signal);
   const catalog = (
     await Promise.all(
-      providers.map((provider) =>
-        reconciledCatalog(deps.prisma, "marketing.metrics", actor, provider, context),
+      providers.map(
+        async (provider) =>
+          (await bestEffort("marketing app catalog", provider.catalog(context))) ?? [],
       ),
     )
   ).flat();

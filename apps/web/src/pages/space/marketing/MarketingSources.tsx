@@ -15,7 +15,9 @@ import { AppConnectCard } from "../../shell/chat/message-cards";
  */
 export function MarketingSources() {
   const queries = useSpaceQueries();
-  const metricsQuery = useQuery(queries.marketing.metrics.queryOptions({ input: {} }));
+  const metricsQuery = useQuery(
+    queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
+  );
   // A card stays while its connect runs, even if a read in between no longer offers it.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
   const metrics = metricsQuery.data;

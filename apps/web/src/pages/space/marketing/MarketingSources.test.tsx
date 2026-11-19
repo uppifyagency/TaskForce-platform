@@ -33,6 +33,7 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
 
+import { queryClient } from "../../../lib/query/query";
 import { MarketingSources } from "./MarketingSources";
 
 const ADS: ConnectionCatalogItem = {
@@ -74,7 +75,7 @@ afterEach(async () => {
 });
 
 async function show() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: queryClient.getDefaultOptions() });
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
