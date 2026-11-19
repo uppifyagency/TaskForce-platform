@@ -1,7 +1,6 @@
-import { plural } from "@lingui/core/macro";
-import type { BotDeliveries, RecentDelivery } from "@rakazo/contracts";
+import { plural, t } from "@lingui/core/macro";
+import type { BotDeliveries, ContactSourceKind, RecentDelivery } from "@rakazo/contracts";
 import type { Href } from "expo-router";
-
 /** A bot's month, one part per kind it delivered, such as ["3 pages", "1 file"]. */
 export function botCountParts({ counts }: BotDeliveries): string[] {
   const { page = 0, file = 0, ticket = 0, run = 0 } = counts;
@@ -22,5 +21,31 @@ export function recentDestination(item: RecentDelivery): Href {
       return { pathname: "/artifact", params: { artifactId: item.id } };
     case "ticket":
       return "/board";
+  }
+}
+
+/** How a source of new contacts reads in a list. */
+export function sourceKindLabel(kind: ContactSourceKind): string {
+  switch (kind) {
+    case "paid":
+      return t`Paid ads`;
+    case "organic_search":
+      return t`Search`;
+    case "organic_social":
+      return t`Social`;
+    case "email":
+      return t`Email`;
+    case "referral":
+      return t`Referral`;
+    case "direct":
+      return t`Direct`;
+    case "other":
+      return t`Other`;
+    case "manual":
+      return t`Added by hand`;
+    case "integration":
+      return t`From an app`;
+    case "unknown":
+      return t`Unknown`;
   }
 }

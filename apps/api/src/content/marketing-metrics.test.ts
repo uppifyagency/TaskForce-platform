@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router-test-support.js";
 
@@ -43,7 +43,11 @@ function metricsClient({
   rows?: Row[];
 }) {
   const reads: unknown[] = [];
-  const provider = { describe: () => ({ id: "apps" }), catalog: async () => catalog };
+  const provider = {
+    describe: () => ({ id: "apps" }),
+    catalog: vi.fn(async () => catalog),
+    listReconnectRefs: vi.fn(async () => []),
+  };
   const prisma = {
     user: { findUnique: async () => ({ timezone: "UTC" }) },
     connection: {
@@ -67,7 +71,7 @@ function metricsClient({
     } as unknown as RouterDeps),
     { context: { actor: ACTOR } as never },
   );
-  return { client, reads };
+  return { client, reads, provider };
 }
 
 describe("marketing.metrics", () => {
@@ -79,6 +83,38 @@ describe("marketing.metrics", () => {
     expect(metrics.sources).toEqual([]);
     expect(metrics.offers).toEqual([]);
     expect(reads).toEqual([]);
+
+    expect(metrics.apps).toEqual([]);
+  });
+
+  it("marks the figures as an example and names their apps from the catalog", async () => {
+    const { client, provider } = metricsClient({});
+    const catalog = await client.marketing.metrics({});
+    const metrics = await client.marketing.figures({ month: "2026-03" });
+    const february = await client.marketing.figures({ month: "2026-02" });
+    expect(february.ads?.days).toHaveLength(28);
+    expect(february.ads?.totals).not.toEqual(metrics.ads?.totals);
+    expect(provider.catalog).toHaveBeenCalledTimes(1);
+    expect(provider.listReconnectRefs).not.toHaveBeenCalled();
+
+    expect(metrics.example).toBe(true);
+    expect(metrics.ads?.channels.map((row) => row.app)).toEqual(["metaads", "googleads"]);
+    expect(metrics.ads?.days).toHaveLength(31);
+    expect(metrics.contacts?.days).toHaveLength(31);
+    expect(metrics.deals?.stages.map((stage) => stage.kind)).toEqual([
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "won",
+      "lost",
+    ]);
+    expect(catalog.apps).toEqual([
+      { app: "metaads", name: "Ads One", logo: "https://logos.example.test/metaads.png" },
+      { app: "googleads", name: "Ads Two", logo: "https://logos.example.test/googleads.png" },
+      { app: "hubspot", name: "CRM One", logo: "https://logos.example.test/hubspot.png" },
+    ]);
   });
 
   it("offers the best app of each kind when none is connected", async () => {

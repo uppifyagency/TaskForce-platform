@@ -592,9 +592,12 @@ describePostgres("marketing summary (PostgreSQL)", () => {
         [connected.id, "Shop ads"],
       ]);
       expect(here.json.offers.map((offer) => offer.capability)).toEqual(["crm"]);
-      expect(
-        await system.connection.findUniqueOrThrow({ where: { id: pending.id } }),
-      ).toMatchObject({ status: "pending" });
+      expect(await system.connection.findUniqueOrThrow({ where: { id: pending.id } })).toEqual(
+        pending,
+      );
+      expect(await system.connection.findUniqueOrThrow({ where: { id: connected.id } })).toEqual(
+        connected,
+      );
       expect(there.json.sources).toEqual([]);
       expect(
         there.json.offers.map((offer) => [offer.capability, offer.item.slug, offer.item.connected]),

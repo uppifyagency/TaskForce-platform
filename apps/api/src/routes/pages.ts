@@ -1,5 +1,5 @@
 import { marketingSummary } from "../content/marketing.js";
-import { marketingMetrics } from "../content/marketing-metrics.js";
+import { marketingFigures, marketingMetrics } from "../content/marketing-metrics.js";
 import {
   getPage,
   listPages,
@@ -26,6 +26,9 @@ export function pagesRoutes(ctx: RouterContext) {
           context.actor,
           input,
         ),
+      ),
+      figures: authed.marketing.figures.handler(({ context, input }) =>
+        marketingFigures(deps.prisma, context.actor, input),
       ),
       metrics: authed.marketing.metrics.handler(({ context, input }) =>
         marketingMetrics(

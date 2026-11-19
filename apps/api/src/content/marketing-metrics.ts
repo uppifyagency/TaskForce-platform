@@ -2,16 +2,20 @@ import type { ConnectorRegistry } from "@rakazo/adapters";
 import type {
   Actor,
   ConnectionCatalogItem,
+  MarketingApp,
+  MarketingFigures,
   MarketingMetrics,
   MarketingOffer,
   MarketingSource,
 } from "@rakazo/contracts";
-import { matchAppCatalog, matchConnectedAppCatalog } from "@rakazo/core";
+import { matchAppCatalog, matchConnectedAppCatalog, wallClock } from "@rakazo/core";
 import { APP_CAPABILITY_SLUGS, appMatchesSlug } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { connectionContext } from "../integrations/connection-flows.js";
 import { pickedMonth } from "./marketing.js";
+import type { ExampleInput } from "./marketing-example.js";
+import { exampleAds, exampleContacts, exampleDeals } from "./marketing-example.js";
 
 const CAPABILITIES = ["ads", "crm"] as const satisfies readonly MarketingOffer["capability"][];
 
@@ -28,7 +32,7 @@ export async function marketingMetrics(
 ): Promise<MarketingMetrics> {
   const { month, currentMonth } = await pickedMonth(deps.prisma, actor, input);
   const providers = deps.connectors.managedProviders();
-  if (providers.length === 0) return { month, currentMonth, sources: [], offers: [] };
+  if (providers.length === 0) return { month, currentMonth, sources: [], offers: [], apps: [] };
   const context = connectionContext(actor, "marketing.metrics", signal);
   const catalog = (
     await Promise.all(
@@ -75,7 +79,58 @@ export async function marketingMetrics(
     const offer = connected.length === 0 ? offeredApp(catalog, slugs) : undefined;
     if (offer) offers.push({ capability, item: offer });
   }
-  return { month, currentMonth, sources, offers };
+  return {
+    month,
+    currentMonth,
+    sources,
+    offers,
+    apps: namedApps(catalog, sources),
+  };
+}
+
+const [firstAds = "", secondAds = firstAds] = APP_CAPABILITY_SLUGS.ads;
+const exampleApps = {
+  adApps: [firstAds, secondAds],
+  crmApp: APP_CAPABILITY_SLUGS.crm[0] ?? "",
+} as const;
+
+/**
+ * Nothing reads a connected app yet, so every domain shows example figures. A reader replaces its
+ * domain's example once a connected app has measured it.
+ */
+export async function marketingFigures(
+  prisma: PrismaClient,
+  actor: Actor,
+  selection: { month?: string },
+): Promise<MarketingFigures> {
+  const { month, currentMonth, timezone } = await pickedMonth(prisma, actor, selection);
+  const input: ExampleInput = {
+    ...exampleApps,
+    month,
+    today: wallClock(new Date(), timezone).slice(0, 10),
+  };
+  return {
+    month,
+    currentMonth,
+    example: true,
+    ads: exampleAds(input),
+    contacts: exampleContacts(input),
+    deals: exampleDeals(input),
+  };
+}
+
+/** The catalog name and logo of every app the figures name, the connected ones first. */
+function namedApps(catalog: ConnectionCatalogItem[], sources: MarketingSource[]): MarketingApp[] {
+  const apps = new Map<string, MarketingApp>();
+  for (const source of sources)
+    apps.set(source.app, { app: source.app, name: source.name, logo: source.logo });
+  const named = [...exampleApps.adApps, exampleApps.crmApp];
+  for (const app of named) {
+    if (apps.has(app)) continue;
+    const entry = matchConnectedAppCatalog(catalog, app);
+    if (entry) apps.set(app, { app, name: entry.name, logo: entry.logo });
+  }
+  return [...apps.values()];
 }
 
 /**

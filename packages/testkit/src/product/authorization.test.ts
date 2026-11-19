@@ -472,6 +472,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["artifacts/remove"],
       ["marketing/summary", {}],
       ["marketing/metrics", {}],
+      ["marketing/figures", {}],
       ["pages/list"],
       ["pages/slot", { slot: "marketing" }],
       ["pages/get"],

@@ -5,7 +5,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { MarketingSources } from "../components/marketing/marketing-sources";
+import { MarketingDashboard } from "../components/marketing/marketing-dashboard";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { MenuPicker } from "../components/ui/menu-picker";
@@ -88,13 +88,15 @@ export default function MarketingScreen() {
             {errorText(query.error, t`Try again.`)}
           </Text>
         ) : null}
-        <MarketingSources />
+        <MarketingDashboard month={month} locale={locale} />
         {summary &&
           (summary.deliveries.totals.every((total) => total.count === 0) ? (
-            <Text style={local.message}>{t`Nothing delivered in ${monthName}`}</Text>
+            <SettingsGroup label={t`Bot deliveries`}>
+              <SettingsRow title={t`Nothing delivered in ${monthName}`} />
+            </SettingsGroup>
           ) : (
             <>
-              <SettingsGroup>
+              <SettingsGroup label={t`Bot deliveries`}>
                 {summary.deliveries.totals.map((total) => {
                   const previous = total.previous;
                   return (
@@ -164,7 +166,6 @@ function createStyles() {
       paddingHorizontal: 32,
       backgroundColor: native.groupedPage,
     },
-    message: { color: native.secondaryLabel, fontSize: 17, textAlign: "center" },
     error: { color: mobileTokens().destructive, fontSize: 15 },
     counts: { flexDirection: "row", gap: 8 },
     count: { color: native.secondaryLabel, fontSize: 15 },

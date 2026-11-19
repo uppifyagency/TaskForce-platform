@@ -1,11 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MarketingOffer, MarketingSource } from "@rakazo/contracts";
+import type { MarketingMetrics, MarketingOffer, MarketingSource } from "@rakazo/contracts";
 import { offersWhileConnecting } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { rpcQuery } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
 import { AppConnectCard } from "../cards/AppConnectCard";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
@@ -14,13 +12,17 @@ import { SettingsGroup, SettingsRow } from "../settings/settings-group";
  * The person's marketing apps, and a card for each kind still to connect. The apps do not depend
  * on the month, so the read is not keyed by it.
  */
-export function MarketingSources() {
+export function MarketingSources({
+  metrics,
+  onConnected,
+}: {
+  metrics: MarketingMetrics | undefined;
+  onConnected: () => void;
+}) {
   const { t } = useLingui();
-  const query = useScreenQuery(rpcQuery("marketing/metrics", {}));
   // A card stays while its connect runs, even if the read on return from the browser no longer
   // offers it: unmounting would abort the connect before it reports back.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
-  const metrics = query.data;
   const offers = offersWhileConnecting(metrics?.offers ?? [], connecting);
   const sources = metrics?.sources ?? [];
   if (sources.length === 0 && offers.length === 0) return null;
@@ -35,7 +37,7 @@ export function MarketingSources() {
             <AppConnectCard
               key={offer.capability}
               block={appConnectCard(offer.item)}
-              onConnected={() => void query.refetch()}
+              onConnected={onConnected}
               onConnectingChange={(started) =>
                 setConnecting((held) => [
                   ...held.filter((item) => item.capability !== offer.capability),

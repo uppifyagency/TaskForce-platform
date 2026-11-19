@@ -148,10 +148,20 @@ test("the account menu opens the marketing section, which counts and links a bot
   await marketing.click();
   await expect(marketing).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/marketing$/);
+  // Nothing measures yet, so the dashboard shows example figures, marked on every block.
+  await expect(page.getByTestId("marketing-example")).toContainText(
+    "These are example figures, not your data",
+  );
+  for (const block of ["campaigns", "leads", "crm", "pipeline"]) {
+    await expect(
+      page.getByTestId(`marketing-${block}`).getByTestId("marketing-example-badge"),
+    ).toBeVisible();
+  }
+  await expect(page.getByTestId("marketing-campaigns").locator("svg").first()).toBeVisible();
   await expect(page.getByTestId("marketing-empty")).toBeVisible();
   // The e2e server has no app integration, so the apps part stays out.
   await expect(page.getByTestId("marketing-sources")).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "marketing-empty");
+  await captureScreenshot(page, testInfo, "marketing-example");
 
   // A real catalog needs a vendor account, so its answer is stubbed like the integrations specs do.
   const app = (slug: string, name: string) => ({
@@ -162,8 +172,10 @@ test("the account menu opens the marketing section, which counts and links a bot
     connected: false,
     noAuth: false,
   });
-  await page.route("**/rpc/marketing/metrics", (route) =>
-    route.fulfill({
+  let catalogReads = 0;
+  await page.route("**/rpc/marketing/metrics", (route) => {
+    catalogReads++;
+    return route.fulfill({
       json: {
         json: {
           month: "2026-11",
@@ -180,16 +192,24 @@ test("the account menu opens the marketing section, which counts and links a bot
             },
           ],
           offers: [{ capability: "ads", item: app("ads-app", "Example Ads") }],
+          apps: [],
         },
       },
-    }),
-  );
+    });
+  });
   await page.reload();
   const sources = page.getByTestId("marketing-sources");
   await expect(sources.getByRole("group", { name: "Example Ads connection" })).toBeVisible();
   await expect(sources.getByRole("button", { name: "Connect" })).toBeVisible();
   await expect(page.getByTestId("marketing-source-connection-crm")).toContainText("Not read yet");
   await captureScreenshot(page, testInfo, "marketing-apps");
+  const before = catalogReads;
+  const spend = page.getByTestId("marketing-tile-spend");
+  const thisMonth = await spend.textContent();
+  await page.getByTestId("marketing-month").click();
+  await page.getByRole("option").nth(1).click();
+  await expect.poll(() => spend.textContent()).not.toBe(thisMonth);
+  expect(catalogReads).toBe(before);
   await page.unroute("**/rpc/marketing/metrics");
 
   await page.goto(`/app/${botId}`);

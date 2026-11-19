@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { MarketingMetrics } from "@rakazo/contracts";
+import type { MarketingFigures, MarketingMetrics } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MarketingScreen from "../../app/marketing";
 import { queryClient } from "../../lib/query/query";
-import { MarketingSources } from "./marketing-sources";
+import { MarketingDashboard } from "./marketing-dashboard";
 
 const { rpc, app } = vi.hoisted(() => {
   // Whether the app is in front; it leaves while the person signs in in the browser.
@@ -31,6 +31,7 @@ const { rpc, app } = vi.hoisted(() => {
     },
   };
 });
+
 vi.mock("../../lib/api/api", () => ({
   rpc,
   currentApiBase: () => "http://api.test",
@@ -52,26 +53,42 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../../lib/native/native", () => ({
   native: {},
-  useThemedStyles: () => ({}),
   useMobileTokens: () => ({}),
+  useThemedStyles: () => ({}),
+}));
+vi.mock("../../lib/appearance/appearance", () => ({
+  mobileTokens: () => ({ warning: "#000000" }),
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Linking: { openURL: vi.fn() },
   StyleSheet: { create: <T,>(styles: T) => styles },
-  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  View: ({ children, testID }: { children?: ReactNode; testID?: string }) => (
+    <div data-testid={testID}>{children}</div>
+  ),
+  Text: ({ children, testID }: { children?: ReactNode; testID?: string }) => (
+    <span data-testid={testID}>{children}</span>
+  ),
 }));
 vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../settings/settings-group", () => ({
-  SettingsGroup: ({ label, children }: { label?: string; children: ReactNode }) => (
-    <section aria-label={label}>{children}</section>
+  SettingsGroup: ({
+    label,
+    labelLeading,
+    children,
+  }: {
+    label?: string;
+    labelLeading?: ReactNode;
+    children: ReactNode;
+  }) => (
+    <section aria-label={label}>
+      {labelLeading}
+      {children}
+    </section>
   ),
-  SettingsRow: ({ title, value }: { title: string; value?: string }) => (
-    <p>
-      {title}: {value}
-    </p>
+  SettingsRow: ({ title, value, detail }: { title: string; value?: string; detail?: string }) => (
+    <p>{[title, value, detail].filter(Boolean).join(" | ")}</p>
   ),
 }));
 vi.mock("../native/native-action-button", () => ({
@@ -91,10 +108,8 @@ vi.mock("../ui/menu-picker", () => ({
     </button>
   ),
 }));
-vi.mock("../ui/load-failure", () => ({ LoadFailure: () => null }));
 vi.mock("../../lib/api/roster-signals", () => ({ useSpaceChanges: () => {} }));
 vi.mock("../../lib/i18n/i18n", () => ({ dateLocaleForUi: () => "en", useUiLocale: () => "en" }));
-vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 
 vi.mock("../../lib/layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../lib/settings/settings-page-styles", () => ({
@@ -113,13 +128,75 @@ const ADS_SOURCE: MarketingMetrics["sources"][number] = {
   state: { kind: "not_measured", reason: "never_read" },
 };
 
-function metrics(parts: Partial<MarketingMetrics>): MarketingMetrics {
-  return { month: "2026-11", currentMonth: "2026-11", sources: [], offers: [], ...parts };
+const TOTALS = {
+  currency: "EUR",
+  spend: 123_456,
+  impressions: 200_000,
+  clicks: 3_000,
+  results: 120,
+  daysMeasured: 19,
+  daysInRange: 19,
+};
+
+function metrics(
+  parts: Partial<MarketingMetrics & MarketingFigures>,
+): MarketingMetrics & MarketingFigures {
+  return {
+    month: "2026-11",
+    currentMonth: "2026-11",
+    sources: [],
+    offers: [],
+    example: true,
+    apps: [{ app: "metaads", name: "Ads One", logo: null }],
+    ads: {
+      totals: [TOTALS],
+      previous: [{ ...TOTALS, spend: 100_000 }],
+      channels: [
+        {
+          ...TOTALS,
+          connectionId: "x",
+          app: "metaads",
+          accountId: "a",
+          id: "a",
+          name: "Main account",
+          status: null,
+        },
+      ],
+      campaigns: [],
+      days: [],
+    },
+    contacts: {
+      total: 1_500,
+      added: 80,
+      previousAdded: 64,
+      sources: [{ kind: "organic_search", app: null, campaign: null, contacts: 80 }],
+      days: [],
+    },
+    deals: {
+      stages: [
+        {
+          pipelineId: "p",
+          pipeline: "Sales",
+          stageId: "new",
+          stage: "New",
+          position: 0,
+          kind: "open",
+          deals: 3,
+          value: null,
+          currency: null,
+        },
+      ],
+      period: [{ outcome: "won", deals: 2, value: 300_000, currency: "EUR" }],
+    },
+    ...parts,
+  };
 }
+
+const NO_FIGURES = { example: false, ads: null, contacts: null, deals: null };
 
 let root: Root;
 let container: HTMLDivElement;
-let answers: MarketingMetrics[];
+let answers: (MarketingMetrics & MarketingFigures)[];
 beforeEach(() => {
   vi.clearAllMocks();
   queryClient.clear();
@@ -127,9 +204,10 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
   answers = [];
-  app.set(true);
   rpc.mockImplementation(async (procedure: string) => {
     switch (procedure) {
+      case "marketing/figures":
+        return answers[0];
       case "marketing/metrics":
         return answers.length > 1 ? answers.shift() : answers[0];
       case "connections/begin":
@@ -148,12 +226,12 @@ afterEach(async () => {
 });
 
 async function show() {
-  await act(async () => root.render(<MarketingSources />));
+  await act(async () => root.render(<MarketingDashboard locale="en" />));
   await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
 
-it("shows nothing when no app is connected or offered", async () => {
-  answers = [metrics({})];
+it("shows nothing without figures, apps or offers", async () => {
+  answers = [metrics(NO_FIGURES)];
 
   await show();
 
@@ -163,6 +241,7 @@ it("shows nothing when no app is connected or offered", async () => {
 it("connects an offered app outside a chat and then lists it", async () => {
   answers = [
     metrics({
+      ...NO_FIGURES,
       offers: [
         {
           capability: "ads",
@@ -177,7 +256,7 @@ it("connects an offered app outside a chat and then lists it", async () => {
         },
       ],
     }),
-    metrics({ sources: [ADS_SOURCE] }),
+    metrics({ ...NO_FIGURES, sources: [ADS_SOURCE] }),
   ];
 
   await show();
@@ -186,13 +265,55 @@ it("connects an offered app outside a chat and then lists it", async () => {
   );
   await act(async () => connect?.click());
 
-  await vi.waitFor(() => expect(container.textContent).toBe("Ads One: Not read yet"));
+  await vi.waitFor(() => expect(container.textContent).toBe("Ads One | Not read yet"));
   expect(rpc).toHaveBeenCalledWith(
     "connections/begin",
     { connectorId: "apps", provider: "metaads", displayName: "Ads One" },
     expect.anything(),
   );
   expect(rpc.mock.calls.some(([procedure]) => procedure === "onboarding/appConnected")).toBe(false);
+});
+
+it("marks example figures above the lists and on every list", async () => {
+  answers = [metrics({})];
+
+  await show();
+
+  const notice = container.querySelector('[data-testid="marketing-example"]');
+  expect(notice?.textContent).toContain("These are example figures, not your data");
+  const lists = [...container.querySelectorAll("section")];
+  expect(lists.map((list) => list.getAttribute("aria-label"))).toEqual([
+    "Campaigns",
+    "Channels",
+    "Each campaign",
+    "Leads",
+    "CRM",
+    "Pipeline",
+  ]);
+  for (const list of lists) {
+    expect(list.querySelector('[data-testid="marketing-example-mark"]')?.textContent).toBe(
+      "Example",
+    );
+  }
+});
+
+it("formats money in the locale and shows what nobody measured as not measured", async () => {
+  answers = [
+    metrics({
+      example: false,
+      contacts: { total: null, added: null, previousAdded: null, sources: [], days: [] },
+    }),
+  ];
+
+  await show();
+
+  const text = container.textContent ?? "";
+  expect(container.querySelector('[data-testid="marketing-example-mark"]')).toBeNull();
+  expect(text).toContain("Spend | €1,235 | €1,000 the month before");
+  expect(text).toContain("Main account | €1,235 | Ads One");
+  expect(text).toContain("New contacts | Not measured | Not measured");
+  expect(text).toContain("Contacts | Not measured | Not measured");
+  expect(text).toContain("New | Not measured | 3 deals");
 });
 
 it("keeps a card whose connect is running when the read on return from the browser no longer offers it", async () => {
@@ -219,6 +340,8 @@ it("keeps a card whose connect is running when the read on return from the brows
   rpc.mockImplementation(
     async (procedure: string, _input: unknown, options?: { signal?: AbortSignal }) => {
       switch (procedure) {
+        case "marketing/figures":
+          return metrics({});
         case "marketing/metrics":
           return reads.length > 1 ? reads.shift() : reads[0];
         case "connections/begin":
@@ -246,16 +369,19 @@ it("keeps a card whose connect is running when the read on return from the brows
 
   // Back from the browser before the app reports: the screen reads again in the foreground.
   await act(async () => app.set(true));
-  await vi.waitFor(() => expect(container.textContent).toContain("Ads One: Not read yet"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ads One | Not read yet"));
 
-  expect(container.textContent).toContain("Waiting…");
+  expect(container.querySelector('[data-testid="marketing-example"]')?.textContent).toContain(
+    "Waiting…",
+  );
   expect(completeSignal?.aborted).toBe(false);
   await act(async () => connected.resolve({ status: "connected" }));
-  await vi.waitFor(() => expect(container.textContent).toBe("Ads One: Not read yet"));
+  await vi.waitFor(() => expect(container.textContent).not.toContain("Waiting…"));
 });
 
 it("keeps the apps mounted while an uncached month loads", async () => {
   const nextMonth = deferred<unknown>();
+  const nextFigures = deferred<MarketingFigures>();
   const summary = {
     month: "2026-11",
     currentMonth: "2026-11",
@@ -263,17 +389,59 @@ it("keeps the apps mounted while an uncached month loads", async () => {
     deliveries: { totals: [], bots: [], recent: [] },
   };
   rpc.mockImplementation(async (procedure, input) => {
+    if (procedure === "marketing/figures") return input.month ? nextFigures.promise : metrics({});
     if (procedure === "marketing/summary") return input.month ? nextMonth.promise : summary;
     if (procedure === "marketing/metrics") return metrics({ sources: [ADS_SOURCE] });
     throw new Error(procedure);
   });
   await act(async () => root.render(<MarketingScreen />));
   await vi.waitFor(() => expect(container.textContent).toContain("Ads One"));
+  const notice = container.querySelector('[data-testid="marketing-example"]');
+  const source = [...container.querySelectorAll("p")].find(
+    (row) => row.textContent === "Ads One | Not read yet",
+  );
+  if (!source) throw new Error("Connected source missing");
+  expect(notice?.contains(source)).toBe(true);
   const picker = container.querySelector("button");
   if (!picker) throw new Error("Month picker missing");
   await act(async () => picker.click());
-  expect(container.textContent).toContain("Ads One");
+  for (const procedure of ["marketing/summary", "marketing/figures"]) {
+    await vi.waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith(procedure, { month: "2026-10" }, expect.anything()),
+    );
+  }
+  expect(container.contains(source)).toBe(true);
   await act(async () => nextMonth.resolve({ ...summary, month: "2026-10" }));
-  await vi.waitFor(() => expect(container.textContent).toContain("October"));
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Nothing delivered in October 2026"),
+  );
+  expect(container.contains(source)).toBe(true);
+  expect(container.textContent).not.toContain("added in November");
+  expect(container.querySelector('[aria-label="Campaigns"]')).toBeNull();
+  const october = metrics({ month: "2026-10" });
+  if (!october.contacts) throw new Error("Missing example contacts");
+  october.contacts.added = 73;
+  await act(async () => nextFigures.resolve(october));
+  await vi.waitFor(() => expect(container.textContent).toContain("73 added in October 2026"));
+  expect(container.contains(source)).toBe(true);
+  expect(rpc.mock.calls.filter(([procedure]) => procedure === "marketing/metrics")).toHaveLength(1);
+});
+
+it("lets the person retry a failed first read of the figures", async () => {
+  let available = false;
+  rpc.mockImplementation(async (procedure) => {
+    if (procedure === "marketing/metrics") return metrics({});
+    if (procedure === "marketing/figures" && available) return metrics({});
+    throw new Error("Figures unavailable");
+  });
+  await show();
+  const retry = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Retry",
+  );
+  if (!retry) throw new Error("Missing retry action");
+  available = true;
+  await act(async () => retry.click());
+  await vi.waitFor(() => expect(container.textContent).toContain("added in November"));
+  expect(container.contains(retry)).toBe(false);
   expect(rpc.mock.calls.filter(([procedure]) => procedure === "marketing/metrics")).toHaveLength(1);
 });

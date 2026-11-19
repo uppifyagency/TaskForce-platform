@@ -1,12 +1,9 @@
 import { Trans } from "@lingui/react/macro";
-import type { MarketingOffer, MarketingSource } from "@rakazo/contracts";
+import type { MarketingMetrics, MarketingOffer, MarketingSource } from "@rakazo/contracts";
 import { offersWhileConnecting } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { SectionHeading } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSpaceQueries } from "../../../lib/query/query";
-import { useEventListener } from "../../../lib/use-event-listener";
 import { ConnectorIcon } from "../../plugins/parts";
 import { AppConnectCard } from "../../shell/chat/message-cards";
 
@@ -14,16 +11,15 @@ import { AppConnectCard } from "../../shell/chat/message-cards";
  * The person's marketing apps, and a card for each kind still to connect. The apps do not depend
  * on the month, so the read is not keyed by it.
  */
-export function MarketingSources() {
-  const queries = useSpaceQueries();
-  const metricsQuery = useQuery(
-    queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
-  );
-  // A popup can return focus without changing the visibility of this page.
-  useEventListener(window, "focus", () => void metricsQuery.refetch({ cancelRefetch: false }));
+export function MarketingSources({
+  metrics,
+  onConnected,
+}: {
+  metrics: MarketingMetrics | undefined;
+  onConnected: () => void;
+}) {
   // A card stays while its connect runs, even if a read in between no longer offers it.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
-  const metrics = metricsQuery.data;
   const offers = offersWhileConnecting(metrics?.offers ?? [], connecting);
   const sources = metrics?.sources ?? [];
   if (sources.length === 0 && offers.length === 0) return null;
@@ -34,7 +30,7 @@ export function MarketingSources() {
           key={offer.capability}
           className="max-w-none"
           block={appConnectCard(offer.item)}
-          onConnected={() => void metricsQuery.refetch()}
+          onConnected={onConnected}
           onConnectingChange={(started) =>
             setConnecting((held) => [
               ...held.filter((item) => item.capability !== offer.capability),
