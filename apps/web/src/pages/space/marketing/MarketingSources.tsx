@@ -1,21 +1,19 @@
 import { Trans } from "@lingui/react/macro";
-import type { MarketingSource } from "@rakazo/contracts";
+import type { MarketingMetrics, MarketingSource } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { SectionHeading } from "@rakazo/ui-web";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useSpaceQueries } from "../../../lib/query/query";
 import { ConnectorIcon } from "../../plugins/parts";
 import { AppConnectCard } from "../../shell/chat/message-cards";
 
 /** The person's marketing apps, and a card for each kind still to connect. */
-export function MarketingSources({ month }: { month?: string }) {
-  const queries = useSpaceQueries();
-  const metricsQuery = useQuery({
-    ...queries.marketing.metrics.queryOptions({ input: month ? { month } : {} }),
-    placeholderData: keepPreviousData,
-  });
-  const metrics = metricsQuery.data;
-  if (!metrics || (metrics.sources.length === 0 && metrics.offers.length === 0)) return null;
+export function MarketingSources({
+  metrics,
+  onConnected,
+}: {
+  metrics: MarketingMetrics;
+  onConnected: () => void;
+}) {
+  if (metrics.sources.length === 0 && metrics.offers.length === 0) return null;
   return (
     <section data-testid="marketing-sources" className="flex flex-col gap-2">
       <SectionHeading as="h2">
@@ -25,7 +23,7 @@ export function MarketingSources({ month }: { month?: string }) {
         <AppConnectCard
           key={offer.capability}
           block={appConnectCard(offer.item)}
-          onConnected={() => void metricsQuery.refetch()}
+          onConnected={onConnected}
         />
       ))}
       {metrics.sources.length > 0 ? (

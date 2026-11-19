@@ -50,11 +50,14 @@ export function SettingsFooter({ children }: { children: string }) {
 
 export function SettingsGroup({
   label,
+  labelLeading,
   accessibilityLabel,
   footer,
   children,
 }: {
   label?: string;
+  /** A small mark before the label. */
+  labelLeading?: ReactNode;
   accessibilityLabel?: string;
   footer?: string;
   children: ReactNode;
@@ -65,7 +68,7 @@ export function SettingsGroup({
   if (rows.length === 0) return null;
   return (
     <View accessibilityLabel={accessibilityLabel} style={styles.group}>
-      {label ? <SettingsLabel>{label}</SettingsLabel> : null}
+      {label ? <SettingsLabel leading={labelLeading}>{label}</SettingsLabel> : null}
       <View style={styles.card}>
         {rows.map((row, index) => (
           <Fragment key={row.key}>

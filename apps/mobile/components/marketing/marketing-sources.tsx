@@ -1,19 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MarketingSource } from "@rakazo/contracts";
+import type { MarketingMetrics, MarketingSource } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { StyleSheet, View } from "react-native";
-import { rpcQuery } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
 import { AppConnectCard } from "../cards/AppConnectCard";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
 /** The person's marketing apps, and a card for each kind still to connect. */
-export function MarketingSources({ month }: { month?: string }) {
+export function MarketingSources({
+  metrics,
+  onConnected,
+}: {
+  metrics: MarketingMetrics;
+  onConnected: () => void;
+}) {
   const { t } = useLingui();
-  const query = useScreenQuery(rpcQuery("marketing/metrics", month ? { month } : {}));
-  const metrics = query.data;
-  if (!metrics || (metrics.sources.length === 0 && metrics.offers.length === 0)) return null;
+  if (metrics.sources.length === 0 && metrics.offers.length === 0) return null;
   const states: Record<MarketingSource["state"]["reason"], string> = {
     never_read: t`Not read yet`,
   };
@@ -25,7 +27,7 @@ export function MarketingSources({ month }: { month?: string }) {
             <AppConnectCard
               key={offer.capability}
               block={appConnectCard(offer.item)}
-              onConnected={() => void query.refetch()}
+              onConnected={onConnected}
             />
           ))}
         </View>

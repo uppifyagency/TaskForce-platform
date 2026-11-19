@@ -5,7 +5,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { MarketingSources } from "../components/marketing/marketing-sources";
+import { MarketingDashboard } from "../components/marketing/marketing-dashboard";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { MenuPicker } from "../components/ui/menu-picker";
@@ -21,7 +21,7 @@ import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { createSettingsPageStyles } from "../lib/settings/settings-page-styles";
 
-/** The person's marketing apps and what the Space's bots delivered in a month. */
+/** The person's marketing dashboard for a month, then what the Space's bots delivered in it. */
 export default function MarketingScreen() {
   const { t } = useLingui();
   const router = useRouter();
@@ -91,12 +91,14 @@ export default function MarketingScreen() {
             {errorText(query.error, t`Try again.`)}
           </Text>
         ) : null}
-        <MarketingSources month={month} />
+        <MarketingDashboard month={month} locale={locale} />
         {empty ? (
-          <Text style={local.message}>{t`Nothing delivered in ${monthName}`}</Text>
+          <SettingsGroup label={t`Bot deliveries`}>
+            <SettingsRow title={t`Nothing delivered in ${monthName}`} />
+          </SettingsGroup>
         ) : (
           <>
-            <SettingsGroup>
+            <SettingsGroup label={t`Bot deliveries`}>
               {totals.map((total) => {
                 const previous = total.previous;
                 return (
@@ -166,7 +168,6 @@ function createStyles() {
       paddingHorizontal: 32,
       backgroundColor: native.groupedPage,
     },
-    message: { color: native.secondaryLabel, fontSize: 17, textAlign: "center" },
     error: { color: mobileTokens().destructive, fontSize: 15 },
     counts: { flexDirection: "row", gap: 8 },
     count: { color: native.secondaryLabel, fontSize: 15 },

@@ -148,10 +148,20 @@ test("the account menu opens the marketing section, which counts and links a bot
   await marketing.click();
   await expect(marketing).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/marketing$/);
+  // Nothing measures yet, so the dashboard shows example figures, marked on every block.
+  await expect(page.getByTestId("marketing-example")).toContainText(
+    "These are example figures, not your data",
+  );
+  for (const block of ["campaigns", "leads", "crm", "pipeline"]) {
+    await expect(
+      page.getByTestId(`marketing-${block}`).getByTestId("marketing-example-badge"),
+    ).toBeVisible();
+  }
+  await expect(page.getByTestId("marketing-campaigns").locator("svg").first()).toBeVisible();
   await expect(page.getByTestId("marketing-empty")).toBeVisible();
   // The e2e server has no app integration, so the apps part stays out.
   await expect(page.getByTestId("marketing-sources")).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "marketing-empty");
+  await captureScreenshot(page, testInfo, "marketing-example");
 
   // A real catalog needs a vendor account, so its answer is stubbed like the integrations specs do.
   const app = (slug: string, name: string) => ({
@@ -180,6 +190,11 @@ test("the account menu opens the marketing section, which counts and links a bot
             },
           ],
           offers: [{ capability: "ads", item: app("ads-app", "Example Ads") }],
+          example: false,
+          apps: [],
+          ads: null,
+          contacts: null,
+          deals: null,
         },
       },
     }),

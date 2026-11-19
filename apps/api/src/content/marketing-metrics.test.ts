@@ -79,6 +79,33 @@ describe("marketing.metrics", () => {
     expect(metrics.sources).toEqual([]);
     expect(metrics.offers).toEqual([]);
     expect(reads).toEqual([]);
+    expect(metrics.example).toBe(true);
+    expect(metrics.apps).toEqual([]);
+  });
+
+  it("marks the figures as an example and names their apps from the catalog", async () => {
+    const { client } = metricsClient({});
+
+    const metrics = await client.marketing.metrics({ month: "2026-03" });
+
+    expect(metrics.example).toBe(true);
+    expect(metrics.ads?.channels.map((row) => row.app)).toEqual(["metaads", "googleads"]);
+    expect(metrics.ads?.days).toHaveLength(31);
+    expect(metrics.contacts?.days).toHaveLength(31);
+    expect(metrics.deals?.stages.map((stage) => stage.kind)).toEqual([
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "won",
+      "lost",
+    ]);
+    expect(metrics.apps).toEqual([
+      { app: "metaads", name: "Ads One", logo: "https://logos.example.test/metaads.png" },
+      { app: "googleads", name: "Ads Two", logo: "https://logos.example.test/googleads.png" },
+      { app: "hubspot", name: "CRM One", logo: "https://logos.example.test/hubspot.png" },
+    ]);
   });
 
   it("offers the best app of each kind when none is connected", async () => {
