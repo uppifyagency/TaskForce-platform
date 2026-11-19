@@ -19,6 +19,8 @@ const IN_MONTH = new Date("2025-06-15T12:00:00Z");
 const MONTH_BEFORE = new Date("2025-05-20T12:00:00Z");
 const MONTH_AFTER = new Date("2025-07-02T12:00:00Z");
 
+// Apps the provider reports connected for the person, whatever Space they connected them from.
+const connectedAtProvider = new Set<string>();
 const appsProvider = {
   describe: () => ({ id: "apps" }),
   catalog: async () =>
@@ -27,7 +29,7 @@ const appsProvider = {
       slug,
       name: slug,
       logo: null,
-      connected: false,
+      connected: connectedAtProvider.has(slug),
       noAuth: false,
     })),
 };
@@ -536,5 +538,60 @@ describePostgres("marketing summary (PostgreSQL)", () => {
       partnerAds.id,
     ]);
     expect(seenByPartner.json.offers.map((offer) => offer.capability)).toEqual(["crm"]);
+  });
+
+  it("counts an app connected in this Space even before its row caught up, and offers it in another", async () => {
+    const shop = await person("apps-reconcile");
+    const elsewhere = { ...shop, spaceId: randomUUID() };
+    await system.space.create({
+      data: {
+        id: elsewhere.spaceId,
+        organizationId: shop.spaceId,
+        name: "Second",
+        createdByUserId: shop.userId,
+      },
+    });
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId: elsewhere.spaceId,
+        organizationId: shop.spaceId,
+        userId: shop.userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    // The person left the browser before the app's sign-in reported back: the row stays pending.
+    const pending = await system.connection.create({
+      data: {
+        spaceId: shop.spaceId,
+        userId: shop.userId,
+        connectorId: "apps",
+        provider: "metaads",
+        displayName: "Shop ads",
+        status: "pending",
+      },
+    });
+    connectedAtProvider.add("metaads");
+    const handler = handlerWith([]);
+
+    try {
+      const here = await metrics(handler, shop);
+      const there = await metrics(handler, elsewhere);
+
+      expect(here.json.sources.map((source) => [source.connectionId, source.name])).toEqual([
+        [pending.id, "Shop ads"],
+      ]);
+      expect(here.json.offers.map((offer) => offer.capability)).toEqual(["crm"]);
+      expect(there.json.sources).toEqual([]);
+      expect(
+        there.json.offers.map((offer) => [offer.capability, offer.item.slug, offer.item.connected]),
+      ).toEqual([
+        ["ads", "metaads", false],
+        ["crm", "hubspot", false],
+      ]);
+    } finally {
+      connectedAtProvider.clear();
+    }
   });
 });

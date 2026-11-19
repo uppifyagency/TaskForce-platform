@@ -32,6 +32,7 @@ export function pagesRoutes(ctx: RouterContext) {
           { prisma: deps.prisma, connectors: deps.connectors },
           context.actor,
           input,
+          context.signal,
         ),
       ),
     },

@@ -47,3 +47,17 @@ export const MarketingMetricsSchema = z.object({
   offers: z.array(MarketingOfferSchema),
 });
 export type MarketingMetrics = z.infer<typeof MarketingMetricsSchema>;
+
+/**
+ * The offers to show: those read, plus any whose connect is still running though a later read no
+ * longer offers it, so its card stays until the connect ends.
+ */
+export function offersWhileConnecting(
+  read: MarketingOffer[],
+  connecting: MarketingOffer[],
+): MarketingOffer[] {
+  return [
+    ...read,
+    ...connecting.filter((held) => !read.some((offer) => offer.capability === held.capability)),
+  ];
+}

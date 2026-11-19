@@ -9,36 +9,46 @@ import type {
 import { matchAppCatalog, matchConnectedAppCatalog } from "@rakazo/core";
 import { APP_CAPABILITY_SLUGS, appMatchesSlug } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
-import { managedAppCatalog } from "../account/onboarding.js";
+import { reconciledCatalog } from "../integrations/connection-catalog.js";
+import { connectionContext } from "../integrations/connection-flows.js";
 import { pickedMonth } from "./marketing.js";
 
 const CAPABILITIES = ["ads", "crm"] as const satisfies readonly MarketingOffer["capability"][];
 
 /**
  * The marketing apps the caller connected in this Space, and for each kind with none, the app to
- * connect. Connections are the caller's own, so a teammate's apps are never sources here.
+ * connect. Both come from the caller's connection rows here, read after the catalog brought them in
+ * line with the provider, never from the catalog's own flag: that one is per person, not per
+ * Space. Connections are the caller's own, so a teammate's apps are never sources here.
  */
 export async function marketingMetrics(
   deps: { prisma: PrismaClient; connectors: ConnectorRegistry },
   actor: Actor,
   input: { month?: string },
+  signal?: AbortSignal,
 ): Promise<MarketingMetrics> {
   const { month, currentMonth } = await pickedMonth(deps.prisma, actor, input);
-  const connectorIds = deps.connectors.managedProviders().map((provider) => provider.describe().id);
-  if (connectorIds.length === 0) return { month, currentMonth, sources: [], offers: [] };
-  const [rows, catalog] = await Promise.all([
-    deps.prisma.connection.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        connectorId: { in: connectorIds },
-        status: "connected",
-      },
-      select: { id: true, connectorId: true, provider: true, displayName: true },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-    managedAppCatalog(deps.connectors, actor, "marketing.metrics"),
-  ]);
+  const providers = deps.connectors.managedProviders();
+  if (providers.length === 0) return { month, currentMonth, sources: [], offers: [] };
+  const context = connectionContext(actor, "marketing.metrics", signal);
+  const catalog = (
+    await Promise.all(
+      providers.map((provider) =>
+        reconciledCatalog(deps.prisma, "marketing.metrics", actor, provider, context),
+      ),
+    )
+  ).flat();
+  const connectorIds = providers.map((provider) => provider.describe().id);
+  const rows = await deps.prisma.connection.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      connectorId: { in: connectorIds },
+      status: "connected",
+    },
+    select: { id: true, connectorId: true, provider: true, displayName: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
   const sources: MarketingSource[] = [];
   const offers: MarketingOffer[] = [];
   for (const capability of CAPABILITIES) {
@@ -55,7 +65,8 @@ export async function marketingMetrics(
         connectionId: row.id,
         connectorId: row.connectorId,
         app: row.provider,
-        name: entry?.name ?? row.displayName,
+        // Its own name tells two accounts of one app apart.
+        name: row.displayName.trim() || entry?.name || row.provider,
         logo: entry?.logo ?? null,
         domains: [],
         state: { kind: "not_measured", reason: "never_read" },
@@ -67,11 +78,14 @@ export async function marketingMetrics(
   return { month, currentMonth, sources, offers };
 }
 
-/** The best catalog app for a kind, unless the provider already reports one of them connected. */
+/**
+ * The best catalog app for a kind. Nothing of that kind is connected in this Space, so the card
+ * offers to connect it here even when the provider has it connected for the person elsewhere.
+ */
 function offeredApp(
   catalog: ConnectionCatalogItem[],
   slugs: readonly string[],
 ): ConnectionCatalogItem | undefined {
-  const entries = slugs.flatMap((slug) => matchConnectedAppCatalog(catalog, slug) ?? []);
-  return entries.some((entry) => entry.connected) ? undefined : entries[0];
+  const entry = slugs.flatMap((slug) => matchConnectedAppCatalog(catalog, slug) ?? [])[0];
+  return entry && { ...entry, connected: false };
 }
