@@ -134,16 +134,19 @@ function OnboardingFocusOptionLabel({
   }
 }
 
+/** In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does. */
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
+  onConnected,
 }: {
-  botId: string;
-  threadId: string;
+  botId?: string;
+  threadId?: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
+  onConnected?: () => void;
 }) {
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);
@@ -176,9 +179,11 @@ export function AppConnectCard({
       if (result.status === "aborted") return;
       if (result.status === "connected") {
         setLocalStatus("connected");
-        await rpc.onboarding
-          .appConnected(appConnectedInput(botId, threadId, block, messageId))
-          .catch(() => undefined);
+        onConnected?.();
+        if (botId && threadId)
+          await rpc.onboarding
+            .appConnected(appConnectedInput(botId, threadId, block, messageId))
+            .catch(() => undefined);
         return;
       }
       setError(t`Authorization timed out. Please try again.`);

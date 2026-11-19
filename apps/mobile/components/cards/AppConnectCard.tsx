@@ -14,18 +14,21 @@ import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { NativeActionButton } from "../native/native-action-button";
 
+/** In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does. */
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
+  onConnected,
   accessibilityActions,
   onAccessibilityAction,
 }: {
-  botId: string;
+  botId?: string;
   threadId?: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
+  onConnected?: () => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -42,7 +45,7 @@ export function AppConnectCard({
   useEffect(() => () => connectionAttempt.current?.abort(), []);
 
   async function authorize() {
-    if (readOnly || !threadId) return;
+    if (readOnly) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
     connectionAttempt.current = controller;
@@ -67,9 +70,14 @@ export function AppConnectCard({
       );
       if (result.status === "aborted") return;
       if (result.status === "connected") {
-        await rpc("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId));
+        if (botId && threadId)
+          await rpc(
+            "onboarding/appConnected",
+            appConnectedInput(botId, threadId, block, messageId),
+          );
         if (controller.signal.aborted) return;
         setLocalStatus("connected");
+        onConnected?.();
         return;
       }
       setError(t`Authorization timed out. Please try again.`);
@@ -111,7 +119,7 @@ export function AppConnectCard({
             {view.description}
           </Text>
         </View>
-        {view.showAuthorize && !readOnly && threadId ? (
+        {view.showAuthorize && !readOnly ? (
           <NativeActionButton
             label={view.actionLabel}
             accessibilityLabel={t`Connect ${ph({ name: block.name })}`}
