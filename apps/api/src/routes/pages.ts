@@ -1,3 +1,4 @@
+import { marketingSummary } from "../content/marketing.js";
 import {
   getPage,
   listPages,
@@ -10,13 +11,22 @@ import {
 import type { RouterContext } from "./context.js";
 
 export function pagesRoutes(ctx: RouterContext) {
-  const { deps, authed } = ctx;
+  const { deps, authed, hasBoard } = ctx;
   const pageDeps = () => ({
     prisma: deps.prisma,
     secrets: deps.secrets,
     webOrigin: deps.env.webOrigin,
   });
   return {
+    marketing: {
+      summary: authed.marketing.summary.handler(({ context, input }) =>
+        marketingSummary(
+          { prisma: deps.prisma, boardEnabled: () => hasBoard(context.actor.userId) },
+          context.actor,
+          input,
+        ),
+      ),
+    },
     pages: {
       list: authed.pages.list.handler(({ context, input }) =>
         listPages(deps.prisma, context.actor, input),

@@ -1,0 +1,372 @@
+import { randomUUID } from "node:crypto";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
+import type { Actor, MarketingSummary } from "@rakazo/contracts";
+import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { asSystem, createDb, createRepos, runAsTenant } from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
+
+const describePostgres =
+  process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
+
+// A month long past, so "the current month" never clamps it and nothing else lands in it.
+const MONTH = "2025-06";
+const IN_MONTH = new Date("2025-06-15T12:00:00Z");
+const MONTH_BEFORE = new Date("2025-05-20T12:00:00Z");
+const MONTH_AFTER = new Date("2025-07-02T12:00:00Z");
+
+describePostgres("marketing summary (PostgreSQL)", () => {
+  let db: ReturnType<typeof createDb>;
+  let prisma: PrismaClient;
+  let system: PrismaClient;
+  const users: string[] = [];
+
+  async function person(name: string): Promise<Actor> {
+    const id = `marketing-${name}-${randomUUID()}`;
+    users.push(id);
+    const createdAt = new Date();
+    await system.user.create({
+      data: { id, name, email: `${id}@example.test`, emailVerified: true },
+    });
+    await system.organization.create({ data: { id, name: "Personal", slug: id, createdAt } });
+    await system.member.create({
+      data: { id: `m-${id}`, organizationId: id, userId: id, role: "owner", createdAt },
+    });
+    await system.space.create({
+      data: { id, organizationId: id, name: "Personal", isDefault: true, createdByUserId: id },
+    });
+    await system.spaceMember.create({
+      data: {
+        id: `sm-${id}`,
+        spaceId: id,
+        organizationId: id,
+        userId: id,
+        role: "owner",
+        createdAt,
+      },
+    });
+    return { userId: id, spaceId: id, email: `${id}@example.test`, isDeploymentOwner: false };
+  }
+
+  function handlerWith(deploymentLabs: string[]) {
+    const deps = {
+      prisma,
+      env: {
+        agentRuntime: "scripted",
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "https://app.example.test",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+        deploymentLabs,
+      },
+      dataDir: "/tmp/rakazo-marketing-test",
+    } as unknown as RouterDeps;
+    return new RPCHandler(createRouter(deps), {
+      clientInterceptors: [
+        onError((error, { path, signal }) => handleRpcError(error, path, signal)),
+      ],
+    });
+  }
+
+  async function summary(
+    handler: ReturnType<typeof handlerWith>,
+    actor: Actor,
+    input: unknown = { month: MONTH },
+  ) {
+    const { response } = await handler.handle(
+      new Request("http://127.0.0.1/rpc/marketing/summary", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      }),
+      { prefix: "/rpc", context: { actor } },
+    );
+    const body = (await response!.json()) as { json: unknown };
+    return { status: response!.status, json: body.json as MarketingSummary };
+  }
+
+  async function newBot(actor: Actor, name: string) {
+    return runAsTenant(actor, () =>
+      createRepos(prisma).createBot(actor, {
+        name,
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      }),
+    );
+  }
+
+  async function page(actor: Actor, botId: string, title: string, saves: Date[], slot?: string) {
+    return system.page.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId,
+        title,
+        slot,
+        currentVersion: saves.length,
+        updatedAt: saves.at(-1),
+        versions: {
+          create: saves.map((createdAt, index) => ({
+            version: index + 1,
+            title,
+            source: "export default () => null;",
+            code: "",
+            createdAt,
+          })),
+        },
+      },
+    });
+  }
+
+  async function file(
+    actor: Actor,
+    botId: string,
+    name: string,
+    createdAt: Date,
+    options: { runId?: string | null; mimeType?: string } = {},
+  ) {
+    return system.artifact.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId,
+        runId: options.runId === undefined ? `run-${randomUUID()}` : options.runId,
+        name,
+        mimeType: options.mimeType ?? "text/plain",
+        size: 1,
+        hash: randomUUID(),
+        storageKey: randomUUID(),
+        createdAt,
+      },
+    });
+  }
+
+  async function finishedRun(actor: Actor, botId: string, completedAt: Date, status = "completed") {
+    const thread = await system.thread.findFirstOrThrow({ where: { botId } });
+    const ids = { userId: actor.userId, spaceId: actor.spaceId, botId, threadId: thread.id };
+    const task = await system.task.create({ data: { ...ids, prompt: "fixture", status } });
+    await system.run.create({
+      data: { ...ids, taskId: task.id, trigger: "chat", status, completedAt },
+    });
+  }
+
+  beforeAll(() => {
+    db = createDb(process.env.DATABASE_URL!);
+    prisma = db.prisma;
+    system = asSystem(prisma);
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    await system.organization.deleteMany({ where: { id: { in: users } } });
+    await system.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.$disconnect();
+    await db.pool.end();
+  });
+
+  it("counts a month's deliveries per bot beside the month before, within what each person sees", async () => {
+    const ownerHome = await person("owner");
+    const partnerHome = await person("partner");
+    const outsider = await person("outsider");
+    const spaceId = randomUUID();
+    await system.space.create({
+      data: {
+        id: spaceId,
+        organizationId: ownerHome.spaceId,
+        name: "Shop",
+        createdByUserId: ownerHome.userId,
+      },
+    });
+    const createdAt = new Date();
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId,
+        organizationId: ownerHome.spaceId,
+        userId: ownerHome.userId,
+        role: "owner",
+        createdAt,
+      },
+    });
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId: ownerHome.spaceId,
+        userId: partnerHome.userId,
+        role: "member",
+        createdAt,
+      },
+    });
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId,
+        organizationId: ownerHome.spaceId,
+        userId: partnerHome.userId,
+        role: "member",
+        createdAt,
+      },
+    });
+    const owner: Actor = { ...ownerHome, spaceId };
+    const partner: Actor = { ...partnerHome, spaceId };
+
+    const writer = await newBot(owner, "Writer");
+    const designer = await newBot(owner, "Designer");
+    const idle = await newBot(owner, "Idle");
+    const stranger = await newBot(outsider, "Stranger");
+
+    // Pages: each save counts, and only the person's own pages.
+    const brief = await page(owner, writer.id, "Launch brief", [MONTH_BEFORE, IN_MONTH, IN_MONTH]);
+    await page(owner, designer.id, "Marketing", [IN_MONTH], "marketing");
+    await page(partner, writer.id, "Partner notes", [IN_MONTH]);
+    await page(outsider, stranger.id, "Elsewhere", [IN_MONTH]);
+
+    // Files: a run's attachments, every version; uploads and step screenshots are not deliveries.
+    const poster = await file(owner, designer.id, "poster.png", IN_MONTH);
+    await file(partner, designer.id, "flyer.png", IN_MONTH);
+    await file(owner, designer.id, "old.png", MONTH_BEFORE);
+    await file(owner, designer.id, "next.png", MONTH_AFTER);
+    await file(owner, designer.id, "upload.png", IN_MONTH, { runId: null });
+    await file(owner, designer.id, "step.png", IN_MONTH, {
+      mimeType: STEP_SCREENSHOT_MIME_TYPES[0],
+    });
+    await file(outsider, stranger.id, "theirs.png", IN_MONTH);
+
+    // Tickets: done, assigned to a bot, in the Space.
+    const board = await system.board.create({ data: { spaceId } });
+    const ticket = await system.ticket.create({
+      data: {
+        boardId: board.id,
+        spaceId,
+        number: 1,
+        title: "Write the launch post",
+        status: "done",
+        assigneeBotId: writer.id,
+        completedAt: IN_MONTH,
+      },
+    });
+    await system.ticket.create({
+      data: {
+        boardId: board.id,
+        spaceId,
+        number: 2,
+        title: "Dropped",
+        status: "closed",
+        assigneeBotId: writer.id,
+        completedAt: IN_MONTH,
+      },
+    });
+
+    // Runs: the person's own finished runs.
+    await finishedRun(owner, writer.id, IN_MONTH);
+    await finishedRun(owner, writer.id, MONTH_BEFORE);
+    await finishedRun(owner, writer.id, IN_MONTH, "failed");
+    await finishedRun(partner, writer.id, IN_MONTH);
+
+    const withBoard = handlerWith(["board"]);
+    const seen = await summary(withBoard, owner);
+    expect(seen.status).toBe(200);
+    expect(seen.json.month).toBe(MONTH);
+    expect(seen.json.deliveries.totals).toEqual([
+      { kind: "page", count: 3, previous: 1 },
+      { kind: "file", count: 2, previous: 1 },
+      { kind: "ticket", count: 1, previous: 0 },
+      { kind: "run", count: 1, previous: 1 },
+    ]);
+    expect(seen.json.deliveries.bots).toEqual([
+      {
+        botId: writer.id,
+        name: "Writer",
+        color: writer.color,
+        avatarSet: expect.any(String),
+        role: null,
+        counts: { page: 2, ticket: 1, run: 1 },
+      },
+      {
+        botId: designer.id,
+        name: "Designer",
+        color: designer.color,
+        avatarSet: expect.any(String),
+        role: null,
+        counts: { page: 1, file: 2 },
+      },
+    ]);
+    expect(seen.json.deliveries.bots.map((bot) => bot.botId)).not.toContain(idle.id);
+    const recent = seen.json.deliveries.recent.map((item) => `${item.kind}:${item.id}`);
+    expect(recent).toEqual(
+      expect.arrayContaining([`page:${brief.id}`, `file:${poster.id}`, `ticket:${ticket.id}`]),
+    );
+    expect(recent).toHaveLength(5);
+    expect(seen.json.page).toMatchObject({ title: "Marketing", botId: designer.id });
+
+    // The partner shares the Space's files and tickets, but not the owner's pages or runs.
+    const theirs = await summary(withBoard, partner);
+    expect(theirs.json.deliveries.totals).toEqual([
+      { kind: "page", count: 1, previous: 0 },
+      { kind: "file", count: 2, previous: 1 },
+      { kind: "ticket", count: 1, previous: 0 },
+      { kind: "run", count: 1, previous: 0 },
+    ]);
+    expect(theirs.json.page).toBeNull();
+
+    // Another Space's person sees only their own.
+    const elsewhere = await summary(withBoard, outsider);
+    expect(elsewhere.json.deliveries.totals).toEqual([
+      { kind: "page", count: 1, previous: 0 },
+      { kind: "file", count: 1, previous: 0 },
+      { kind: "ticket", count: 0, previous: 0 },
+      { kind: "run", count: 0, previous: 0 },
+    ]);
+    expect(elsewhere.json.deliveries.bots.map((bot) => bot.botId)).toEqual([stranger.id]);
+
+    // Without the board, tickets are left out entirely.
+    const noBoard = await summary(handlerWith([]), owner);
+    expect(noBoard.json.deliveries.totals.map((total) => total.kind)).toEqual([
+      "page",
+      "file",
+      "run",
+    ]);
+    expect(noBoard.json.deliveries.recent.some((item) => item.kind === "ticket")).toBe(false);
+  });
+
+  it("reads an empty or future month as what it holds, and the current month by default", async () => {
+    const actor = await person("empty");
+    const handler = handlerWith([]);
+    const now = await summary(handler, actor, {});
+    expect(now.status).toBe(200);
+    expect(now.json.month).toBe(now.json.currentMonth);
+    expect(now.json.deliveries).toEqual({
+      totals: [
+        { kind: "page", count: 0, previous: 0 },
+        { kind: "file", count: 0, previous: 0 },
+        { kind: "run", count: 0, previous: 0 },
+      ],
+      bots: [],
+      recent: [],
+    });
+    const future = await summary(handler, actor, { month: "2999-01" });
+    expect(future.json.month).toBe(now.json.currentMonth);
+    const invalid = await summary(handler, actor, { month: "2025-13" });
+    expect(invalid.status).toBe(400);
+  });
+
+  it("starts the month at midnight in the person's timezone", async () => {
+    const actor = await person("tokyo");
+    await system.user.update({ where: { id: actor.userId }, data: { timezone: "Asia/Tokyo" } });
+    const bot = await newBot(actor, "Night owl");
+    // 23:30 UTC on 31 May is 08:30 on 1 June in Tokyo.
+    await file(actor, bot.id, "early.png", new Date("2025-05-31T23:30:00Z"));
+    const seen = await summary(handlerWith([]), actor);
+    expect(seen.json.deliveries.totals.find((total) => total.kind === "file")).toEqual({
+      kind: "file",
+      count: 1,
+      previous: 0,
+    });
+  });
+});

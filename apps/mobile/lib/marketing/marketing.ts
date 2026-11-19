@@ -1,0 +1,26 @@
+import { plural } from "@lingui/core/macro";
+import type { BotDeliveries, RecentDelivery } from "@rakazo/contracts";
+import type { Href } from "expo-router";
+
+/** A bot's month, one part per kind it delivered, such as ["3 pages", "1 file"]. */
+export function botCountParts({ counts }: BotDeliveries): string[] {
+  const { page = 0, file = 0, ticket = 0, run = 0 } = counts;
+  return [
+    page ? plural(page, { one: "# page", other: "# pages" }) : null,
+    file ? plural(file, { one: "# file", other: "# files" }) : null,
+    ticket ? plural(ticket, { one: "# ticket", other: "# tickets" }) : null,
+    run ? plural(run, { one: "# run", other: "# runs" }) : null,
+  ].filter((part) => part !== null);
+}
+
+/** Where a delivery opens: the page, the file, or the board its ticket sits on. */
+export function recentDestination(item: RecentDelivery): Href {
+  switch (item.kind) {
+    case "page":
+      return { pathname: "/page", params: { pageId: item.id } };
+    case "file":
+      return { pathname: "/artifact", params: { artifactId: item.id } };
+    case "ticket":
+      return "/board";
+  }
+}

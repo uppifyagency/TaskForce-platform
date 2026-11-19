@@ -13,6 +13,8 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
+    // Pages, files and tickets bots deliver land within runs.
+    ["marketing", "summary"],
   ],
   routines: [["routines", "list"]],
   company: [["onboarding", "company"]],

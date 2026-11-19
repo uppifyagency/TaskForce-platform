@@ -22,6 +22,7 @@ import {
   TicketSchema,
   UpdateTicketInput,
 } from "./board.js";
+import { MarketingSummaryInput, MarketingSummarySchema } from "./marketing.js";
 import {
   PAGE_LIST_MAX_LIMIT,
   PageDetailSchema,
@@ -83,6 +84,10 @@ export const artifactsRpc = {
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  marketing: {
+    /** What the Space's bots delivered in a month, beside the month before. */
+    summary: oc.input(MarketingSummaryInput).output(MarketingSummarySchema),
   },
   /** Pages bots built for the caller in this Space. */
   pages: {
