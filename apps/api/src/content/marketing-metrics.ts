@@ -1,0 +1,91 @@
+import type { ConnectorRegistry } from "@rakazo/adapters";
+import type {
+  Actor,
+  ConnectionCatalogItem,
+  MarketingMetrics,
+  MarketingOffer,
+  MarketingSource,
+} from "@rakazo/contracts";
+import { matchAppCatalog, matchConnectedAppCatalog } from "@rakazo/core";
+import { APP_CAPABILITY_SLUGS, appMatchesSlug } from "@rakazo/core/company";
+import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { connectionContext } from "../integrations/connection-flows.js";
+import { pickedMonth } from "./marketing.js";
+
+const CAPABILITIES = ["ads", "crm"] as const satisfies readonly MarketingOffer["capability"][];
+
+/**
+ * The marketing apps the caller connected in this Space, and for each kind with none, the app to
+ * connect. Only a completed connection in this Space is a source.
+ * The catalog supplies app metadata and can report connections from the person's other Spaces.
+ */
+export async function marketingMetrics(
+  deps: { prisma: PrismaClient; connectors: ConnectorRegistry },
+  actor: Actor,
+  input: { month?: string },
+  signal?: AbortSignal,
+): Promise<MarketingMetrics> {
+  const { month, currentMonth } = await pickedMonth(deps.prisma, actor, input);
+  const providers = deps.connectors.managedProviders();
+  if (providers.length === 0) return { month, currentMonth, sources: [], offers: [] };
+  const context = connectionContext(actor, "marketing.metrics", signal);
+  const catalog = (
+    await Promise.all(
+      providers.map(
+        async (provider) =>
+          (await bestEffort("marketing app catalog", provider.catalog(context))) ?? [],
+      ),
+    )
+  ).flat();
+  const connectorIds = providers.map((provider) => provider.describe().id);
+  const rows = await deps.prisma.connection.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      connectorId: { in: connectorIds },
+      status: "connected",
+    },
+    select: { id: true, connectorId: true, provider: true, displayName: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const sources: MarketingSource[] = [];
+  const offers: MarketingOffer[] = [];
+  for (const capability of CAPABILITIES) {
+    const slugs = APP_CAPABILITY_SLUGS[capability];
+    const connected = rows.filter((row) =>
+      slugs.some((slug) => appMatchesSlug(row.provider, slug)),
+    );
+    for (const row of connected) {
+      const entry = matchAppCatalog(
+        catalog.filter((item) => item.connectorId === row.connectorId),
+        row.provider,
+      );
+      sources.push({
+        connectionId: row.id,
+        connectorId: row.connectorId,
+        app: row.provider,
+        // Its own name tells two accounts of one app apart.
+        name: row.displayName.trim() || entry?.name || row.provider,
+        logo: entry?.logo ?? null,
+        domains: [],
+        state: { kind: "not_measured", reason: "never_read" },
+      });
+    }
+    const offer = connected.length === 0 ? offeredApp(catalog, slugs) : undefined;
+    if (offer) offers.push({ capability, item: offer });
+  }
+  return { month, currentMonth, sources, offers };
+}
+
+/**
+ * The best catalog app for a kind. Nothing of that kind is connected in this Space, so the card
+ * offers to connect it here even when the provider has it connected for the person elsewhere.
+ */
+function offeredApp(
+  catalog: ConnectionCatalogItem[],
+  slugs: readonly string[],
+): ConnectionCatalogItem | undefined {
+  const entry = slugs.flatMap((slug) => matchConnectedAppCatalog(catalog, slug) ?? [])[0];
+  return entry && { ...entry, connected: false };
+}

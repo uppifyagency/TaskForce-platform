@@ -149,7 +149,48 @@ test("the account menu opens the marketing section, which counts and links a bot
   await expect(marketing).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/marketing$/);
   await expect(page.getByTestId("marketing-empty")).toBeVisible();
+  // The e2e server has no app integration, so the apps part stays out.
+  await expect(page.getByTestId("marketing-sources")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "marketing-empty");
+
+  // A real catalog needs a vendor account, so its answer is stubbed like the integrations specs do.
+  const app = (slug: string, name: string) => ({
+    connectorId: "apps",
+    slug,
+    name,
+    logo: null,
+    connected: false,
+    noAuth: false,
+  });
+  await page.route("**/rpc/marketing/metrics", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          month: "2026-11",
+          currentMonth: "2026-11",
+          sources: [
+            {
+              connectionId: "connection-crm",
+              connectorId: "apps",
+              app: "crm-app",
+              name: "Example CRM",
+              logo: null,
+              domains: [],
+              state: { kind: "not_measured", reason: "never_read" },
+            },
+          ],
+          offers: [{ capability: "ads", item: app("ads-app", "Example Ads") }],
+        },
+      },
+    }),
+  );
+  await page.reload();
+  const sources = page.getByTestId("marketing-sources");
+  await expect(sources.getByRole("group", { name: "Example Ads connection" })).toBeVisible();
+  await expect(sources.getByRole("button", { name: "Connect" })).toBeVisible();
+  await expect(page.getByTestId("marketing-source-connection-crm")).toContainText("Not read yet");
+  await captureScreenshot(page, testInfo, "marketing-apps");
+  await page.unroute("**/rpc/marketing/metrics");
 
   await page.goto(`/app/${botId}`);
   const title = "Marketing";

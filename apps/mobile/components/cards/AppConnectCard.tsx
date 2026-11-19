@@ -14,18 +14,26 @@ import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { NativeActionButton } from "../native/native-action-button";
 
+/**
+ * In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does.
+ * `onConnectingChange` says when a connect starts and ends, so a list can keep the card meanwhile.
+ */
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
+  onConnected,
+  onConnectingChange,
   accessibilityActions,
   onAccessibilityAction,
 }: {
-  botId: string;
+  botId?: string;
   threadId?: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
+  onConnected?: () => void;
+  onConnectingChange?: (connecting: boolean) => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -42,11 +50,12 @@ export function AppConnectCard({
   useEffect(() => () => connectionAttempt.current?.abort(), []);
 
   async function authorize() {
-    if (readOnly || !threadId) return;
+    if (readOnly) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
     connectionAttempt.current = controller;
     setBusy(true);
+    onConnectingChange?.(true);
     setError(null);
     try {
       const started = await rpc(
@@ -67,9 +76,14 @@ export function AppConnectCard({
       );
       if (result.status === "aborted") return;
       if (result.status === "connected") {
-        await rpc("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId));
+        if (botId && threadId)
+          await rpc(
+            "onboarding/appConnected",
+            appConnectedInput(botId, threadId, block, messageId),
+          );
         if (controller.signal.aborted) return;
         setLocalStatus("connected");
+        onConnected?.();
         return;
       }
       setError(t`Authorization timed out. Please try again.`);
@@ -81,6 +95,7 @@ export function AppConnectCard({
       if (connectionAttempt.current === controller) {
         connectionAttempt.current = null;
         setBusy(false);
+        onConnectingChange?.(false);
       }
     }
   }
@@ -107,11 +122,16 @@ export function AppConnectCard({
           >
             {view.title}
           </Text>
-          <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }} numberOfLines={1}>
-            {view.description}
-          </Text>
+          {view.description ? (
+            <Text
+              style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
+              numberOfLines={1}
+            >
+              {view.description}
+            </Text>
+          ) : null}
         </View>
-        {view.showAuthorize && !readOnly && threadId ? (
+        {view.showAuthorize && !readOnly ? (
           <NativeActionButton
             label={view.actionLabel}
             accessibilityLabel={t`Connect ${ph({ name: block.name })}`}

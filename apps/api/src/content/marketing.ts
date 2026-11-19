@@ -186,20 +186,29 @@ async function botRows(
   return rows.sort((a, b) => total(b) - total(a) || a.name.localeCompare(b.name));
 }
 
-export async function marketingSummary(
-  deps: { prisma: PrismaClient; boardEnabled: () => Promise<boolean> },
+/** The month asked for, read in the person's timezone; a month still to come reads as this one. */
+export async function pickedMonth(
+  prisma: PrismaClient,
   actor: Actor,
   input: { month?: string },
-): Promise<MarketingSummary> {
-  const { prisma } = deps;
+): Promise<{ month: string; currentMonth: string; timezone: string }> {
   const user = await prisma.user.findUnique({
     where: { id: actor.userId },
     select: { timezone: true },
   });
   const timezone = user?.timezone ?? "UTC";
   const currentMonth = wallClock(new Date(), timezone).slice(0, 7);
-  // A month still to come has nothing in it yet; it reads as the current one.
   const month = input.month && input.month < currentMonth ? input.month : currentMonth;
+  return { month, currentMonth, timezone };
+}
+
+export async function marketingSummary(
+  deps: { prisma: PrismaClient; boardEnabled: () => Promise<boolean> },
+  actor: Actor,
+  input: { month?: string },
+): Promise<MarketingSummary> {
+  const { prisma } = deps;
+  const { month, currentMonth, timezone } = await pickedMonth(prisma, actor, input);
   const bounds = monthBounds(month, timezone);
   const withTickets = await deps.boardEnabled();
   const kinds: DeliveryKind[] = withTickets

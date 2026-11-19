@@ -1,7 +1,23 @@
 # Marketing
 
-Marketing shows what your bots delivered in a month. Open it from **Marketing**, next to Board and
-Artifacts: in the account menu on the web, and in Settings on mobile.
+Marketing shows the marketing apps you connected and what your bots delivered in a month. Open it
+from **Marketing**, next to Board and Artifacts: in the account menu on the web, and in Settings on
+mobile.
+
+## Apps
+
+At the top, the section looks at the apps you connected in this Space for two kinds of marketing
+work: ads and CRM.
+
+- Each connected app of those kinds is listed with its state. For now every app reads **Not read
+  yet**: figures from these apps come in a later release.
+- For a kind with no app connected, the section shows a card to connect the usual app for it, the
+  same card a bot shows in a chat. The list updates once the connection finishes.
+- Without an app integration set up on the server, the part is left out.
+
+Apps are yours: a teammate in the same Space sees their own apps here, not yours.
+
+## Deliveries
 
 Pick a month (this month first, up to a year back). For that month the section shows:
 

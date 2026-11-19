@@ -5,6 +5,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MarketingSources } from "../components/marketing/marketing-sources";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { MenuPicker } from "../components/ui/menu-picker";
@@ -20,7 +21,7 @@ import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { createSettingsPageStyles } from "../lib/settings/settings-page-styles";
 
-/** What the Space's bots delivered in a month; read on focus and whenever runs change. */
+/** The person's marketing apps and what the Space's bots delivered in a month. */
 export default function MarketingScreen() {
   const { t } = useLingui();
   const router = useRouter();
@@ -32,6 +33,8 @@ export default function MarketingScreen() {
   const query = useScreenQuery(rpcQuery("marketing/summary", month ? { month } : {}));
   useSpaceChanges("runs", query.refetch, useIsFocused());
   const summary = query.data;
+  const monthName = summary && monthLabel(summary.month, locale);
+  const botNames = new Map(summary?.deliveries.bots.map((bot) => [bot.botId, bot.name]));
   const kinds: Record<DeliveryKind, string> = {
     page: t`Pages`,
     file: t`Files`,
@@ -39,24 +42,6 @@ export default function MarketingScreen() {
     run: t`Runs`,
   };
 
-  if (!summary) {
-    return (
-      <View style={[local.centered, sideInsets]}>
-        {query.isError ? (
-          <LoadFailure
-            message={errorText(query.error, t`Try again.`)}
-            onRetry={() => void query.refetch()}
-          />
-        ) : (
-          <ActivityIndicator color={native.secondaryLabel} />
-        )}
-      </View>
-    );
-  }
-  const { totals, bots, recent } = summary.deliveries;
-  const monthName = monthLabel(summary.month, locale);
-  const botName = new Map(bots.map((bot) => [bot.botId, bot.name]));
-  const empty = totals.every((total) => total.count === 0);
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -64,92 +49,107 @@ export default function MarketingScreen() {
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <SettingsGroup>
-          <MenuPicker
-            label={t`Month`}
-            choices={pickableMonths(summary.currentMonth).map((key) => ({
-              key,
-              label: monthLabel(key, locale),
-            }))}
-            value={summary.month}
-            onChange={setMonth}
-          />
-          {summary.page ? (
-            <SettingsRow
-              accessibilityRole="button"
-              chevron="right"
-              title={summary.page.title}
-              onPress={() =>
-                router.push({ pathname: "/page", params: { pageId: summary.page?.id ?? "" } })
-              }
+        {summary ? (
+          <SettingsGroup>
+            <MenuPicker
+              label={t`Month`}
+              choices={pickableMonths(summary.currentMonth).map((key) => ({
+                key,
+                label: monthLabel(key, locale),
+              }))}
+              value={summary.month}
+              onChange={setMonth}
             />
-          ) : null}
-        </SettingsGroup>
+            {summary.page ? (
+              <SettingsRow
+                accessibilityRole="button"
+                chevron="right"
+                title={summary.page.title}
+                onPress={() =>
+                  router.push({ pathname: "/page", params: { pageId: summary.page?.id ?? "" } })
+                }
+              />
+            ) : null}
+          </SettingsGroup>
+        ) : (
+          <View style={[local.centered, sideInsets]}>
+            {query.isError ? (
+              <LoadFailure
+                message={errorText(query.error, t`Try again.`)}
+                onRetry={() => void query.refetch()}
+              />
+            ) : (
+              <ActivityIndicator color={native.secondaryLabel} />
+            )}
+          </View>
+        )}
         {query.isRefetchError ? (
           <Text accessibilityRole="alert" style={local.error}>
             {errorText(query.error, t`Try again.`)}
           </Text>
         ) : null}
-        {empty ? (
-          <Text style={local.message}>{t`Nothing delivered in ${monthName}`}</Text>
-        ) : (
-          <>
-            <SettingsGroup>
-              {totals.map((total) => {
-                const previous = total.previous;
-                return (
+        <MarketingSources />
+        {summary &&
+          (summary.deliveries.totals.every((total) => total.count === 0) ? (
+            <Text style={local.message}>{t`Nothing delivered in ${monthName}`}</Text>
+          ) : (
+            <>
+              <SettingsGroup>
+                {summary.deliveries.totals.map((total) => {
+                  const previous = total.previous;
+                  return (
+                    <SettingsRow
+                      key={total.kind}
+                      title={kinds[total.kind]}
+                      detail={t`${previous} the month before`}
+                      value={String(total.count)}
+                    />
+                  );
+                })}
+              </SettingsGroup>
+              <SettingsGroup label={t`Bots`}>
+                {summary.deliveries.bots.map((bot) => (
                   <SettingsRow
-                    key={total.kind}
-                    title={kinds[total.kind]}
-                    detail={t`${previous} the month before`}
-                    value={String(total.count)}
-                  />
-                );
-              })}
-            </SettingsGroup>
-            <SettingsGroup label={t`Bots`}>
-              {bots.map((bot) => (
-                <SettingsRow
-                  key={bot.botId}
-                  accessibilityRole="button"
-                  chevron="right"
-                  title={bot.name}
-                  detail={bot.role ?? undefined}
-                  trailing={
-                    <View style={local.counts}>
-                      {botCountParts(bot).map((part) => (
-                        <Text key={part} style={local.count}>
-                          {part}
-                        </Text>
-                      ))}
-                    </View>
-                  }
-                  onPress={() =>
-                    router.push({
-                      pathname: "/thread",
-                      params: { botId: bot.botId, name: bot.name },
-                    })
-                  }
-                />
-              ))}
-            </SettingsGroup>
-            {recent.length > 0 ? (
-              <SettingsGroup label={t`Recent`}>
-                {recent.map((item) => (
-                  <SettingsRow
-                    key={`${item.kind}:${item.id}:${item.at}`}
+                    key={bot.botId}
                     accessibilityRole="button"
                     chevron="right"
-                    title={item.title}
-                    detail={botName.get(item.botId)}
-                    value={formatActivityRelativeTime(item.at)}
-                    onPress={() => router.push(recentDestination(item))}
+                    title={bot.name}
+                    detail={bot.role ?? undefined}
+                    trailing={
+                      <View style={local.counts}>
+                        {botCountParts(bot).map((part) => (
+                          <Text key={part} style={local.count}>
+                            {part}
+                          </Text>
+                        ))}
+                      </View>
+                    }
+                    onPress={() =>
+                      router.push({
+                        pathname: "/thread",
+                        params: { botId: bot.botId, name: bot.name },
+                      })
+                    }
                   />
                 ))}
               </SettingsGroup>
-            ) : null}
-          </>
-        )}
+              {summary.deliveries.recent.length > 0 ? (
+                <SettingsGroup label={t`Recent`}>
+                  {summary.deliveries.recent.map((item) => (
+                    <SettingsRow
+                      key={`${item.kind}:${item.id}:${item.at}`}
+                      accessibilityRole="button"
+                      chevron="right"
+                      title={item.title}
+                      detail={botNames.get(item.botId)}
+                      value={formatActivityRelativeTime(item.at)}
+                      onPress={() => router.push(recentDestination(item))}
+                    />
+                  ))}
+                </SettingsGroup>
+              ) : null}
+            </>
+          ))}
       </ScrollView>
     </SafeAreaView>
   );
