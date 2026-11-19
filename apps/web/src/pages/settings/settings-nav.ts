@@ -18,14 +18,6 @@ import {
 import type { ComponentType } from "react";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 
-export function settingsNavItemClass(active: boolean): string {
-  return `flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-    active
-      ? "bg-accent text-accent-foreground"
-      : "text-muted-foreground hover:bg-accent hover:text-foreground"
-  }`;
-}
-
 export type SettingsNavItem = {
   id: SettingsSection;
   label: string;
