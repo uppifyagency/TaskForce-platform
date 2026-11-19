@@ -108,7 +108,6 @@ vi.mock("../ui/menu-picker", () => ({
     </button>
   ),
 }));
-vi.mock("../ui/load-failure", () => ({ LoadFailure: () => null }));
 vi.mock("../../lib/api/roster-signals", () => ({ useSpaceChanges: () => {} }));
 vi.mock("../../lib/i18n/i18n", () => ({ dateLocaleForUi: () => "en", useUiLocale: () => "en" }));
 
@@ -417,11 +416,32 @@ it("keeps the apps mounted while an uncached month loads", async () => {
     expect(container.textContent).toContain("Nothing delivered in October 2026"),
   );
   expect(container.contains(source)).toBe(true);
+  expect(container.textContent).not.toContain("added in November");
+  expect(container.querySelector('[aria-label="Campaigns"]')).toBeNull();
   const october = metrics({ month: "2026-10" });
   if (!october.contacts) throw new Error("Missing example contacts");
   october.contacts.added = 73;
   await act(async () => nextFigures.resolve(october));
   await vi.waitFor(() => expect(container.textContent).toContain("73 added in October 2026"));
   expect(container.contains(source)).toBe(true);
+  expect(rpc.mock.calls.filter(([procedure]) => procedure === "marketing/metrics")).toHaveLength(1);
+});
+
+it("lets the person retry a failed first read of the figures", async () => {
+  let available = false;
+  rpc.mockImplementation(async (procedure) => {
+    if (procedure === "marketing/metrics") return metrics({});
+    if (procedure === "marketing/figures" && available) return metrics({});
+    throw new Error("Figures unavailable");
+  });
+  await show();
+  const retry = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Retry",
+  );
+  if (!retry) throw new Error("Missing retry action");
+  available = true;
+  await act(async () => retry.click());
+  await vi.waitFor(() => expect(container.textContent).toContain("added in November"));
+  expect(container.contains(retry)).toBe(false);
   expect(rpc.mock.calls.filter(([procedure]) => procedure === "marketing/metrics")).toHaveLength(1);
 });

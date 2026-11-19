@@ -331,3 +331,34 @@ it("keeps a card whose connect is running when the read on return no longer offe
   await act(async () => connected.resolve({ status: "connected" }));
   await vi.waitFor(() => expect(card()).toBeNull());
 });
+
+it("keeps the source mounted without showing old KPIs while the selected month loads", async () => {
+  const next = deferred<MarketingFigures>();
+  calls.metrics.mockResolvedValue(metrics({ sources: [ADS_SOURCE] }));
+  calls.summary.mockImplementation(async (input) => ({
+    ...SUMMARY,
+    month: input.month ?? SUMMARY.month,
+  }));
+  calls.figures.mockImplementation(async (input) => (input.month ? next.promise : metrics()));
+  await show();
+  const source = await vi.waitFor(() => {
+    const row = find("marketing-source-c-ads");
+    if (!row) throw new Error("Missing source");
+    return row;
+  });
+  expect(text("marketing-crm")).toContain("November");
+  await act(async () => host.querySelector<HTMLElement>('[role="combobox"]')?.click());
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === "October 2026",
+  );
+  if (!option) throw new Error("October missing from month picker");
+  await act(async () => option.click());
+  await vi.waitFor(() => expect(text("marketing-month")).toContain("October"));
+  expect(find("marketing-campaigns")).toBeNull();
+  expect(find("marketing-crm")).toBeNull();
+  expect(find("marketing-source-c-ads")).toBe(source);
+  await act(async () => next.resolve(metrics({ month: "2026-10" })));
+  await vi.waitFor(() => expect(text("marketing-crm")).toContain("October"));
+  expect(find("marketing-source-c-ads")).toBe(source);
+  expect(calls.metrics).toHaveBeenCalledTimes(1);
+});

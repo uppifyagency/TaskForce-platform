@@ -29,10 +29,7 @@ export function MarketingPage() {
     ...queries.marketing.summary.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
-  const figuresQuery = useQuery({
-    ...queries.marketing.figures.queryOptions({ input }),
-    placeholderData: keepPreviousData,
-  });
+  const figuresQuery = useQuery(queries.marketing.figures.queryOptions({ input }));
   const appsQuery = useQuery(
     queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
   );
@@ -93,14 +90,12 @@ export function MarketingPage() {
                 {summary.page.title}
               </Button>
             ) : null}
-            {figures ? (
-              <Dashboard
-                figures={figures}
-                catalog={appsQuery.data}
-                monthName={monthLabel(figures.month, i18n.locale || "en")}
-                onConnected={() => void appsQuery.refetch()}
-              />
-            ) : null}
+            <Dashboard
+              figures={figures?.month === summary.month ? figures : undefined}
+              catalog={appsQuery.data}
+              monthName={monthName}
+              onConnected={() => void appsQuery.refetch()}
+            />
             <MarketingDeliveries
               summary={summary}
               onOpen={(path) => navigate(path)}
@@ -119,17 +114,17 @@ function Dashboard({
   catalog,
   onConnected,
 }: {
-  figures: MarketingFigures;
+  figures: MarketingFigures | undefined;
   catalog: MarketingMetrics | undefined;
   monthName: string;
   onConnected: () => void;
 }) {
-  const { example, ads, contacts, deals } = figures;
+  const { example = false, ads, contacts, deals } = figures ?? {};
   const apps = catalog?.apps ?? [];
   const sources = <MarketingSources metrics={catalog} onConnected={onConnected} />;
   return (
     <>
-      {example ? <MarketingExample>{sources}</MarketingExample> : sources}
+      <MarketingExample example={example}>{sources}</MarketingExample>
       {ads ? <MarketingCampaigns ads={ads} apps={apps} example={example} /> : null}
       {contacts ? <MarketingLeads contacts={contacts} apps={apps} example={example} /> : null}
       {contacts ? (

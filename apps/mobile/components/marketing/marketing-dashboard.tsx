@@ -4,13 +4,15 @@ import type { AdRow, AdTotals } from "@rakazo/contracts";
 import { costPerResult, formatCount, formatMoney, monthLabel } from "@rakazo/contracts";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
+import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { withAlpha } from "../../lib/appearance/ripple";
 import { sourceKindLabel } from "../../lib/marketing/marketing";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { queryClient, rpcQuery } from "../../lib/query/query";
+import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { LoadFailure } from "../ui/load-failure";
 import { MarketingSources } from "./marketing-sources";
 
 /**
@@ -19,17 +21,11 @@ import { MarketingSources } from "./marketing-sources";
  */
 export function MarketingDashboard({ month, locale }: { month?: string; locale: string }) {
   const { t } = useLingui();
-  // Keep the notice and its connect cards mounted while another month's figures load.
-  const figuresRead = {
-    ...rpcQuery("marketing/figures", month ? { month } : {}),
-    placeholderData: () => queryClient.getQueryData(rpcQuery("marketing/figures", {}).queryKey),
-  };
-  const query = useScreenQuery(figuresRead);
+  const query = useScreenQuery(rpcQuery("marketing/figures", month ? { month } : {}));
   const catalog = useScreenQuery(rpcQuery("marketing/metrics", {}));
   const styles = useThemedStyles(createStyles);
   const metrics = query.data;
-  if (!metrics) return null;
-  const { example, ads, contacts, deals } = metrics;
+  const { example = false, ads, contacts, deals } = metrics ?? {};
   const appName = (app: string | null) =>
     catalog.data?.apps.find((entry) => entry.app === app)?.name;
   const notMeasured = t`Not measured`;
@@ -63,16 +59,25 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
   );
   return (
     <>
-      {example ? (
-        <View testID="marketing-example" style={styles.example}>
-          <ExampleMark />
-          <Text style={styles.exampleTitle}>{t`These are example figures, not your data`}</Text>
-          <Text style={styles.exampleText}>{t`Connect your apps to see your own.`}</Text>
-          {sources}
-        </View>
-      ) : (
-        sources
-      )}
+      <View
+        testID={example ? "marketing-example" : undefined}
+        style={example ? styles.example : undefined}
+      >
+        {example ? (
+          <>
+            <ExampleMark />
+            <Text style={styles.exampleTitle}>{t`These are example figures, not your data`}</Text>
+            <Text style={styles.exampleText}>{t`Connect your apps to see your own.`}</Text>
+          </>
+        ) : null}
+        {sources}
+      </View>
+      {query.isError ? (
+        <LoadFailure
+          message={errorText(query.error, t`Try again.`)}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
       {ads
         ? ads.totals.map((totals) => {
             const previous = ads.previous.find((row) => row.currency === totals.currency);
@@ -132,7 +137,7 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
             ))}
         </SettingsGroup>
       ) : null}
-      {contacts ? (
+      {contacts && metrics ? (
         <SettingsGroup label={t`CRM`} labelLeading={mark}>
           <SettingsRow
             title={t`Contacts`}
