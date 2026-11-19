@@ -604,13 +604,16 @@ export function createRouterContext(deps: RouterDeps) {
     return next();
   });
 
-  const boardEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("board")) return next();
+  const hasBoard = async (userId: string) => {
+    if (deps.env?.deploymentLabs?.includes("board")) return true;
     const user = await deps.prisma.user.findUnique({
-      where: { id: context.actor.userId },
+      where: { id: userId },
       select: { labs: true },
     });
-    if (!hasLab(user?.labs, "board")) throw new ORPCError("NOT_FOUND");
+    return hasLab(user?.labs, "board");
+  };
+  const boardEnabled = authed.use(async ({ context, next }) => {
+    if (!(await hasBoard(context.actor.userId))) throw new ORPCError("NOT_FOUND");
     return next();
   });
   const ticketDeps = {
@@ -651,6 +654,7 @@ export function createRouterContext(deps: RouterDeps) {
     authed,
     callsEnabled,
     boardEnabled,
+    hasBoard,
     ticketDeps,
   };
 }

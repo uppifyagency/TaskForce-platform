@@ -134,7 +134,9 @@ test("a week calendar keeps its days aligned in a desktop two-column page", asyn
   await captureScreenshot(page, testInfo, "page-calendar-two-columns");
 });
 
-test("Settings opens the marketing page once a bot has made one", async ({ page }, testInfo) => {
+test("Settings opens the marketing section, which counts and links a bot's page", async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `pages-marketing-${Date.now()}@rakazo.test`, "password12", "Marketing Owner");
   await completeOnboarding(page);
@@ -143,9 +145,12 @@ test("Settings opens the marketing page once a bot has made one", async ({ page 
   const marketing = settings.getByTestId("settings-nav-marketing");
 
   await page.goto("/app?settings=general");
-  await expect(settings.getByTestId("settings-nav-general")).toBeVisible();
-  await expect(marketing).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "settings-without-marketing-page");
+  await expect(marketing).toHaveText("Marketing");
+  await marketing.click();
+  await expect(settings).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/marketing$/);
+  await expect(page.getByTestId("marketing-empty")).toBeVisible();
+  await captureScreenshot(page, testInfo, "marketing-empty");
 
   await page.goto(`/app/${botId}`);
   const title = "Marketing";
@@ -155,11 +160,11 @@ test("Settings opens the marketing page once a bot has made one", async ({ page 
   );
   await expect(page.getByTestId("page-card")).toHaveCount(1, { timeout: 30_000 });
 
-  await page.goto(`/app/${botId}?settings=general`);
-  await expect(marketing).toHaveText("Marketing");
-  await captureScreenshot(page, testInfo, "settings-with-marketing-page");
-  await marketing.click();
-  await expect(settings).toHaveCount(0);
+  await page.goto("/app/marketing");
+  await expect(page.getByTestId("marketing-total-page")).toContainText("1");
+  await expect(page.getByTestId(`marketing-bot-${botId}`)).toBeVisible();
+  await captureScreenshot(page, testInfo, "marketing-with-deliveries");
+  await page.getByTestId("marketing-page").click();
   await expect(pageFrame(page, title).getByText("Headline figures")).toBeAttached();
 });
 

@@ -16,7 +16,6 @@ import {
   ApprovalModeRow,
   ApprovalRulesRow,
 } from "../../components/settings/approval-settings-rows";
-import { MarketingRow } from "../../components/settings/marketing-row";
 import {
   SettingsGroup,
   SettingsRow,
@@ -85,7 +84,7 @@ export default function Account() {
       chevron="right"
       disabled={signingOut}
       leading={icon(glyph)}
-      // Artifacts, Board and Members live on the root stack, so they close the sheet first.
+      // Artifacts, Marketing, Board and Members live on the root stack, so they close the sheet first.
       onPress={() =>
         typeof href === "string" && isSettingsLink(href)
           ? router.push(href)
@@ -243,6 +242,11 @@ export default function Account() {
       href: "/artifacts",
       icon: { ios: "folder", android: "folder-outline" },
     },
+    {
+      title: t`Marketing`,
+      href: "/marketing",
+      icon: { ios: "megaphone", android: "megaphone-outline" },
+    },
     ...(hasLab(me?.labs, "board")
       ? [
           {
@@ -287,14 +291,7 @@ export default function Account() {
         </SettingsGroup>
         {focus !== "usage" ? planGroups : null}
 
-        <SettingsGroup>
-          {shortcuts.map(settingsLink)}
-          <MarketingRow
-            key="marketing"
-            disabled={signingOut}
-            leading={icon({ ios: "megaphone", android: "megaphone-outline" })}
-          />
-        </SettingsGroup>
+        <SettingsGroup>{shortcuts.map(settingsLink)}</SettingsGroup>
 
         <SettingsGroup>
           {[
