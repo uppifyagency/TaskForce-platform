@@ -13,13 +13,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, FileText, ListChecks, Paperclip } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { WindowChrome } from "../../components/WindowChrome";
-import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { pageInChatPath } from "../../lib/pages/page-path";
-import { useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { WindowChrome } from "../../../components/WindowChrome";
+import { formatRelativeTime } from "../../../lib/locale/relative-time";
+import { pageInChatPath } from "../../../lib/pages/page-path";
+import { useSpaceQueries } from "../../../lib/query/query";
+import { errorText } from "../../../lib/query/user-error";
+import { MarketingSources } from "./MarketingSources";
 
-/** What the Space's bots delivered in a month; re-read on the Space's run signals. */
+/** The person's marketing apps and what the Space's bots delivered in a month. */
 export function MarketingPage() {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
@@ -81,6 +82,7 @@ export function MarketingPage() {
                 {summary.page.title}
               </Button>
             ) : null}
+            <MarketingSources month={month} />
             <Deliveries
               summary={summary}
               onOpen={(path) => navigate(path)}

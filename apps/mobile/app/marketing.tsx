@@ -5,6 +5,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MarketingSources } from "../components/marketing/marketing-sources";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { MenuPicker } from "../components/ui/menu-picker";
@@ -20,7 +21,7 @@ import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { createSettingsPageStyles } from "../lib/settings/settings-page-styles";
 
-/** What the Space's bots delivered in a month; read on focus and whenever runs change. */
+/** The person's marketing apps and what the Space's bots delivered in a month. */
 export default function MarketingScreen() {
   const { t } = useLingui();
   const router = useRouter();
@@ -90,6 +91,7 @@ export default function MarketingScreen() {
             {errorText(query.error, t`Try again.`)}
           </Text>
         ) : null}
+        <MarketingSources month={month} />
         {empty ? (
           <Text style={local.message}>{t`Nothing delivered in ${monthName}`}</Text>
         ) : (
