@@ -3,6 +3,7 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { brandText } from "@rakazo/contracts/brand";
 import type { PrismaClient } from "@rakazo/db";
 import {
   acceptOrganizationInvitation,
@@ -628,7 +629,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(sent.slice(before)).toHaveLength(1);
     const message = sent.at(-1)!;
     expect(message.to).toBe(outsider.email);
-    expect(message.subject).toBe("owner invited you to Clients on Rakazo");
+    expect(message.subject).toBe(brandText("owner invited you to Clients on Rakazo"));
     expect(message.text).toContain(url);
     // Anyone holding the link may join, so the email asks for no particular address.
     expect(message.text).not.toContain("Sign in with this email address");

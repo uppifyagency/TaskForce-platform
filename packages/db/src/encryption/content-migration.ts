@@ -20,7 +20,8 @@ interface TableSpec {
     | "memoryRevision"
     | "thread"
     | "botEmailMessage"
-    | "companyOnboarding";
+    | "companyOnboarding"
+    | "meetingSession";
   /** Scans return them in this order as `values`. */
   columns: string[];
   json: boolean;
@@ -39,6 +40,19 @@ interface ScannedRow {
 }
 
 const TABLES: TableSpec[] = [
+  {
+    model: "MeetingSession",
+    delegate: "meetingSession",
+    columns: ["meetingUrl", "transcript"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("meetingUrl", transcript) AS values, "spaceId", "userId" AS owner
+      FROM meeting_sessions WHERE id > ${cursor} AND ("meetingUrl" IS NOT NULL OR transcript IS NOT NULL)
+      ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE meeting_sessions SET "meetingUrl" = ${row.meetingUrl as string | null},
+        transcript = ${row.transcript as string | null} WHERE id = ${id}`,
+  },
   {
     model: "Message",
     delegate: "message",
@@ -392,6 +406,10 @@ export async function contentEncryptionStatus(
       OR NOT coalesce(jsonb_exists(draft, '$sealed'), true)
       OR NOT (jsonb_array_length(pages) = 0 OR jsonb_exists(pages->0, '$sealed')))
       FROM company_onboardings
+    UNION ALL
+    SELECT 'meeting_sessions', count(*) FILTER (WHERE "meetingUrl" IS NOT NULL OR transcript IS NOT NULL),
+      count(*) FILTER (WHERE "meetingUrl" NOT LIKE 'rkz1:%' OR transcript NOT LIKE 'rkz1:%')
+      FROM meeting_sessions
   `;
   const keys = await prisma.spaceKey.groupBy({ by: ["masterKeyId"], _count: { _all: true } });
   return {

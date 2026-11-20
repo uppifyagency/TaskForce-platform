@@ -6,6 +6,7 @@ import {
   LIFECYCLE_EMAIL_GAP_MS,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { brandText } from "@rakazo/contracts/brand";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, billingAccountForOrganization, claimProductEmail, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -120,7 +121,7 @@ dbTests("model connection email", () => {
 
     const [message, ...extra] = sentTo(id);
     expect(extra).toHaveLength(0);
-    expect(message!.subject).toBe("Connect a model to start using Rakazo");
+    expect(message!.subject).toBe(brandText("Connect a model to start using Rakazo"));
     expect(message!.text).toContain(`${WEB_ORIGIN}/sign-in?next=%2Fonboarding%2Fmodel`);
     expect(message!.text).toContain("ChatGPT or Claude subscription, or paste an API key");
     expect(message!.headers).toEqual({
