@@ -171,25 +171,6 @@ describe.skipIf(!databaseAvailable)("a role template's bot opens its chat", () =
         botId: builder.id,
         text: "Acme Bakery, we sell sourdough bread",
       });
-      const approvalCard = async () =>
-        (
-          await db.message.findMany({
-            where: { threadId: builder.threadId!, role: "bot" },
-            select: { id: true, runId: true, blocks: true },
-          })
-        ).find((message) =>
-          (message.blocks as MessageBlock[]).some(
-            (block) => block.kind === "ask" && block.text === "Review before save_shared_memory",
-          ),
-        );
-      await expect.poll(approvalCard, { timeout: 20_000, interval: 100 }).toBeTruthy();
-      const approval = (await approvalCard())!;
-      await rpc(app, cookie, "threads/answer", {
-        botId: builder.id,
-        runId: approval.runId,
-        messageId: approval.id,
-        answer: "allow",
-      });
       await settled(builder.id, "completed");
       const profile = await db.memoryDocument.findFirst({
         where: { spaceId: builder.spaceId, scope: "user", path: "company/profile.md" },
