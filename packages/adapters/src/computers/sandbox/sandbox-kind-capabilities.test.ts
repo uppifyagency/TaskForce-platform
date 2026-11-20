@@ -21,6 +21,7 @@ type Row = [
   serverOwnsStoredTeamHome: boolean,
   storedHomeIsBackup: boolean,
   sandboxed: boolean,
+  readStoppedFiles?: true,
 ];
 
 // What the per-kind id lists in shared code answered before providers declared these themselves,
@@ -32,7 +33,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true],
+  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true, true],
   boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
@@ -55,6 +56,7 @@ function capabilities([
   serverOwnsStoredTeamHome,
   storedHomeIsBackup,
   sandboxed,
+  readStoppedFiles,
 ]: Row): SandboxKindCapabilities {
   return {
     terminal,
@@ -66,6 +68,7 @@ function capabilities([
     serverOwnsStoredTeamHome,
     storedHomeIsBackup,
     sandboxed,
+    ...(readStoppedFiles ? { readStoppedFiles } : {}),
   };
 }
 

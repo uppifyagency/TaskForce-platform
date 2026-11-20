@@ -18,6 +18,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   routines: [["routines", "list"]],
   company: [["onboarding", "company"]],
+  meetingCalendar: [["meetingCalendar", "upcoming"]],
+  meetings: [
+    ["meetings", "list"],
+    ["meetings", "transcript"],
+  ],
 };
 
 export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>

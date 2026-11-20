@@ -84,4 +84,10 @@ export const IT_MESSAGES: Record<string, string> = {
     "{inviter} ti ha invitato a unirti a {space} su Rakazo.",
   "Join {space}": "Unisciti a {space}",
   "This invitation expires in 7 days.": "Questo invito scade tra 7 giorni.",
+  "Connect a model to start using Rakazo": "Collega un modello per iniziare a usare Rakazo",
+  "Your Rakazo plan has started, but your bots can't reply until a model is connected.":
+    "Il tuo piano Rakazo è attivo, ma i tuoi bot non possono rispondere finché non colleghi un modello.",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "Accedi con il tuo abbonamento {subscriptions} oppure incolla una chiave API.",
+  "Connect a model": "Collega un modello",
 };

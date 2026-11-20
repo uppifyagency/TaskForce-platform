@@ -11,6 +11,7 @@ export const boatComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    readStoppedFiles: true,
   },
   env: {
     boatApiKey: { name: "BOAT_API_KEY", required: true },
