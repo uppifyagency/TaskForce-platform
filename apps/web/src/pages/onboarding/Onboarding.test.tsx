@@ -35,6 +35,16 @@ vi.mock("../../lib/query/rpc", () => ({
     },
   },
 }));
+// The company step has its own tests; here it hands over to the first bot at once.
+vi.mock("./company-step", async () => {
+  const { useEffect } = await import("react");
+  return {
+    CompanyStep: ({ onSkip }: { onSkip: () => void }) => {
+      useEffect(onSkip, []);
+      return null;
+    },
+  };
+});
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
   return {

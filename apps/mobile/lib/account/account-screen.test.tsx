@@ -861,8 +861,8 @@ it.each([false, true])(
         "Integrations",
         "Skills",
         "Artifacts",
-        "Marketing",
         "Pages shared with you",
+        "Marketing",
         "General",
         "Models",
         "Approvals",
@@ -989,7 +989,7 @@ it("shows the spending limit only once its read says so, and leaves it out when 
   vi.mocked(rpc).mockImplementation(fallback);
 });
 
-it("shows Marketing after Artifacts and opens it over settings", async () => {
+it("shows Marketing after the pages rows and opens it over settings", async () => {
   const events: string[] = [];
   const unregister = registerSettingsSheet(() => events.push("close"));
   account.push.mockImplementation((href: unknown) => events.push(JSON.stringify(href)));
@@ -997,8 +997,9 @@ it("shows Marketing after Artifacts and opens it over settings", async () => {
     const view = await renderAccount();
     await act(flush);
     const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
-    expect(titles.slice(titles.indexOf("Artifacts"), titles.indexOf("Artifacts") + 2)).toEqual([
+    expect(titles.slice(titles.indexOf("Artifacts"), titles.indexOf("Artifacts") + 3)).toEqual([
       "Artifacts",
+      "Pages shared with you",
       "Marketing",
     ]);
     await view.press("Marketing");

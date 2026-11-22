@@ -195,9 +195,10 @@ function skillRun(options: {
       prisma: {
         agentSkill: {
           findMany: vi.fn(async () => rows),
-          findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
-            files: rows.find((row) => row.id === where.id)?.files,
-          })),
+          findFirst: vi.fn(
+            async ({ where }: { where: { id: string } }) =>
+              rows.find((row) => row.id === where.id) ?? null,
+          ),
         },
       },
       sandbox: { writeFile },
