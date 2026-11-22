@@ -1,6 +1,7 @@
 import type { Composio } from "@composio/core";
 import type { AdapterContext, ConnectedAdsProvider, ConnectedConnector } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
+import { googleAdsVersion, readGoogleAds } from "./marketing-google.js";
 import { readMetaAds } from "./marketing-meta.js";
 
 export function connectedAdsProvider(
@@ -8,9 +9,9 @@ export function connectedAdsProvider(
     connection: ConnectedConnector,
     id: string,
     context: AdapterContext,
-  ) => Promise<Pick<Composio["tools"], "proxyExecute"> | undefined>,
+  ) => Promise<Pick<Composio["tools"], "execute" | "proxyExecute"> | undefined>,
 ): ConnectedAdsProvider {
-  const supports = (app: string) => app.trim().toLowerCase() === "metaads";
+  const supports = (app: string) => ["metaads", "googleads"].includes(app.trim().toLowerCase());
   return {
     supports,
     async read(connection, range, context) {
@@ -19,6 +20,23 @@ export function connectedAdsProvider(
       try {
         const tools = await toolsForAccount(connection, connectedAccountId, context);
         if (!tools) return undefined;
+        if (connection.externalId.trim().toLowerCase() === "googleads") {
+          return await readGoogleAds(async (tool, args) => {
+            context.signal.throwIfAborted();
+            const result = await tools.execute(
+              tool,
+              {
+                userId: context.userId,
+                connectedAccountId,
+                version: googleAdsVersion,
+                arguments: args,
+              },
+              { signal: context.signal },
+            );
+            if (!result.successful || result.error) throw new Error("Ad report query failed");
+            return result.data;
+          }, range);
+        }
         return await readMetaAds(
           (request) =>
             tools.proxyExecute({ ...request, connectedAccountId }, { signal: context.signal }),

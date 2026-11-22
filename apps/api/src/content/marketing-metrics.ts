@@ -170,8 +170,10 @@ export async function marketingFigures(
     measuredAds: ads.totals.length ? ads : null,
     adSources: reports.map(({ connectionId, accounts }) => ({
       connectionId,
-      state: accounts.some((account) =>
-        account.observations.some((row) => row.day.startsWith(month)),
+      state: accounts.some(
+        (account) =>
+          (account.zeroThrough !== undefined && account.zeroThrough >= `${month}-01`) ||
+          account.observations.some((row) => row.day.startsWith(month)),
       )
         ? "measured"
         : "unavailable",

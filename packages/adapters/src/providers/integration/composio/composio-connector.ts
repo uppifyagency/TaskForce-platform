@@ -46,7 +46,7 @@ export type ComposioSession = Pick<
 /** The Composio SDK surface the connector uses; offline tests inject a stateful fake. */
 export type ComposioClient = {
   create(userId: string, config: ToolRouterCreateSessionConfig): Promise<ComposioSession>;
-  tools?: Pick<Composio["tools"], "proxyExecute">;
+  tools?: Pick<Composio["tools"], "execute" | "proxyExecute">;
   sessions: { use(sessionId: string): Promise<ComposioSession> };
   connectedAccounts: Pick<Composio["connectedAccounts"], "list" | "waitForConnection" | "delete">;
   toolkits: {

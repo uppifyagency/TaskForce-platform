@@ -8,11 +8,12 @@ Pick a month at the top (this month first, up to a year back). The current month
 
 ## Connected apps and examples
 
-With a Facebook Ads connection in this Space, Campaigns reads account and campaign figures for
+With a Facebook Ads or Google Ads connection in this Space, Campaigns reads account and campaign figures for
 the selected month and the month before. Spend stays in each account's currency. The same account
 connected twice counts once. Dates in the report follow the advertising account's reporting days.
 A missing result count or an unreadable report appears as **Not measured**. The dashboard keeps
-the campaign figures available from other connections.
+the campaign figures available from other connections. Google Ads reads the customer selected
+when connecting. A manager account needs a connection to the advertising customer.
 
 Under **Apps**, the source status applies to the selected month. Changing the month reads the
 report again without refreshing the app catalog. Only completed connections belonging to you in
