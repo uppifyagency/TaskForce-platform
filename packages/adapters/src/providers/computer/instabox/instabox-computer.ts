@@ -12,6 +12,7 @@ export const instaboxComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    sizedUsage: true,
   },
   env: { instaboxApiKey: { name: "INSTABOX_API_KEY", required: true } },
   settings: {

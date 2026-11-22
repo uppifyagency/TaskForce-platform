@@ -25,7 +25,7 @@ export const PAGE_SLOTS = ["marketing"] as const;
 export const PageSlotSchema = z.enum(PAGE_SLOTS);
 export type PageSlot = z.infer<typeof PageSlotSchema>;
 
-export const PageVisibilitySchema = z.enum(["private", "link"]);
+export const PageVisibilitySchema = z.enum(["private", "people", "link"]);
 export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
 
 /**
