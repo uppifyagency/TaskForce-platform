@@ -1,23 +1,24 @@
 import type { AdapterContext, ConnectedConnector } from "./types.js";
 
 /** One campaign's reported figures on a calendar date in its ad account. */
-export interface MarketingAdObservation {
+export type MarketingAdObservation = {
   campaignId: string;
   campaignName: string;
   status: string | null;
   day: string;
-  spend: number;
   impressions: number;
   clicks: number;
   results: number | null;
   /** Identifies the result and attribution settings when they vary within an app. */
   resultMetric?: string;
-}
+} & ({ spend: number; spendMicros?: never } | { spendMicros: bigint; spend?: never });
 
 export interface MarketingAdAccount {
   accountId: string;
   accountName: string;
   currency: string;
+  /** Through this inclusive account-local date, an omitted row means all its metrics were zero. */
+  zeroThrough?: string;
   observations: MarketingAdObservation[];
 }
 

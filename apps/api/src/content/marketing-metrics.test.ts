@@ -329,6 +329,39 @@ describe("marketing.figures connected reports", () => {
     expect(response.measuredAds?.previous).toMatchObject([{ spend: 100, results: 2 }]);
     expect(response.measuredAds?.days.slice(2, 4).map((row) => row.spend)).toEqual([null, 0]);
   });
+  it("reports a successfully read empty month as measured zero when the source omits zero activity", async () => {
+    const { client } = metricsClient({
+      rows: [
+        {
+          id: "source",
+          connectorId: "apps",
+          provider: "ads",
+          displayName: "Reports",
+          providerRef: "pinned",
+        },
+      ],
+      adsProvider: {
+        supports: () => true,
+        read: async () => [
+          {
+            accountId: "customer",
+            accountName: "Store",
+            currency: "EUR",
+            zeroThrough: "2026-02-28",
+            observations: [],
+          },
+        ],
+      },
+    });
+    const figures = await client.marketing.figures({ month: "2026-02" });
+    expect(figures.adSources).toEqual([{ connectionId: "source", state: "measured" }]);
+    expect(figures.measuredAds?.totals).toMatchObject([
+      { spend: 0, impressions: 0, clicks: 0, results: 0, daysMeasured: 28 },
+    ]);
+    const later = await client.marketing.figures({ month: "2026-03" });
+    expect(later.adSources).toEqual([{ connectionId: "source", state: "unavailable" }]);
+    expect(later.measuredAds).toBeNull();
+  });
   it("keeps missing measurements separate from examples", async () => {
     const { client } = metricsClient({
       rows: [

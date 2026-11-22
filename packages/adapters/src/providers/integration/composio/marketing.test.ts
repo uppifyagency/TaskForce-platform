@@ -33,6 +33,37 @@ describe("connected ad reports", () => {
     expect(await reader.read(connection, period, context)).toBeUndefined();
     expect(proxyExecute).toHaveBeenCalledTimes(1);
   });
+  it("reads reports through the versioned action pinned to the authorized person and account", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({
+        successful: true,
+        error: null,
+        data: {
+          results: [{ customer: { id: "123", currencyCode: "EUR", timeZone: "Europe/Rome" } }],
+        },
+      })
+      .mockResolvedValueOnce({ successful: true, error: null, data: { results: [] } });
+    const authorize = vi.fn().mockResolvedValue({ execute });
+    const google = { ...connection, externalId: "googleads" };
+    const reader = connectedAdsProvider(authorize);
+    expect(await reader.read(google, period, context)).toMatchObject([
+      { accountId: "123", observations: [] },
+    ]);
+    expect(authorize).toHaveBeenCalledWith(google, "account-ref", context);
+    for (const [tool, request, options] of execute.mock.calls) {
+      expect(tool).toBe("GOOGLEADS_SEARCH_GAQL");
+      expect(request).toMatchObject({
+        connectedAccountId: "account-ref",
+        userId: context.userId,
+        version: "20261116_00",
+      });
+      expect(request.arguments).not.toHaveProperty("customer_id");
+      expect(options.signal).toBe(context.signal);
+    }
+    execute.mockResolvedValue({ successful: false, error: "unavailable", data: { results: [] } });
+    expect(await reader.read(google, period, context)).toBeUndefined();
+  });
   it("requires an exact reference and a supported app before opening an account", async () => {
     const authorize = vi.fn();
     const reader = connectedAdsProvider(authorize);
