@@ -1,6 +1,11 @@
 export const IT_MESSAGES: Record<string, string> = {
   "About {name}": "Informazioni su {name}",
   "Check for Updates…": "Cerca aggiornamenti…",
+  "Checking for Updates…": "Ricerca aggiornamenti…",
+  "Downloading Update…": "Download dell'aggiornamento…",
+  "Restart to Update…": "Riavvia per aggiornare…",
+  "Downloading Rakazo {version}…": "Download di Rakazo {version}…",
+  "Copy Link Address": "Copia indirizzo del link",
   "Computer Access…": "Accesso al computer…",
   "Revoke Local Computer Access": "Revoca accesso al computer locale",
   "Change Rakazo Server…": "Cambia server Rakazo…",

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type {
   AgentHomeStore,
   ArtifactStore,
@@ -15,6 +16,7 @@ import type {
   CodexLiveCatalog,
   CompanyOnboardingService,
   ConnectorRegistry,
+  createPageRevisions,
   FaviconResolver,
   IntegrationProviderSettings,
   McpConnector,
@@ -41,6 +43,7 @@ import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import type { BillingService } from "./billing/billing.js";
 import type { VoiceDeps } from "./calls/voice.js";
+import type { AppEnv } from "./env.js";
 import { meetingCalendarRoutes } from "./meetings/calendar/calendar-routes.js";
 import type { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { meetingRoutes } from "./meetings/meeting-routes.js";
@@ -93,6 +96,7 @@ export interface RouterDeps {
   ticketChanges: TicketChangeNotifier;
   auth: Auth;
   jobs: JobPublisher;
+  pageRevisions?: Pick<ReturnType<typeof createPageRevisions>, "start" | "recipient">;
   sandbox: SandboxProvider;
   memory: MemoryStore;
   memoryProviders: MemoryProviderResolver;
@@ -207,4 +211,41 @@ export function createRouter(deps: RouterDeps) {
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
   });
+}
+
+/** What the procedures read from the deployment's settings. */
+export function routerEnv(env: AppEnv): RouterDeps["env"] {
+  return {
+    inboundEmailDomain: env.inboundEmail?.domain,
+    deploymentLabs: env.deploymentLabs,
+    deploymentVoice: env.deploymentVoice,
+    phoneCallsEnabled: env.phoneCallsEnabled,
+    phoneCallRingSeconds: env.phoneCallRingSeconds,
+    navLinks: env.navLinks,
+    adminEmails: env.adminEmails,
+    maxUploadSizeBytes: env.maxUploadSizeBytes,
+    maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
+    agentRuntime: env.agentRuntime,
+    defaultProvider: env.defaultProvider,
+    defaultModel: env.defaultModel,
+    teamChatJudgeProvider: env.teamChatJudgeProvider,
+    teamChatJudgeModel: env.teamChatJudgeModel,
+    deploymentModelConfigured: env.deploymentModelConfigured,
+    deploymentModelHostCredentials: env.deploymentModelHostCredentials,
+    webOrigin: env.webOrigin,
+    privacyPolicyUrl: env.privacyPolicyUrl,
+    screenProxySecret: env.screenProxySecret,
+    invitationRecipientKey: createHmac("sha256", env.authSecret)
+      .update("organization-invitation-recipient")
+      .digest("hex"),
+    sandboxProvider: env.sandboxProvider,
+    gitSha: env.gitSha,
+    integrationsCatalogUrl: env.integrationsCatalogUrl,
+    mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+    desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
+    computerSettingsEnabled: env.computerSettingsEnabled,
+    companyOnboardingEnabled: env.companyOnboardingEnabled,
+    mcpStdioEnabled: env.mcpStdioEnabled,
+    mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
+  };
 }

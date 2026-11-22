@@ -12,6 +12,7 @@ export const appleContainerComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    offersHostComputer: true,
   },
   env: {
     localVmCli: { name: "LOCAL_VM_CLI" },
