@@ -1,4 +1,4 @@
-import type { AdTotals } from "./marketing-metrics.js";
+import type { AdRow, AdTotals, MarketingSource } from "./marketing-metrics.js";
 
 function moneyFormat(currency: string, locale: string, whole: boolean): Intl.NumberFormat {
   return new Intl.NumberFormat(locale, {
@@ -30,5 +30,19 @@ export function formatCount(value: number, locale: string): string {
 
 /** Spend per result in minor units, or null when nothing resulted. */
 export function costPerResult({ spend, results }: Pick<AdTotals, "spend" | "results">) {
-  return results > 0 ? Math.round(spend / results) : null;
+  return results !== null && results > 0 ? Math.round(spend / results) : null;
+}
+
+/** Account labels for live rows. Campaign identifiers and names are scoped to an ad account. */
+export function marketingAdAttribution(channels: AdRow[], sources: MarketingSource[]) {
+  const connections = new Map(sources.map((source) => [source.connectionId, source.name]));
+  const accountKey = (row: AdRow) => JSON.stringify([row.connectionId, row.accountId]);
+  const accounts = new Map(channels.map((row) => [accountKey(row), row.name]));
+  return (row: AdRow, kind: "channel" | "campaign") => {
+    const labels = [
+      connections.get(row.connectionId),
+      kind === "campaign" ? accounts.get(accountKey(row)) : undefined,
+    ];
+    return [...new Set(labels.filter((label): label is string => !!label && label !== row.name))];
+  };
 }

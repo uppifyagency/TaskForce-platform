@@ -17,6 +17,7 @@ import { MarketingExample } from "./MarketingExample";
 import { MarketingCrm, MarketingLeads } from "./MarketingLeads";
 import { MarketingPipeline } from "./MarketingPipeline";
 import { MarketingSources } from "./MarketingSources";
+import { MarketingBlock, NotMeasured } from "./marketing-parts";
 
 /** The person's marketing dashboard for a month, then what the Space's bots delivered in it. */
 export function MarketingPage() {
@@ -29,12 +30,17 @@ export function MarketingPage() {
     ...queries.marketing.summary.queryOptions({ input }),
     placeholderData: keepPreviousData,
   });
-  const figuresQuery = useQuery(queries.marketing.figures.queryOptions({ input }));
+  const figuresQuery = useQuery(
+    queries.marketing.figures.queryOptions({ input, refetchOnWindowFocus: "always" }),
+  );
   const appsQuery = useQuery(
     queries.marketing.metrics.queryOptions({ input: {}, refetchOnWindowFocus: "always" }),
   );
   // A popup can return focus without changing the visibility of this page.
-  useEventListener(window, "focus", () => void appsQuery.refetch({ cancelRefetch: false }));
+  useEventListener(window, "focus", () => {
+    void appsQuery.refetch({ cancelRefetch: false });
+    void figuresQuery.refetch({ cancelRefetch: false });
+  });
   const summary = summaryQuery.data;
   const figures = figuresQuery.data;
   const failure = summaryQuery.error ?? figuresQuery.error ?? appsQuery.error;
@@ -94,7 +100,10 @@ export function MarketingPage() {
               figures={figures?.month === summary.month ? figures : undefined}
               catalog={appsQuery.data}
               monthName={monthName}
-              onConnected={() => void appsQuery.refetch()}
+              onConnected={() => {
+                void appsQuery.refetch();
+                void figuresQuery.refetch();
+              }}
             />
             <MarketingDeliveries
               summary={summary}
@@ -119,18 +128,39 @@ function Dashboard({
   monthName: string;
   onConnected: () => void;
 }) {
-  const { example = false, ads, contacts, deals } = figures ?? {};
+  const { example = false, examples } = figures ?? {};
+  const ads = figures?.measuredAds ?? figures?.ads;
+  const contacts = examples?.contacts ?? figures?.contacts;
+  const deals = examples?.deals ?? figures?.deals;
+  const adSources = figures?.adSources;
+  const contactsExample = example || !!examples?.contacts;
+  const dealsExample = example || !!examples?.deals;
   const apps = catalog?.apps ?? [];
-  const sources = <MarketingSources metrics={catalog} onConnected={onConnected} />;
+  const sources = (
+    <MarketingSources metrics={catalog} adSources={adSources} onConnected={onConnected} />
+  );
   return (
     <>
       <MarketingExample example={example}>{sources}</MarketingExample>
-      {ads ? <MarketingCampaigns ads={ads} apps={apps} example={example} /> : null}
-      {contacts ? <MarketingLeads contacts={contacts} apps={apps} example={example} /> : null}
-      {contacts ? (
-        <MarketingCrm contacts={contacts} monthName={monthName} example={example} />
+      {ads && ads.totals.length > 0 ? (
+        <MarketingCampaigns
+          ads={ads}
+          apps={apps}
+          sources={catalog?.sources ?? []}
+          example={example}
+        />
+      ) : adSources?.length ? (
+        <MarketingBlock id="campaigns" title={<Trans>Campaigns</Trans>} example={false}>
+          <NotMeasured />
+        </MarketingBlock>
       ) : null}
-      {deals ? <MarketingPipeline deals={deals} example={example} /> : null}
+      {contacts ? (
+        <MarketingLeads contacts={contacts} apps={apps} example={contactsExample} />
+      ) : null}
+      {contacts ? (
+        <MarketingCrm contacts={contacts} monthName={monthName} example={contactsExample} />
+      ) : null}
+      {deals ? <MarketingPipeline deals={deals} example={dealsExample} /> : null}
     </>
   );
 }

@@ -1,7 +1,13 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AdRow, AdTotals } from "@rakazo/contracts";
-import { costPerResult, formatCount, formatMoney, monthLabel } from "@rakazo/contracts";
+import {
+  costPerResult,
+  formatCount,
+  formatMoney,
+  marketingAdAttribution,
+  monthLabel,
+} from "@rakazo/contracts";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
@@ -25,7 +31,10 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
   const catalog = useScreenQuery(rpcQuery("marketing/metrics", {}));
   const styles = useThemedStyles(createStyles);
   const metrics = query.data;
-  const { example = false, ads, contacts, deals } = metrics ?? {};
+  const { example = false, examples } = metrics ?? {};
+  const ads = metrics?.measuredAds ?? metrics?.ads;
+  const contacts = examples?.contacts ?? metrics?.contacts;
+  const deals = examples?.deals ?? metrics?.deals;
   const appName = (app: string | null) =>
     catalog.data?.apps.find((entry) => entry.app === app)?.name;
   const notMeasured = t`Not measured`;
@@ -38,25 +47,43 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
   const before = (value: string | null) =>
     value === null ? notMeasured : t`${value} the month before`;
   const mark = example ? <ExampleMark /> : undefined;
+  const adSources = metrics?.adSources;
+  const contactsMark = example || examples?.contacts ? <ExampleMark /> : undefined;
+  const dealsMark = example || examples?.deals ? <ExampleMark /> : undefined;
   const sources = (
-    <MarketingSources metrics={catalog.data} onConnected={() => void catalog.refetch()} />
+    <MarketingSources
+      metrics={catalog.data}
+      adSources={adSources}
+      onConnected={() => {
+        void catalog.refetch();
+        void query.refetch();
+      }}
+    />
   );
+  const attribution = marketingAdAttribution(ads?.channels ?? [], catalog.data?.sources ?? []);
   const channelRow = (row: AdRow) => (
     <SettingsRow
-      key={`${row.connectionId}:${row.id}`}
+      key={`${row.connectionId}:${row.accountId}:${row.id}`}
       title={row.name}
-      detail={appName(row.app)}
+      detail={(!example && attribution(row, "channel")[0]) || appName(row.app)}
       value={money(row.spend, row.currency)}
     />
   );
-  const campaignRow = (row: AdRow) => (
-    <SettingsRow
-      key={`${row.connectionId}:${row.id}`}
-      title={row.name}
-      detail={plural(row.results, { one: "# result", other: "# results" })}
-      value={money(row.spend, row.currency)}
-    />
-  );
+  const campaignRow = (row: AdRow) => {
+    const results =
+      row.results === null
+        ? t`Results not measured`
+        : plural(row.results, { one: "# result", other: "# results" });
+    const source = example ? [] : attribution(row, "campaign");
+    return (
+      <SettingsRow
+        key={`${row.connectionId}:${row.accountId}:${row.id}`}
+        title={row.name}
+        detail={[...source, results].join("\n")}
+        value={money(row.spend, row.currency)}
+      />
+    );
+  };
   return (
     <>
       <View
@@ -78,48 +105,65 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
           onRetry={() => void query.refetch()}
         />
       ) : null}
-      {ads
-        ? ads.totals.map((totals) => {
-            const previous = ads.previous.find((row) => row.currency === totals.currency);
-            const cost = (row: AdTotals | undefined) => {
-              const value = row ? costPerResult(row) : null;
-              return value === null ? "–" : formatMoney(value, row?.currency ?? "", locale);
-            };
-            const figure = (key: "impressions" | "clicks" | "results") => ({
-              value: formatCount(totals[key], locale),
-              detail: before(previous ? formatCount(previous[key], locale) : null),
-            });
-            return (
-              <SettingsGroup key={totals.currency} label={t`Campaigns`} labelLeading={mark}>
-                <SettingsRow
-                  title={t`Spend`}
-                  value={money(totals.spend, totals.currency)}
-                  detail={before(previous ? money(previous.spend, previous.currency) : null)}
-                />
-                <SettingsRow title={t`Impressions`} {...figure("impressions")} />
-                <SettingsRow title={t`Clicks`} {...figure("clicks")} />
-                <SettingsRow title={t`Results`} {...figure("results")} />
-                <SettingsRow
-                  title={t`Cost per result`}
-                  value={cost(totals)}
-                  detail={before(previous ? cost(previous) : null)}
-                />
-              </SettingsGroup>
-            );
-          })
-        : null}
-      {ads ? (
+      {ads && ads.totals.length > 0 ? (
+        ads.totals.map((totals) => {
+          const previous = ads.previous.find((row) => row.currency === totals.currency);
+          const cost = (row: AdTotals) => {
+            if (row.results === null) return null;
+            const value = costPerResult(row);
+            return value === null ? "–" : formatMoney(value, row.currency, locale);
+          };
+          const compared = (value: string | null) => (value === null ? undefined : before(value));
+          const figure = (key: "impressions" | "clicks" | "results") => ({
+            value: count(totals[key]),
+            detail: compared(
+              previous && previous[key] !== null ? formatCount(previous[key], locale) : null,
+            ),
+          });
+          return (
+            <SettingsGroup
+              key={totals.currency}
+              label={ads.totals.length > 1 ? t`Campaigns (${totals.currency})` : t`Campaigns`}
+              labelLeading={mark}
+              footer={
+                totals.daysMeasured < totals.daysInRange
+                  ? t`${totals.daysMeasured} of ${totals.daysInRange} days measured`
+                  : undefined
+              }
+            >
+              <SettingsRow
+                title={t`Spend`}
+                value={money(totals.spend, totals.currency)}
+                detail={compared(previous ? money(previous.spend, previous.currency) : null)}
+              />
+              <SettingsRow title={t`Impressions`} {...figure("impressions")} />
+              <SettingsRow title={t`Clicks`} {...figure("clicks")} />
+              <SettingsRow title={t`Results`} {...figure("results")} />
+              <SettingsRow
+                title={t`Cost per result`}
+                value={cost(totals) ?? notMeasured}
+                detail={compared(previous ? cost(previous) : null)}
+              />
+            </SettingsGroup>
+          );
+        })
+      ) : adSources?.length ? (
+        <SettingsGroup label={t`Campaigns`}>
+          <SettingsRow title={notMeasured} />
+        </SettingsGroup>
+      ) : null}
+      {ads && (example || ads.channels.length > 0) ? (
         <SettingsGroup label={t`Channels`} labelLeading={mark}>
           {ads.channels.map(channelRow)}
         </SettingsGroup>
       ) : null}
-      {ads ? (
+      {ads && (example || ads.campaigns.length > 0) ? (
         <SettingsGroup label={t`Each campaign`} labelLeading={mark}>
           {ads.campaigns.map(campaignRow)}
         </SettingsGroup>
       ) : null}
       {contacts ? (
-        <SettingsGroup label={t`Leads`} labelLeading={mark}>
+        <SettingsGroup label={t`Leads`} labelLeading={contactsMark}>
           <SettingsRow
             title={t`New contacts`}
             value={count(contacts.added)}
@@ -138,7 +182,7 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
         </SettingsGroup>
       ) : null}
       {contacts && metrics ? (
-        <SettingsGroup label={t`CRM`} labelLeading={mark}>
+        <SettingsGroup label={t`CRM`} labelLeading={contactsMark}>
           <SettingsRow
             title={t`Contacts`}
             value={count(contacts.total)}
@@ -151,7 +195,7 @@ export function MarketingDashboard({ month, locale }: { month?: string; locale: 
         </SettingsGroup>
       ) : null}
       {deals ? (
-        <SettingsGroup label={t`Pipeline`} labelLeading={mark}>
+        <SettingsGroup label={t`Pipeline`} labelLeading={dealsMark}>
           {deals.period.map((row) => (
             <SettingsRow
               key={row.outcome}

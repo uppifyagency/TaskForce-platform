@@ -316,6 +316,73 @@ it("formats money in the locale and shows what nobody measured as not measured",
   expect(text).toContain("New | Not measured | 3 deals");
 });
 
+function mixed() {
+  const { contacts, deals, ads } = metrics({});
+  if (!contacts || !deals) throw new Error("Missing example fixture");
+  return {
+    example: false,
+    ads: null,
+    measuredAds: ads,
+    contacts: null,
+    deals: null,
+    examples: { contacts, deals },
+  };
+}
+
+it("marks only demonstration lists and reports missing measurements on connected ads", async () => {
+  const ads = metrics({}).ads;
+  if (!ads) throw new Error("Missing campaign fixture");
+  const channel = ads.channels[0];
+  if (!channel) throw new Error("Missing account fixture");
+  answers = [
+    metrics({
+      ...mixed(),
+      sources: [ADS_SOURCE],
+      adSources: [{ connectionId: ADS_SOURCE.connectionId, state: "measured" }],
+      measuredAds: {
+        ...ads,
+        channels: [{ ...channel, connectionId: ADS_SOURCE.connectionId }],
+        campaigns: [
+          { ...channel, connectionId: ADS_SOURCE.connectionId, name: "Campaign", results: null },
+        ],
+        totals: [
+          { ...TOTALS, results: null },
+          { ...TOTALS, currency: "USD", results: 1.5 },
+        ],
+      },
+    }),
+  ];
+  await show();
+  const group = (label: string) => container.querySelector(`section[aria-label="${label}"]`);
+  expect(group("Apps")?.textContent).toContain("Measured");
+  expect(group("Campaigns (EUR)")?.textContent).toContain("Results | Not measured");
+  expect(group("Campaigns (USD)")?.textContent).toContain("Results | 1.5");
+  expect(group("Channels")?.textContent).not.toContain("Example");
+  expect(group("Each campaign")?.textContent).toContain(
+    "Ads One\nMain account\nResults not measured",
+  );
+  for (const block of ["Leads", "CRM", "Pipeline"])
+    expect(group(block)?.textContent).toContain("Example");
+});
+
+it("shows unavailable campaigns instead of displaying simulated spend", async () => {
+  answers = [
+    metrics({
+      ...mixed(),
+      sources: [ADS_SOURCE],
+      measuredAds: null,
+      adSources: [{ connectionId: ADS_SOURCE.connectionId, state: "unavailable" }],
+    }),
+  ];
+  await show();
+  expect(container.querySelector('section[aria-label="Apps"]')?.textContent).toContain(
+    "Not measured",
+  );
+  const campaigns = container.querySelector('section[aria-label="Campaigns"]');
+  expect(campaigns?.textContent).toContain("Not measured");
+  expect(campaigns?.textContent).not.toContain("Spend");
+});
+
 it("keeps a card whose connect is running when the read on return from the browser no longer offers it", async () => {
   const connected = deferred<{ status: string }>();
   let completeSignal: AbortSignal | undefined;

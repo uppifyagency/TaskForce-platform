@@ -6,23 +6,22 @@ the account menu on the web, and in Settings on mobile.
 
 Pick a month at the top (this month first, up to a year back). The current month runs up to today.
 
-## Example figures
+## Connected apps and examples
 
-Figures from connected apps come in a later release. Until an app has measured them, the dashboard
-fills every block with example figures so you can see how it reads:
+With a Facebook Ads connection in this Space, Campaigns reads account and campaign figures for
+the selected month and the month before. Spend stays in each account's currency. The same account
+connected twice counts once. Dates in the report follow the advertising account's reporting days.
+A missing result count or an unreadable report appears as **Not measured**. The dashboard keeps
+the campaign figures available from other connections.
 
-- A notice at the top says **These are example figures, not your data**, with a card to connect
-  the usual app for each kind of marketing work you have not connected yet (ads and CRM).
-- Every block carries an **Example** mark beside its heading, so a screenshot of one block still
-  shows it is an example.
-- The example is the same every time you open the same month, and different from month to month.
-  It names real apps from the catalog, but none of its numbers come from them.
+Under **Apps**, the source status applies to the selected month. Changing the month reads the
+report again without refreshing the app catalog. Only completed connections belonging to you in
+this Space can supply figures.
 
-Under **Apps**, each ads or CRM account connected in this Space appears with its connection name and state. Changing the month updates the figures without refreshing these connections. For now every
-app reads **Not read yet**. Without an app integration set up on the server, the connect cards and
-the list are left out, and the example figures still show.
-
-Apps are yours: a teammate in the same Space sees their own apps here, not yours.
+Without a supported ads connection you see a monthly example. Leads, CRM and Pipeline still use
+examples and carry an **Example** mark even when Campaigns shows your figures. An example stays
+the same each time you open the same month. The cards offer apps you can connect when a connector
+is configured.
 
 ## Blocks
 

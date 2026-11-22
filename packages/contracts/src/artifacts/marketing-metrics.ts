@@ -53,7 +53,7 @@ export const AdTotalsSchema = z.strictObject({
   spend: Minor,
   impressions: Count,
   clicks: Count,
-  results: Count,
+  results: z.number().nonnegative().nullable(),
   /** Days with figures; fewer than `daysInRange` means some days were not measured. */
   daysMeasured: Count,
   daysInRange: Count,
@@ -167,6 +167,14 @@ export const MarketingFiguresSchema = z.object({
   currentMonth: MonthSchema,
   /** The figures are an example, not the person's data: no connected app measured them. */
   example: z.boolean(),
+  /** Mixed reports keep examples out of the actual figures consumed by older clients. */
+  examples: z
+    .strictObject({ contacts: MarketingContactsSchema, deals: MarketingDealsSchema })
+    .optional(),
+  measuredAds: MarketingAdsSchema.nullable().optional(),
+  adSources: z
+    .array(z.strictObject({ connectionId: Id, state: z.enum(["measured", "unavailable"]) }))
+    .optional(),
   ads: MarketingAdsSchema.nullable(),
   contacts: MarketingContactsSchema.nullable(),
   deals: MarketingDealsSchema.nullable(),
