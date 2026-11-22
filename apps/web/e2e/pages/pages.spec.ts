@@ -161,7 +161,7 @@ test("the account menu opens the marketing section, which counts and links a bot
   await marketing.click();
   await expect(marketing).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/marketing$/);
-  // Nothing measures yet, so the dashboard shows example figures, marked on every block.
+  // No account is connected, so the dashboard shows example figures, marked on every block.
   await expect(page.getByTestId("marketing-example")).toContainText(
     "These are example figures, not your data",
   );
@@ -186,6 +186,7 @@ test("the account menu opens the marketing section, which counts and links a bot
     noAuth: false,
   });
   let catalogReads = 0;
+  let measuredCampaigns = false;
   await page.route("**/rpc/marketing/metrics", (route) => {
     catalogReads++;
     return route.fulfill({
@@ -194,6 +195,19 @@ test("the account menu opens the marketing section, which counts and links a bot
           month: "2026-11",
           currentMonth: "2026-11",
           sources: [
+            ...(measuredCampaigns
+              ? [
+                  {
+                    connectionId: "connection-ads",
+                    connectorId: "apps",
+                    app: "ads-app",
+                    name: "Example Ads",
+                    logo: null,
+                    domains: [],
+                    state: { kind: "not_measured", reason: "never_read" },
+                  },
+                ]
+              : []),
             {
               connectionId: "connection-crm",
               connectorId: "apps",
@@ -204,7 +218,9 @@ test("the account menu opens the marketing section, which counts and links a bot
               state: { kind: "not_measured", reason: "never_read" },
             },
           ],
-          offers: [{ capability: "ads", item: app("ads-app", "Example Ads") }],
+          offers: measuredCampaigns
+            ? []
+            : [{ capability: "ads", item: app("ads-app", "Example Ads") }],
           apps: [],
         },
       },
@@ -223,6 +239,46 @@ test("the account menu opens the marketing section, which counts and links a bot
   await page.getByRole("option").nth(1).click();
   await expect.poll(() => spend.textContent()).not.toBe(thisMonth);
   expect(catalogReads).toBe(before);
+  // The reporting API is offline in CI. Keep the actual month and CRM examples and supply a
+  // measured campaign for this account to exercise the mixed dashboard.
+  measuredCampaigns = true;
+  await page.route("**/rpc/marketing/figures", async (route) => {
+    const response = await route.fetch();
+    const { json } = await response.json();
+    const totals = {
+      currency: "EUR",
+      spend: 12345,
+      impressions: 200,
+      clicks: 10,
+      results: null,
+      daysInRange: 1,
+      daysMeasured: 1,
+    };
+    await route.fulfill({
+      response,
+      json: {
+        json: {
+          ...json,
+          example: false,
+          examples: { contacts: json.contacts, deals: json.deals },
+          contacts: null,
+          deals: null,
+          adSources: [{ connectionId: "connection-ads", state: "measured" }],
+          ads: null,
+          measuredAds: { totals: [totals], previous: [], channels: [], campaigns: [], days: [] },
+        },
+      },
+    });
+  });
+  await page.reload();
+  const campaigns = page.getByTestId("marketing-campaigns");
+  await expect(campaigns.getByTestId("marketing-tile-results")).toContainText("Not measured");
+  await expect(campaigns.getByTestId("marketing-example-badge")).toHaveCount(0);
+  await expect(
+    page.getByTestId("marketing-leads").getByTestId("marketing-example-badge"),
+  ).toBeVisible();
+  await captureScreenshot(page, testInfo, "marketing-measured-campaigns");
+  await page.unroute("**/rpc/marketing/figures");
   await page.unroute("**/rpc/marketing/metrics");
 
   await page.goto(`/app/${botId}`);

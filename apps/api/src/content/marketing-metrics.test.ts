@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import type { ConnectedAdsProvider } from "@rakazo/adapter-kit";
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +13,13 @@ const ACTOR = {
   isDeploymentOwner: false,
 };
 
-type Row = { id: string; connectorId: string; provider: string; displayName: string };
+type Row = {
+  id: string;
+  connectorId: string;
+  provider: string;
+  displayName: string;
+  providerRef?: string;
+};
 
 function app(slug: string, name: string, connected = false): ConnectionCatalogItem {
   return {
@@ -37,13 +44,16 @@ function metricsClient({
   providers = true,
   catalog = CATALOG,
   rows = [],
+  adsProvider,
 }: {
   providers?: boolean;
   catalog?: ConnectionCatalogItem[];
   rows?: Row[];
+  adsProvider?: ConnectedAdsProvider;
 }) {
   const reads: unknown[] = [];
   const provider = {
+    adsProvider,
     describe: () => ({ id: "apps" }),
     catalog: vi.fn(async () => catalog),
     listReconnectRefs: vi.fn(async () => []),
@@ -225,5 +235,111 @@ describe("marketing.metrics", () => {
     const metrics = await client.marketing.metrics({ month: "2999-01" });
 
     expect(metrics.month).toBe(metrics.currentMonth);
+  });
+});
+
+describe("marketing.figures connected reports", () => {
+  it("reads only this person's connected rows in this Space, without reading or reconciling the catalog", async () => {
+    const account = {
+      accountId: "a",
+      accountName: "Ads",
+      currency: "USD",
+      observations: [
+        {
+          day: "2026-01-07",
+          campaignId: "c",
+          campaignName: "Campaign",
+          status: null,
+          spend: 100,
+          impressions: 5,
+          clicks: 2,
+          results: 2,
+        },
+        {
+          day: "2026-02-04",
+          campaignId: "c",
+          campaignName: "Campaign",
+          status: null,
+          spend: 0,
+          impressions: 2,
+          clicks: 0,
+          results: null,
+        },
+      ],
+    };
+    const read = vi.fn<ConnectedAdsProvider["read"]>().mockResolvedValue([account]);
+    const row = {
+      id: "one",
+      connectorId: "apps",
+      provider: "ads",
+      displayName: "Ads",
+      providerRef: "pin",
+    };
+    const { client, reads, provider } = metricsClient({
+      rows: [
+        row,
+        { ...row, id: "two" },
+        { ...row, id: "old", providerRef: undefined },
+        { ...row, id: "other", provider: "calendar" },
+      ],
+      adsProvider: { supports: (app) => app === "ads", read },
+    });
+    const response = await client.marketing.figures({ month: "2026-02" });
+    expect(reads).toMatchObject([
+      {
+        where: {
+          userId: ACTOR.userId,
+          spaceId: ACTOR.spaceId,
+          status: "connected",
+          connectorId: { in: ["apps"] },
+        },
+      },
+    ]);
+    expect(provider.catalog).not.toHaveBeenCalled();
+    expect(provider.listReconnectRefs).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "pin" }),
+      { from: "2026-01-01", to: "2026-02-28" },
+      expect.objectContaining({ userId: ACTOR.userId, spaceId: ACTOR.spaceId }),
+    );
+    expect(response).toMatchObject({
+      example: false,
+      ads: null,
+      contacts: null,
+      deals: null,
+      examples: { contacts: {}, deals: {} },
+      adSources: [
+        { connectionId: "one", state: "measured" },
+        { connectionId: "two", state: "measured" },
+        { connectionId: "old", state: "unavailable" },
+      ],
+    });
+    expect(response.measuredAds?.totals).toMatchObject([
+      {
+        currency: "USD",
+        spend: 0,
+        clicks: 0,
+        impressions: 2,
+        results: null,
+        daysInRange: 28,
+        daysMeasured: 1,
+      },
+    ]);
+    expect(response.measuredAds?.previous).toMatchObject([{ spend: 100, results: 2 }]);
+    expect(response.measuredAds?.days.slice(2, 4).map((row) => row.spend)).toEqual([null, 0]);
+  });
+  it("keeps missing measurements separate from examples", async () => {
+    const { client } = metricsClient({
+      rows: [
+        { id: "one", connectorId: "apps", provider: "ads", displayName: "Ads", providerRef: "pin" },
+      ],
+      adsProvider: { supports: () => true, read: async () => undefined },
+    });
+    expect(await client.marketing.figures({ month: "2026-02" })).toMatchObject({
+      example: false,
+      ads: null,
+      adSources: [{ connectionId: "one", state: "unavailable" }],
+    });
   });
 });

@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MarketingMetrics, MarketingOffer, MarketingSource } from "@rakazo/contracts";
+import type {
+  MarketingFigures,
+  MarketingMetrics,
+  MarketingOffer,
+  MarketingSource,
+} from "@rakazo/contracts";
 import { offersWhileConnecting } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { useState } from "react";
@@ -14,8 +19,10 @@ import { SettingsGroup, SettingsRow } from "../settings/settings-group";
  */
 export function MarketingSources({
   metrics,
+  adSources,
   onConnected,
 }: {
+  adSources?: MarketingFigures["adSources"];
   metrics: MarketingMetrics | undefined;
   onConnected: () => void;
 }) {
@@ -24,9 +31,16 @@ export function MarketingSources({
   // offers it: unmounting would abort the connect before it reports back.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
   const offers = offersWhileConnecting(metrics?.offers ?? [], connecting);
+  const monthly = new Map(adSources?.map((source) => [source.connectionId, source.state]));
   const sources = metrics?.sources ?? [];
   if (sources.length === 0 && offers.length === 0) return null;
-  const states: Record<MarketingSource["state"]["reason"], string> = {
+  const states: Record<
+    | MarketingSource["state"]["reason"]
+    | NonNullable<MarketingFigures["adSources"]>[number]["state"],
+    string
+  > = {
+    measured: t`Measured`,
+    unavailable: t`Not measured`,
     never_read: t`Not read yet`,
   };
   return (
@@ -55,7 +69,7 @@ export function MarketingSources({
               key={source.connectionId}
               title={source.name}
               leading={<ConnectorIcon name={source.name} logo={source.logo} size={30} />}
-              value={states[source.state.reason]}
+              value={states[monthly.get(source.connectionId) ?? source.state.reason]}
             />
           ))}
         </SettingsGroup>

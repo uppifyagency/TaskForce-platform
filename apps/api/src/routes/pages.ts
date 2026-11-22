@@ -43,7 +43,7 @@ export function pagesRoutes(ctx: RouterContext) {
         ),
       ),
       figures: authed.marketing.figures.handler(({ context, input }) =>
-        marketingFigures(deps.prisma, context.actor, input),
+        marketingFigures(deps, context.actor, input, context.signal),
       ),
       metrics: authed.marketing.metrics.handler(({ context, input }) =>
         marketingMetrics(

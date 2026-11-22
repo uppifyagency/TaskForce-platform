@@ -7,6 +7,7 @@ export * from "./connector-errors.js";
 export * from "./decisions.js";
 export * from "./email-errors.js";
 export * from "./interfaces.js";
+export * from "./marketing-ads.js";
 export * from "./media-generation.js";
 export * from "./meeting-calendar.js";
 export * from "./meetings.js";

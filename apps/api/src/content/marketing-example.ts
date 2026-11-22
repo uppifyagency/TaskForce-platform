@@ -183,7 +183,7 @@ function adDays(input: ExampleInput, days: string[]): AdDay[][] {
 }
 
 function sum(rows: AdDay[], daysInRange: number): AdTotals {
-  const total = (key: keyof AdDay) => rows.reduce((value, row) => value + row[key], 0);
+  const total = (key: keyof AdDay) => rows.reduce((value, row) => value + (row[key] ?? 0), 0);
   return {
     currency: CURRENCY,
     spend: total("spend"),

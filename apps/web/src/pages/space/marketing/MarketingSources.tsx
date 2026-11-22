@@ -1,5 +1,10 @@
 import { Trans } from "@lingui/react/macro";
-import type { MarketingMetrics, MarketingOffer, MarketingSource } from "@rakazo/contracts";
+import type {
+  MarketingFigures,
+  MarketingMetrics,
+  MarketingOffer,
+  MarketingSource,
+} from "@rakazo/contracts";
 import { offersWhileConnecting } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { SectionHeading } from "@rakazo/ui-web";
@@ -13,14 +18,17 @@ import { AppConnectCard } from "../../shell/chat/message-cards";
  */
 export function MarketingSources({
   metrics,
+  adSources,
   onConnected,
 }: {
+  adSources?: MarketingFigures["adSources"];
   metrics: MarketingMetrics | undefined;
   onConnected: () => void;
 }) {
   // A card stays while its connect runs, even if a read in between no longer offers it.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
   const offers = offersWhileConnecting(metrics?.offers ?? [], connecting);
+  const monthly = new Map(adSources?.map((source) => [source.connectionId, source.state]));
   const sources = metrics?.sources ?? [];
   if (sources.length === 0 && offers.length === 0) return null;
   return (
@@ -54,7 +62,7 @@ export function MarketingSources({
                 <ConnectorIcon name={source.name} logo={source.logo} />
                 <span className="min-w-0 flex-1 truncate">{source.name}</span>
                 <span className="shrink-0 text-label text-muted-foreground">
-                  <SourceState state={source.state} />
+                  <SourceState state={source.state} measured={monthly.get(source.connectionId)} />
                 </span>
               </li>
             ))}
@@ -65,7 +73,15 @@ export function MarketingSources({
   );
 }
 
-function SourceState({ state }: { state: MarketingSource["state"] }) {
+function SourceState({
+  state,
+  measured,
+}: {
+  state: MarketingSource["state"];
+  measured: NonNullable<MarketingFigures["adSources"]>[number]["state"] | undefined;
+}) {
+  if (measured === "measured") return <Trans>Measured</Trans>;
+  if (measured === "unavailable") return <Trans>Not measured</Trans>;
   switch (state.reason) {
     case "never_read":
       return <Trans>Not read yet</Trans>;

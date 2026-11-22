@@ -43,7 +43,9 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
 // The chart library needs a real layout engine; the blocks around it are what this test reads.
-vi.mock("./DailyChart", () => ({ DailyChart: () => null }));
+vi.mock("./DailyChart", () => ({
+  DailyChart: ({ label }: { label: string }) => <figure aria-label={label} />,
+}));
 
 import { queryClient } from "../../../lib/query/query";
 import { MarketingPage } from "./Marketing";
@@ -250,6 +252,131 @@ it("drops the example mark once the figures are the person's own", async () => {
 
   expect(find("marketing-example")).toBeNull();
   expect(find("marketing-example-badge")).toBeNull();
+});
+
+function mixed() {
+  const { contacts, deals, ads } = metrics({});
+  if (!contacts || !deals) throw new Error("Missing example fixture");
+  return {
+    example: false,
+    ads: null,
+    measuredAds: ads,
+    contacts: null,
+    deals: null,
+    examples: { contacts, deals },
+  };
+}
+
+it("keeps CRM examples marked beside measured campaigns and charts each currency separately", async () => {
+  const ads = metrics().ads;
+  if (!ads) throw new Error("Missing campaign fixture");
+  calls.metrics.mockResolvedValue(metrics({ sources: [ADS_SOURCE] }));
+  calls.figures.mockResolvedValue(
+    metrics({
+      ...mixed(),
+      adSources: [{ connectionId: ADS_SOURCE.connectionId, state: "measured" }],
+      measuredAds: {
+        ...ads,
+        totals: [
+          { ...TOTALS, results: null },
+          { ...TOTALS, currency: "USD", results: 1.5 },
+        ],
+        days: [...ads.days, { day: "2026-11-01", currency: "USD", spend: 100 }],
+      },
+    }),
+  );
+  await show();
+  await vi.waitFor(() => expect(text("marketing-source-c-ads")).toContain("Measured"));
+  expect(find("marketing-example")).toBeNull();
+  expect(
+    find("marketing-campaigns")?.querySelector('[data-testid="marketing-example-badge"]'),
+  ).toBeNull();
+  for (const block of ["leads", "crm", "pipeline"])
+    expect(text(`marketing-${block}`)).toContain("Example");
+  expect(text("marketing-tile-results")).toContain("Not measured");
+  expect(text("marketing-tile-cost-per-result")).toContain("Not measured");
+  expect(text("marketing-campaigns")).toContain("1.5");
+  for (const currency of ["EUR", "USD"])
+    expect(host.querySelector(`figure[aria-label="Spend per day (${currency})"]`)).not.toBeNull();
+});
+
+it("shows missing campaigns and the affected account without substituting examples", async () => {
+  calls.metrics.mockResolvedValue(metrics({ sources: [ADS_SOURCE] }));
+  calls.figures.mockResolvedValue(
+    metrics({
+      ...mixed(),
+      measuredAds: null,
+      adSources: [{ connectionId: ADS_SOURCE.connectionId, state: "unavailable" }],
+    }),
+  );
+  await show();
+  await vi.waitFor(() => expect(text("marketing-source-c-ads")).toContain("Not measured"));
+  expect(text("marketing-campaigns")).toBe("CampaignsNot measured");
+  expect(find("marketing-tile-spend")).toBeNull();
+  expect(text("marketing-crm")).toContain("Example");
+});
+
+it("attributes same-named campaigns to the correct connected account and ad account", async () => {
+  const accounts = [
+    { ...ADS_SOURCE, connectionId: "first", name: "First connection" },
+    { ...ADS_SOURCE, connectionId: "second", name: "Second connection" },
+  ];
+  calls.metrics.mockResolvedValue(metrics({ sources: accounts }));
+  const channels = accounts.map(({ connectionId }, index) => ({
+    ...row("shared-id", `Ad account ${index + 1}`),
+    connectionId,
+  }));
+  calls.figures.mockResolvedValue(
+    metrics({
+      ...mixed(),
+      adSources: accounts.map(({ connectionId }) => ({ connectionId, state: "measured" })),
+      measuredAds: {
+        totals: [TOTALS],
+        previous: [],
+        days: [],
+        channels,
+        campaigns: channels.map((channel) => ({ ...channel, id: "same", name: "Same campaign" })),
+      },
+    }),
+  );
+  await show();
+  const rows = await vi.waitFor(() => {
+    const found = host.querySelectorAll('table[aria-label="Each campaign"] tbody tr');
+    expect(found).toHaveLength(2);
+    return found;
+  });
+  for (const [index, source] of accounts.entries()) {
+    const lines = Array.from(
+      rows[index]?.querySelectorAll("th > span") ?? [],
+      (node) => node.textContent,
+    );
+    expect(lines).toEqual(["Same campaign", source.name, `Ad account ${index + 1}`]);
+  }
+});
+
+it("re-reads the month's figures once on focus and clears revoked account figures", async () => {
+  const refreshed = deferred<MarketingFigures>();
+  calls.metrics
+    .mockResolvedValueOnce(metrics({ sources: [ADS_SOURCE] }))
+    .mockResolvedValue(metrics());
+  calls.figures
+    .mockResolvedValueOnce(
+      metrics({
+        ...mixed(),
+        adSources: [{ connectionId: ADS_SOURCE.connectionId, state: "measured" }],
+      }),
+    )
+    .mockReturnValue(refreshed.promise);
+  await show();
+  await vi.waitFor(() => expect(text("marketing-source-c-ads")).toContain("Measured"));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(calls.figures).toHaveBeenCalledTimes(2);
+  await act(async () => refreshed.resolve(metrics()));
+  await vi.waitFor(() => expect(find("marketing-example")).not.toBeNull());
+  expect(find("marketing-source-c-ads")).toBeNull();
 });
 
 it("connects a missing app from the mark without a chat, then reads again", async () => {
