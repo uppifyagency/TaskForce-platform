@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { CompanyDraft, CompanyOnboarding, CompanyRoleListing } from "@rakazo/contracts";
+import type { CompanyDraft } from "@rakazo/contracts";
 import {
   BOT_NAME_MAX_LENGTH,
   COMPANY_DESCRIPTION_MAX,
@@ -10,12 +10,13 @@ import {
   COMPANY_WEBSITE_MAX,
   CompanyDraftSchema,
 } from "@rakazo/contracts";
-import type { RoleId } from "@rakazo/core/company";
+import type { ProposedCompany } from "@rakazo/core/company";
 import {
   addMember,
   canAddMember,
   canRemoveMember,
-  parseRoleId,
+  companyStep,
+  nextRole,
   readyDraft,
   removeMember,
   updateMember,
@@ -31,36 +32,31 @@ import { PageLoading } from "../../components/PageLoading";
 import { errorText } from "../../lib/query/user-error";
 import { useCompanyOnboarding } from "./use-company-onboarding";
 
-type Proposed = Extract<CompanyOnboarding, { status: "proposed" }>;
-
 export function CompanyStep(props: {
   accountMenu: ReactNode;
   onSkip: () => void;
   onConfirmed: (chiefBotId: string) => void;
 }) {
   const { i18n } = useLingui();
-  const { onboarding, readFailed, analyze, confirm } = useCompanyOnboarding({
-    onConfirmed: props.onConfirmed,
-  });
-  // An older server, or a Space that got bots meanwhile: today's first-bot step.
-  const skip = readFailed || onboarding?.status === "not_offered";
+  const { onboarding, readFailed, analyze, confirm } = useCompanyOnboarding();
+  // An older server, or a Space that got bots meanwhile, hands over to today's first-bot step.
+  const step = companyStep(onboarding, readFailed);
   useEffect(() => {
-    if (skip) props.onSkip();
-  }, [skip]);
+    if (step.kind === "handOver") props.onSkip();
+    if (step.kind === "done") props.onConfirmed(step.chiefBotId);
+  }, [step.kind]);
 
   const body = (): ReactNode => {
-    if (!onboarding) return null;
-    switch (onboarding.status) {
-      case "not_offered":
-      case "confirming":
-      case "confirmed":
+    switch (step.kind) {
+      case "wait":
+      case "handOver":
+      case "done":
         return null;
-      case "empty":
-      case "failed":
+      case "form":
         return (
           <CompanyForm
-            initial={onboarding.status === "failed" ? onboarding : undefined}
-            failed={onboarding.status === "failed"}
+            initial={step.submitted}
+            failed={step.submitted !== undefined}
             pending={analyze.pending}
             error={analyze.error}
             onSubmit={(input) => analyze.run({ ...input, language: i18n.locale || "en" })}
@@ -69,29 +65,27 @@ export function CompanyStep(props: {
         );
       case "reading":
         return <Reading onSkip={props.onSkip} />;
-      case "proposed":
+      case "review":
         return (
           <CompanyReview
-            key={onboarding.analysisId}
-            proposed={onboarding}
+            key={step.proposed.analysisId}
+            proposed={step.proposed}
             pending={confirm.pending}
             error={confirm.error}
-            onConfirm={(draft) => confirm.run({ analysisId: onboarding.analysisId, draft })}
+            onConfirm={(draft) => confirm.run({ analysisId: step.proposed.analysisId, draft })}
             onSkip={props.onSkip}
           />
         );
-      case "confirm_failed":
+      case "retryTeam":
         return (
           <ConfirmFailed
             pending={confirm.pending}
             error={confirm.error}
-            onRetry={() =>
-              confirm.run({ analysisId: onboarding.analysisId, draft: onboarding.draft })
-            }
+            onRetry={() => confirm.run({ analysisId: step.analysisId, draft: step.draft })}
           />
         );
       default:
-        return onboarding satisfies never;
+        return step satisfies never;
     }
   };
   const content = body();
@@ -208,7 +202,7 @@ const DRAFT_KEY = "rakazo.company-draft";
 const StoredDraft = z.object({ analysisId: z.string(), draft: CompanyDraftSchema });
 
 /** Unsent edits survive a reload of this tab; without storage the page simply starts over. */
-function storedDraft(proposed: Proposed): CompanyDraft {
+function storedDraft(proposed: ProposedCompany): CompanyDraft {
   try {
     const stored = StoredDraft.parse(JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? ""));
     if (stored.analysisId === proposed.analysisId) return stored.draft;
@@ -227,7 +221,7 @@ function storeDraft(analysisId: string, draft: CompanyDraft) {
 }
 
 export function CompanyReview(props: {
-  proposed: Proposed;
+  proposed: ProposedCompany;
   pending: boolean;
   error: Error | null;
   onConfirm: (draft: CompanyDraft) => void;
@@ -238,7 +232,7 @@ export function CompanyReview(props: {
   useEffect(() => storeDraft(props.proposed.analysisId, draft), [draft]);
   const ready = readyDraft(draft);
   const roles = props.proposed.roles.map((role) => ({ value: role.id, label: role.title }));
-  const nextRole = nextRoleFor(draft, props.proposed.roles);
+  const role = nextRole(draft, props.proposed.roles);
   return (
     <form
       onSubmit={(event) => {
@@ -296,12 +290,12 @@ export function CompanyReview(props: {
           );
         })}
       </ul>
-      {canAddMember(draft) && nextRole ? (
+      {canAddMember(draft) && role ? (
         <Button
           type="button"
           variant="outline"
           className="mt-3"
-          onClick={() => setDraft(addMember(draft, nextRole))}
+          onClick={() => setDraft(addMember(draft, role))}
         >
           <Trans>Add teammate</Trans>
         </Button>
@@ -340,14 +334,4 @@ export function CompanyReview(props: {
       </div>
     </form>
   );
-}
-
-/** The first catalog role nobody has yet, else the first role. */
-function nextRoleFor(
-  draft: CompanyDraft,
-  roles: readonly CompanyRoleListing[],
-): RoleId | undefined {
-  const taken = new Set(draft.team.map((member) => member.roleId));
-  const role = roles.find((item) => !taken.has(item.id)) ?? roles[0];
-  return role ? parseRoleId(role.id) : undefined;
 }

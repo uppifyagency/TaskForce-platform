@@ -1,4 +1,9 @@
-import type { CompanyDraft, CompanyProfile, CompanyTeamMember } from "@rakazo/contracts";
+import type {
+  CompanyDraft,
+  CompanyProfile,
+  CompanyRoleListing,
+  CompanyTeamMember,
+} from "@rakazo/contracts";
 import { COMPANY_SPECIALISTS_MAX, CompanyDraftSchema } from "@rakazo/contracts";
 import type { RoleId } from "./role-catalog.js";
 import { findRole, parseRoleId } from "./role-catalog.js";
@@ -49,6 +54,16 @@ export function updateProfile(
   change: Partial<Pick<CompanyProfile, "name" | "summary">>,
 ): CompanyDraft {
   return { ...draft, profile: { ...draft.profile, ...change } };
+}
+
+/** The first catalog role nobody has yet, else the first role. */
+export function nextRole(
+  draft: CompanyDraft,
+  roles: readonly CompanyRoleListing[],
+): RoleId | undefined {
+  const taken = new Set(draft.team.map((member) => member.roleId));
+  const role = roles.find((item) => !taken.has(item.id)) ?? roles[0];
+  return role ? parseRoleId(role.id) : undefined;
 }
 
 /** What confirm accepts: the wire shape, and every member in a catalog role. */

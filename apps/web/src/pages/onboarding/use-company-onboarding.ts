@@ -7,7 +7,7 @@ import { rpc } from "../../lib/query/rpc";
 import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
 
 /** One read, the signal that reads it again, and the two saves. No timer. */
-export function useCompanyOnboarding(options: { onConfirmed: (chiefBotId: string) => void }) {
+export function useCompanyOnboarding() {
   const queries = useSpaceQueries();
   const read = useQuery({
     ...queries.onboarding.company.queryOptions(),
@@ -34,8 +34,5 @@ export function useCompanyOnboarding(options: { onConfirmed: (chiefBotId: string
     save: (input, client) => client.onboarding.confirmCompany(input),
     stale,
   });
-  useEffect(() => {
-    if (onboarding?.status === "confirmed") options.onConfirmed(onboarding.chiefBotId);
-  }, [onboarding]);
   return { onboarding, readFailed: read.isError, analyze, confirm };
 }
