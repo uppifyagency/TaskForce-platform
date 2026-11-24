@@ -5,16 +5,15 @@ import type {
   CompanyTeamMember,
 } from "@rakazo/contracts";
 import { COMPANY_SPECIALISTS_MAX, CompanyDraftSchema } from "@rakazo/contracts";
+import { newClientId } from "../primitives/client-id.js";
 import type { RoleId } from "./role-catalog.js";
 import { findRole, parseRoleId } from "./role-catalog.js";
 
 export const COMPANY_PROFILE_PATH = "company/profile.md";
 
-const MEMBER_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-
+/** Lowercase hex from `newClientId`, which also runs where `crypto` is missing, as in the phone app. */
 export function newCompanyMemberId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
-  return Array.from(bytes, (byte) => MEMBER_ID_ALPHABET[byte % MEMBER_ID_ALPHABET.length]).join("");
+  return newClientId().replaceAll("-", "").slice(0, 24);
 }
 
 export const canAddMember = (draft: CompanyDraft) => draft.team.length < COMPANY_SPECIALISTS_MAX;
