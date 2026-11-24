@@ -10,16 +10,18 @@ import {
   startOnboarding,
 } from "../account/onboarding.js";
 import { enqueueBotIntroRun } from "./bots.js";
-import { companyOnboardingRoutes } from "./company-onboarding.js";
+import { companyOnboardingRoutes, offeredCompanyOnboarding } from "./company-onboarding.js";
 import type { RouterContext } from "./context.js";
 
 export function onboardingRoutes(ctx: RouterContext) {
   const { deps, onboardingDeps, repos, authed } = ctx;
+  const company = offeredCompanyOnboarding(deps);
   const firstBotDeps = {
     prisma: deps.prisma,
     createBot: repos.createBot,
     introduce: (actor: Actor, bot: Bot) => enqueueBotIntroRun(deps, actor, bot),
     promptFocus: (actor: Actor, botId: string) => promptFocus(onboardingDeps, actor, botId),
+    companyStepOpen: async (actor: Actor) => (company ? company.inProgress(actor) : false),
   };
   return {
     onboarding: {
@@ -48,8 +50,8 @@ export function onboardingRoutes(ctx: RouterContext) {
         );
         return { ok: true as const };
       }),
-      firstBot: authed.onboarding.firstBot.handler(async ({ context }) =>
-        ensureFirstBot(firstBotDeps, context.actor),
+      firstBot: authed.onboarding.firstBot.handler(async ({ context, input }) =>
+        ensureFirstBot(firstBotDeps, context.actor, { afterCompanyStep: input?.afterCompanyStep }),
       ),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);

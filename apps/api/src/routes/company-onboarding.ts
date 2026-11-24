@@ -1,9 +1,15 @@
 import { ORPCError } from "@orpc/server";
+import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
+
+/** The service while the server offers the company step; undefined while it has it off. */
+export function offeredCompanyOnboarding(deps: RouterDeps) {
+  return deps.env?.companyOnboardingEnabled ? deps.companyOnboarding : undefined;
+}
 
 export function companyOnboardingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
-  const company = deps.env?.companyOnboardingEnabled ? deps.companyOnboarding : undefined;
+  const company = offeredCompanyOnboarding(deps);
   // A write on a server that has it off does not exist, like the calls procedures.
   const offered = () => {
     if (!company) throw new ORPCError("NOT_FOUND");

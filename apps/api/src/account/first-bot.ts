@@ -24,6 +24,8 @@ export type FirstBotDeps = {
   introduce: (actor: Actor, bot: Bot) => Promise<void>;
   /** Posts the focus choice while the thread is still idle and no intro run asks instead. */
   promptFocus: (actor: Actor, botId: string) => Promise<void>;
+  /** The company step makes the Space's first team itself, so no plain Chief is made beside it. */
+  companyStepOpen: (actor: Actor) => Promise<boolean>;
 };
 
 /**
@@ -35,10 +37,11 @@ export type FirstBotDeps = {
 export async function ensureFirstBot(
   deps: FirstBotDeps,
   actor: Actor,
+  options: { afterCompanyStep?: boolean } = {},
 ): Promise<{ botId: string | null }> {
   const botId =
     (await existingFirstBot(deps.prisma, actor)) ??
-    (await createFirstBot(deps, actor)) ??
+    (await createFirstBot(deps, actor, options.afterCompanyStep === true)) ??
     // Another tab or device may have made Chief between the two reads, so its history is Chief.
     (await existingFirstBot(deps.prisma, actor));
   return { botId };
@@ -60,7 +63,13 @@ async function existingFirstBot(prisma: PrismaClient, actor: Actor): Promise<str
   return found?.id ?? null;
 }
 
-async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string | null> {
+async function createFirstBot(
+  deps: FirstBotDeps,
+  actor: Actor,
+  afterCompanyStep: boolean,
+): Promise<string | null> {
+  // A client without the company step (mobile) must not end it by making a Chief mid-step.
+  if (!afterCompanyStep && (await deps.companyStepOpen(actor))) return null;
   if (await hasChatHistory(deps.prisma, actor)) return null;
   const bot = await deps.createBot(actor, {
     name: FIRST_BOT_NAME,
