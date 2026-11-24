@@ -77,6 +77,8 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
     writer: `plugin-agents-writer-${suffix}`,
     elsewhere: `plugin-agents-elsewhere-${suffix}`,
   };
+  const teammateId = `plugin-agents-teammate-${suffix}`;
+  const teammateBotId = `plugin-agents-teammate-bot-${suffix}`;
   const secrets = new EncryptedSecretStore("fake-plugin-agents-test-encryption-key");
   const client = () =>
     createRouterClient(
@@ -162,6 +164,12 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
             color: "blue",
           },
         });
+      await prisma.user.create({
+        data: { id: teammateId, name: "Teammate", email: `${teammateId}@example.test` },
+      });
+      await prisma.bot.create({
+        data: { id: teammateBotId, spaceId, userId: teammateId, name: "shared", color: "green" },
+      });
       actor = { spaceId, userId, email: `${userId}@example.test`, isDeploymentOwner: false };
     }),
   );
@@ -170,7 +178,7 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
       await connector?.close();
       if (prisma) {
         await prisma.organization.deleteMany({ where: { id: organizationId } });
-        await prisma.user.deleteMany({ where: { id: userId } });
+        await prisma.user.deleteMany({ where: { id: { in: [userId, teammateId] } } });
         await prisma.$disconnect();
         await db.pool.end();
       }
@@ -195,6 +203,7 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
       expect(server.allBots).toBe(false);
       expect(await toolsOf(installId, bots.chief)).toEqual(["lookup_order"]);
       expect(await toolsOf(installId, bots.writer)).toEqual(["lookup_order"]);
+      expect(await toolsOf(installId, teammateBotId)).toEqual(["lookup_order"]);
       expect(await toolsOf(installId, bots.elsewhere, otherSpaceId)).toEqual([]);
     }),
   );
@@ -205,6 +214,18 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
       const installId = await install("writer-only", { allBots: false, botIds: [bots.writer] });
       expect(await toolsOf(installId, bots.writer)).toEqual(["lookup_order"]);
       expect(await toolsOf(installId, bots.chief)).toEqual([]);
+    }),
+  );
+
+  it(
+    "gives a teammate's bot in this space the server, kept as the installer's",
+    asActor(async () => {
+      const installId = await install("teammate", { allBots: false, botIds: [teammateBotId] });
+      const rows = await prisma.botMcpServer.findMany({ where: { server: { installId } } });
+      expect(rows.map(({ botId, userId }) => ({ botId, userId }))).toEqual([
+        { botId: teammateBotId, userId },
+      ]);
+      expect(await toolsOf(installId, teammateBotId)).toEqual(["lookup_order"]);
     }),
   );
 
