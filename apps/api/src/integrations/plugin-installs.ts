@@ -204,8 +204,10 @@ async function assignToSpaceBots(
 ) {
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const botIds = [...new Set(access.botIds)];
+  // Any bot in the Space can use the member's own servers, as mcp.servers.agents allows.
+  const inSpace = { spaceId: actor.spaceId };
   const bots = await tx.bot.findMany({
-    where: access.allBots ? { ...owner, archivedAt: null } : { ...owner, id: { in: botIds } },
+    where: access.allBots ? { ...inSpace, archivedAt: null } : { ...inSpace, id: { in: botIds } },
     select: { id: true },
   });
   if (!access.allBots && bots.length !== botIds.length) throw new IsolationError();
