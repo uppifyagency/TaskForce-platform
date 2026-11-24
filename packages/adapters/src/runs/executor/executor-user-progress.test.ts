@@ -66,6 +66,8 @@ async function runTurn(
     trigger?: string;
     /** The run's bot is the one a new account starts with. */
     firstBot?: boolean;
+    /** The run's bot is the Chief a company onboarding made. */
+    companyChief?: boolean;
     doneText?: string;
     splitText?: boolean;
     priorProgressText?: string;
@@ -166,6 +168,11 @@ async function runTurn(
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     agentImport: { findFirst: vi.fn(async () => null) },
+    companyOnboarding: {
+      findFirst: vi.fn(async ({ where }: { where: { chiefBotId?: string } }) =>
+        options.companyChief && where.chiefBotId === run.botId ? { id: "onboarding-1" } : null,
+      ),
+    },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
@@ -1325,6 +1332,10 @@ describe("text written before a question", () => {
       expect(await offered({ history: [{ id: "m1", seq: 1, role: "user", text: "Hi" }] })).toEqual([
         "choice-1",
       ]);
+    });
+
+    it("is not offered on a company onboarding's Chief", async () => {
+      expect(await offered({ companyChief: true })).toEqual(["choice-1"]);
     });
 
     it("is not offered outside a new bot's introduction", async () => {
