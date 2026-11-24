@@ -480,6 +480,10 @@ function LayoutContent() {
                         }}
                       />
                       <Stack.Screen
+                        name="company"
+                        options={{ presentation: "fullScreenModal", gestureEnabled: false }}
+                      />
+                      <Stack.Screen
                         name="(settings)"
                         options={{
                           headerShown: false,
