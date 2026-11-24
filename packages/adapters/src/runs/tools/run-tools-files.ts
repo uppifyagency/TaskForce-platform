@@ -1,8 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   botMessageContext,
-  botMessageMaxHops,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
@@ -63,7 +63,7 @@ async function requestingChat(
   const { deps, run, bot } = ctx;
   if (run.trigger !== "bot_message") return undefined;
   let returnTo = ctx.source.peerMessage?.returnToMessageId;
-  for (let hop = 0; returnTo && hop < botMessageMaxHops(); hop++) {
+  for (let hop = 0; returnTo && hop < BOT_MESSAGE_MAX_HOPS; hop++) {
     const asked = await deps.prisma.message.findFirst({
       where: { id: returnTo, thread: { spaceId: run.spaceId } },
       select: { runId: true, thread: { select: { id: true, botId: true, groupId: true } } },
@@ -147,8 +147,12 @@ export const fileTools: ToolHandlers = {
     const { deps } = ctx;
     const { args } = call;
     const workspace = runWorkspace(ctx, call);
-    return readFileFromTool(deps.sandbox, workspace, args, (path, maxBytes) =>
-      readStoppedRunFile(ctx, path, maxBytes),
+    return readFileFromTool(
+      deps.sandbox,
+      workspace,
+      args,
+      (path, maxBytes) => readStoppedRunFile(ctx, path, maxBytes),
+      ctx.computer.modelSeesImages,
     );
   },
   async write_file(ctx, call) {

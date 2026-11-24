@@ -8,7 +8,6 @@ import {
   renderBotDirectory,
 } from "@rakazo/core";
 import { roleAppStatus } from "@rakazo/core/company";
-import { mayBeChannelMessage } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
@@ -22,7 +21,6 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
-import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
@@ -89,8 +87,6 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
-    conversationRun,
-    origin,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
@@ -102,6 +98,7 @@ export async function createRunContext(
     earlierFiles,
     getRunComputer,
     graphical,
+    modelSeesImages,
     runComputer,
     storedComputer,
     workspaceCheckpoint,
@@ -116,7 +113,6 @@ export async function createRunContext(
     ownerStartedRun,
     pageBrowserAllowed,
     replyMode,
-    sourceMessage,
     userComputerOwnerId,
     voiceCall,
   } = parts.capabilities;
@@ -124,6 +120,7 @@ export async function createRunContext(
     approvedEffectReplays,
     connectorTools,
     initiallyTainted,
+    myChatsAllowed,
     initialOutsideText,
     searchResultUrls,
     strategicBuiltins,
@@ -156,6 +153,7 @@ export async function createRunContext(
     overLimitActionCalls: 0,
     toolResults: new Map(),
     tainted: initiallyTainted,
+    taintedBeyondOwnComputer: initiallyTainted,
     outsideText: initialOutsideText,
     // A resumed turn replaces this with the baseline its saved prompt was built from.
     ownInstructionsBaseline: bot.instructions ?? "",
@@ -198,21 +196,13 @@ export async function createRunContext(
       channelId,
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,
-      myChatsAllowed: historyMyChatsAllowed(
-        conversationRun,
-        origin?.sourceMessage ?? sourceMessage,
-        nonOwnerChatRun ||
-          Boolean(
-            channelId ||
-              conversationThread.externalConversationId ||
-              (sourceMessage && mayBeChannelMessage(sourceMessage)),
-          ),
-      ),
+      myChatsAllowed,
       voiceCall,
       callEndRun,
       callClientNonce: callClientNonceForRun,
       peerMessage,
       userComputerOwner: userComputerOwnerId,
+      ownerComputerRoutine: parts.records.ownerComputerRoutine,
     },
     computer: {
       stored: storedComputer,
@@ -230,6 +220,7 @@ export async function createRunContext(
       graphicalToolsAllowed,
       pageBrowserAllowed,
       acceptsImages,
+      modelSeesImages,
       heldForTakeover,
     },
     tools: {
@@ -278,8 +269,16 @@ export async function buildTurnPrompt(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver, savedComputerMode } = parts.saved;
   let { turnCheckpoint } = parts.saved;
-  const { agentSkills, nonOwnerChatRun, role, savedSkills, task, thread, conversationThread } =
-    parts.records;
+  const {
+    agentSkills,
+    nonOwnerChatRun,
+    ownerComputerRoutine,
+    role,
+    savedSkills,
+    task,
+    thread,
+    conversationThread,
+  } = parts.records;
   const { connectedPlugins, context } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
@@ -295,20 +294,28 @@ export async function buildTurnPrompt(
   const { callEndRun, disabledBuiltinTools, ownerStartedRun, voiceCall } = parts.capabilities;
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
-  const pluginLine = [
-    connectedPluginsInstruction(connectedPlugins),
-    role &&
-      roleAppsInstruction(
-        roleAppStatus(
-          role,
-          connectedPlugins.map((row) => row.provider),
-        ),
-      ),
-  ]
-    .filter(Boolean)
-    .join("\n");
-  const runSavedSkills = nonOwnerChatRun ? [] : savedSkills;
-  const runAgentSkills = nonOwnerChatRun ? builtinAgentSkillRecords() : agentSkills;
+  // A routine with its owner's computer runs the exact text they approved, skills already expanded,
+  // and reads no app or skill names, which others can change after the owner approved it.
+  const pluginLine = ownerComputerRoutine
+    ? undefined
+    : [
+        connectedPluginsInstruction(connectedPlugins),
+        role &&
+          roleAppsInstruction(
+            roleAppStatus(
+              role,
+              connectedPlugins.map((row) => row.provider),
+            ),
+          ),
+      ]
+        .filter(Boolean)
+        .join("\n");
+  const runSavedSkills = nonOwnerChatRun || ownerComputerRoutine ? [] : savedSkills;
+  const runAgentSkills = ownerComputerRoutine
+    ? []
+    : nonOwnerChatRun
+      ? builtinAgentSkillRecords()
+      : agentSkills;
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -379,13 +386,19 @@ export async function buildTurnPrompt(
         select: { name: true, timezone: true },
       }),
     );
-    routineNote = routineRunInstruction(routine?.name, parts.records.historyReach === "recent");
+    // The name is not part of what the owner approved, and any of their runs can rename it.
+    routineNote = routineRunInstruction(
+      ownerComputerRoutine ? undefined : routine?.name,
+      parts.records.historyReach === "recent",
+    );
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
   }
-  const sharedSpaceNote = people
-    ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
-    : undefined;
+  // Other members' account names are text the owner of a routine with their computer never approved.
+  const sharedSpaceNote =
+    people && !ownerComputerRoutine
+      ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
+      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,
@@ -450,9 +463,10 @@ export async function buildTurnPrompt(
       )
     : replayHistory;
   const runtimeHistory = [...historicalContext, ...historyWithImages];
-  const groupDirectory = conversationThread.groupId
-    ? undefined
-    : await loadBotGroupDirectory(deps.prisma, run);
+  const groupDirectory =
+    conversationThread.groupId || ownerComputerRoutine
+      ? undefined
+      : await loadBotGroupDirectory(deps.prisma, run);
   const botDirectory =
     [renderBotDirectory(parts.tools.teammates), groupDirectory].filter(Boolean).join("\n\n") ||
     undefined;

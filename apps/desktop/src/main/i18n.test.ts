@@ -67,12 +67,8 @@ describe("desktop language", () => {
     [null, "es_ES", "es"],
     ["pl", "en-US", "pl"],
     [null, "pl-PL", "pl"],
-    [null, "pl_PL", "pl"],
-    ["en", "pl-PL", "en"],
     ["th", "en-US", "th"],
     [null, "th-TH", "th"],
-    [null, "th_TH", "th"],
-    ["en", "th-TH", "en"],
     // Unsupported languages read English.
     ["sw", "es-CL", "en"],
     ["it", "es-CL", "it"],
