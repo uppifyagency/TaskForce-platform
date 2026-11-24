@@ -84,6 +84,25 @@ describeIntegration("company onboarding routes", () => {
     expect(await rpc<CompanyOnboarding>(on, cookie, "onboarding/company")).toEqual(confirmed);
   });
 
+  it("makes no plain first bot while the company step is open, until the step hands over", async () => {
+    const cookie = await signup(on, `company-first-bot-${stamp}@rakazo.test`);
+    await rpc(on, cookie, "onboarding/analyzeCompany", SUBMISSION);
+    await vi.waitFor(async () => {
+      const view = await rpc<CompanyOnboarding>(on, cookie, "onboarding/company");
+      expect(view.status).toBe("proposed");
+    });
+
+    // A client without the company step, such as mobile, asks for its first bot.
+    expect(await rpc(on, cookie, "onboarding/firstBot")).toEqual({ botId: null });
+    expect(await rpc<unknown[]>(on, cookie, "bots/list")).toEqual([]);
+
+    // The person skips the step on web.
+    const skipped = await rpc<{ botId: string | null }>(on, cookie, "onboarding/firstBot", {
+      afterCompanyStep: true,
+    });
+    expect(skipped.botId).not.toBeNull();
+  });
+
   it("is offered to a Space with no bots, and not once a bot exists", async () => {
     const cookie = await signup(on, `company-on-${stamp}@rakazo.test`);
     expect(await rpc<CompanyOnboarding>(on, cookie, "onboarding/company")).toEqual({
