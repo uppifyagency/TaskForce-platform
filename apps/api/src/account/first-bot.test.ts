@@ -41,6 +41,7 @@ function fixture(
     ),
     introduce: vi.fn(async () => undefined),
     promptFocus: vi.fn(async () => undefined),
+    companyStepOpen: vi.fn(async () => false),
   };
   return { deps, run: () => ensureFirstBot(deps as unknown as FirstBotDeps, actor) };
 }

@@ -98,9 +98,12 @@ export const accountRpc = {
     signupSurvey: oc.input(SignupSurveySchema).output(z.object({ ok: z.literal(true) })),
     /**
      * The Space's first-run bot, created and greeted when the Space has never held a chat; null
-     * once it has (or had) other bots, so deleting them never brings it back.
+     * once it has (or had) other bots, so deleting them never brings it back. Also null while the
+     * Space's company step is open, unless the caller is the one handing over from that step.
      */
-    firstBot: oc.output(z.object({ botId: Id.nullable() })),
+    firstBot: oc
+      .input(z.object({ afterCompanyStep: z.boolean().optional() }).optional())
+      .output(z.object({ botId: Id.nullable() })),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
     start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Post the focus choice card when the thread is still idle. */

@@ -93,6 +93,8 @@ export interface CompanyOnboardingDeps {
 export interface CompanyOnboardingService {
   /** Also the recovery for lost work: the page reads again on reconnect and on focus. */
   read(actor: Actor): Promise<CompanyOnboarding>;
+  /** Whether the Space's company step has started and not yet made its team. */
+  inProgress(actor: Actor): Promise<boolean>;
   /** Records the submission and starts reading in this process without waiting for it. */
   analyze(actor: Actor, input: CompanyInput): Promise<CompanyOnboarding>;
   /**
@@ -362,6 +364,14 @@ export function createCompanyOnboarding(deps: CompanyOnboardingDeps): CompanyOnb
         );
       if (row) return view(row);
       return (await spaceHasBots(actor.spaceId)) ? { status: "not_offered" } : { status: "empty" };
+    },
+
+    async inProgress(actor) {
+      const row = await prisma.companyOnboarding.findFirst({
+        where: { spaceId: actor.spaceId, status: { not: "confirmed" } },
+        select: { id: true },
+      });
+      return row !== null;
     },
 
     async analyze(actor, input) {

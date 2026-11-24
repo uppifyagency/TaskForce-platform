@@ -80,8 +80,8 @@ export function OnboardingPage() {
     setError(null);
     try {
       // The server creates and greets Chief only in a Space that never held a chat; otherwise
-      // the app shows the Space as it is.
-      const { botId } = await rpc.onboarding.firstBot();
+      // the app shows the Space as it is. This step only follows the company step's hand-over.
+      const { botId } = await rpc.onboarding.firstBot({ afterCompanyStep: true });
       navigate(botId ? `/app/${botId}` : "/app");
     } catch (err) {
       createStartedRef.current = false;
