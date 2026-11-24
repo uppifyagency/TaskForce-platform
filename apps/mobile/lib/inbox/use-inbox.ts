@@ -79,11 +79,14 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         apiBase !== currentApiBase()
       )
         return;
+      // Whether the organization can run bots: the first-run hand-off waits for it, so a new
+      // account without a plan sees the paywall alone. A failed read blocks nothing, as before.
+      let access = Promise.resolve(true);
       if (!nextMe.billingEnabled) forgetReferrals();
       else {
         // Filed under the Space it was fetched for, so a late answer never shows in another.
         const spaceId = selectedSpaceId();
-        void rpc("billing/status")
+        access = rpc("billing/status")
           .then((billing) => {
             const current =
               requestId === inboxRequestId.current &&
@@ -92,10 +95,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
             // Only while this session is still the live one: a reply after sign-out must not
             // restore the previous owner's link.
             if (current) rememberReferral(spaceId, billing.referral);
-            if (current && billing.funding !== undefined && !billing.access && !isPaywallShown())
-              router.push("/paywall");
+            const blocked = billing.funding !== undefined && !billing.access;
+            if (current && blocked && !isPaywallShown()) router.push("/paywall");
+            return !blocked;
           })
-          .catch(() => undefined);
+          .catch(() => true);
       }
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
@@ -127,8 +131,10 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
         const key = `${apiBase}:${generation}:${nextMe.userId}:${navigation.current.id}`;
         const current = () =>
           generation === currentSessionGeneration() && apiBase === currentApiBase();
-        void firstRunPath(() => rpc("onboarding/company"), nextMe.needsModel)
-          .then(async (path) => {
+        void access
+          .then(async (granted) => {
+            if (!granted || !current()) return;
+            const path = await firstRunPath(() => rpc("onboarding/company"), nextMe.needsModel);
             if (!current()) return;
             if (path === "company") openCompanyStep(router);
             if (path === "done") await loadBots();
