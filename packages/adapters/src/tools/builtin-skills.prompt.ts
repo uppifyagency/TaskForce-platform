@@ -7,7 +7,10 @@ const RAKAZO_DOCS: ReadonlyArray<readonly [topics: string, url: string]> = [
     "Creating bots, chatting, bot settings, sidebar, search",
     `${BRAND.siteUrl}/docs/bots-and-chats.md`,
   ],
-  ["Importing an OpenClaw, Hermes or ChatGPT agent", `${BRAND.siteUrl}/docs/import-an-agent.md`],
+  [
+    "Importing an OpenClaw, Hermes, Grok Bot or ChatGPT agent",
+    `${BRAND.siteUrl}/docs/import-an-agent.md`,
+  ],
   [
     "Connecting apps and integrations (Gmail, GitHub, MCP tools)",
     `${BRAND.siteUrl}/docs/integrations.md`,

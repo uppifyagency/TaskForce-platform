@@ -1,9 +1,17 @@
+import type { PortableFile } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { taskTools } from "./run-tools-tasks.js";
 
-type Row = { id: string; name: string; threadId: string | null; spaceId: string; botId: string };
+type Row = {
+  id: string;
+  name: string;
+  threadId: string | null;
+  spaceId: string;
+  botId: string;
+  userId?: string;
+};
 
 /**
  * The bot's routines in its own chat, the group and none (made on the web), plus another member's
@@ -14,7 +22,22 @@ function groupRun() {
     { id: "routine-dm", name: "Daily check", threadId: "dm-thread", spaceId: "s", botId: "b" },
     { id: "routine-group", name: "Digest", threadId: "group-thread", spaceId: "s", botId: "b" },
     { id: "routine-web", name: "Weekly", threadId: null, spaceId: "s", botId: "b" },
-    { id: "routine-peer", name: "Peer", threadId: "group-thread", spaceId: "s", botId: "other" },
+    {
+      id: "routine-peer",
+      name: "Peer",
+      threadId: "group-thread",
+      spaceId: "s",
+      botId: "other",
+      userId: "u",
+    },
+    {
+      id: "routine-colleague",
+      name: "Colleague's",
+      threadId: "other-thread",
+      spaceId: "s",
+      botId: "other",
+      userId: "colleague",
+    },
   ];
   const matches = (where: Record<string, unknown>) =>
     rows.filter((row) =>
@@ -22,23 +45,58 @@ function groupRun() {
         (key) => where[key] === undefined || where[key] === row[key],
       ),
     );
+  const saved = (row: Row) => ({
+    ...row,
+    prompt: "p",
+    crons: ["0 9 * * *"],
+    timezone: "UTC",
+    active: true,
+    inChat: false,
+    nextRunAt: new Date("2100-01-01T09:00:00Z"),
+    watch: null,
+    webhookEnabled: false,
+    githubEnabled: false,
+    messageProvider: null,
+    emailSenders: null,
+  });
   const findMany = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-    matches(where).map((row) => ({ ...row, prompt: "p", crons: ["0 9 * * *"], active: true })),
+    matches(where).map(saved),
   );
-  const findFirst = vi.fn(
-    async ({ where }: { where: Record<string, unknown> }) => matches(where)[0] ?? null,
+  const findFirst = vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+    const row = matches(where)[0];
+    return row ? saved(row) : null;
+  });
+  const count = vi.fn(
+    async ({ where }: { where: Record<string, unknown> }) => matches(where).length,
   );
   const deleteMany = vi.fn(async () => ({ count: 1 }));
+  const updateMany = vi.fn(async () => ({ count: 1 }));
+  const bots = [
+    { id: "other", name: "Other", thread: { id: "other-thread" } },
+    { id: "b", name: "Bot", thread: { id: "dm-thread" } },
+  ];
+  const findBots = vi.fn(
+    async ({ where }: { where: { spaceId: string; id?: string; name?: string } }) =>
+      bots.filter(
+        (row) =>
+          where.spaceId === "s" &&
+          (where.id === undefined || where.id === row.id) &&
+          (where.name === undefined || where.name === row.name),
+      ),
+  );
   const ctx = {
     deps: {
       prisma: {
-        routine: { findMany, findFirst, deleteMany, updateMany: vi.fn() },
+        routine: { count, findMany, findFirst, deleteMany, updateMany },
+        bot: { findMany: findBots },
         scratchpadItem: { findMany: vi.fn(async () => []) },
         taughtSkill: { findMany: vi.fn(async () => []) },
         agentSkill: { findMany: vi.fn(async () => []) },
       },
       jobs: { cancel: vi.fn(async () => undefined) },
+      events: { append: vi.fn(async () => undefined) },
     },
+    fleetRun: { spaceId: "s", userId: "u", botId: "b" },
     run: { id: "run-1", spaceId: "s", userId: "u", threadId: "group-thread" },
     bot: { id: "b", name: "Bot" },
     thread: { id: "group-thread", groupId: "group-1" },
@@ -46,7 +104,7 @@ function groupRun() {
   } as unknown as RunContext;
   const call = (name: string, args: Record<string, unknown> = {}) =>
     ({ name, args, finish: async (result: unknown) => result }) as unknown as ToolCall;
-  return { ctx, call, deleteMany };
+  return { ctx, call, deleteMany, updateMany };
 }
 
 describe("routine tools in a group run", () => {
@@ -102,18 +160,30 @@ describe("routine tools in a group run", () => {
   });
 });
 
-function skillRun(options: { kind: string; files: Record<string, string>; shell?: boolean }) {
-  const row = {
-    id: "skill-1",
+function skillRow(id: string, name: string, files: Record<string, string>) {
+  return {
+    id,
     spaceId: "s",
     userId: "u",
-    name: "Hello world",
+    name,
     description: "Says hello",
-    content: "---\nname: Hello world\ndescription: Says hello\n---\nRun scripts/hello.sh.",
+    content: `---\nname: ${name}\ndescription: Says hello\n---\nRun scripts/hello.sh.`,
     source: "user",
-    files: options.files,
+    files,
   };
-  const writeFile = vi.fn(async () => undefined);
+}
+
+function skillRun(options: {
+  kind: string;
+  files: Record<string, string>;
+  shell?: boolean;
+  more?: Array<ReturnType<typeof skillRow>>;
+}) {
+  const rows = [skillRow("skill-1", "Hello world", options.files), ...(options.more ?? [])];
+  const disk = new Map<string, string>();
+  const writeFile = vi.fn(async (_computer: unknown, file: PortableFile) => {
+    disk.set(file.path, new TextDecoder().decode(file.content));
+  });
   const getComputer = vi.fn(async () => ({
     id: "c",
     botId: "b",
@@ -124,8 +194,11 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
     deps: {
       prisma: {
         agentSkill: {
-          findMany: vi.fn(async () => [row]),
-          findFirst: vi.fn(async () => ({ files: row.files })),
+          findMany: vi.fn(async () => rows),
+          findFirst: vi.fn(
+            async ({ where }: { where: { id: string } }) =>
+              rows.find((row) => row.id === where.id) ?? null,
+          ),
         },
       },
       sandbox: { writeFile },
@@ -149,7 +222,7 @@ function skillRun(options: { kind: string; files: Record<string, string>; shell?
       args,
       finish: async (result: unknown) => result,
     } as unknown as ToolCall);
-  return { read, writeFile, getComputer };
+  return { read, writeFile, getComputer, disk };
 }
 
 describe("skill_read on a bot's computer", () => {
@@ -159,19 +232,20 @@ describe("skill_read on a bot's computer", () => {
     const { read, writeFile } = skillRun({ kind: "fake", files });
     const first = await read({ name: "Hello world" });
     expect(first).toMatchObject({
-      folderOnComputer: "skills/hello-world",
+      folderOnComputer: expect.stringMatching(/^skills\/hello-world-[0-9a-f]{8}$/),
       files: ["README.md", "scripts/hello.sh"],
     });
+    const { folderOnComputer } = first as { folderOnComputer: string };
     const written = writeFile.mock.calls.map((args) => (args as unknown[])[1]);
     expect(written).toEqual(
       expect.arrayContaining([
         {
-          path: "skills/hello-world/scripts/hello.sh",
+          path: `${folderOnComputer}/scripts/hello.sh`,
           content: expect.any(Uint8Array),
           executable: true,
         },
         {
-          path: "skills/hello-world/README.md",
+          path: `${folderOnComputer}/README.md`,
           content: expect.any(Uint8Array),
           executable: false,
         },
@@ -182,6 +256,23 @@ describe("skill_read on a bot's computer", () => {
       ...written,
       ...written,
     ]);
+  });
+
+  it("keeps each skill's script when two names reduce to the same folder name", async () => {
+    const check = (name: string) => ({ "scripts/check.sh": `#!/bin/sh\necho ${name}` });
+    const { read, disk } = skillRun({
+      kind: "fake",
+      files: {},
+      more: [
+        skillRow("skill-a", "checker", check("a")),
+        skillRow("skill-b", "Checker!", check("b")),
+      ],
+    });
+    const first = (await read({ name: "checker" })) as { folderOnComputer: string };
+    const second = (await read({ name: "Checker!" })) as { folderOnComputer: string };
+    expect(first.folderOnComputer).not.toEqual(second.folderOnComputer);
+    expect(disk.get(`${first.folderOnComputer}/scripts/check.sh`)).toBe("#!/bin/sh\necho a");
+    expect(disk.get(`${second.folderOnComputer}/scripts/check.sh`)).toBe("#!/bin/sh\necho b");
   });
 
   it("writes nothing when one path leaves the skill folder", async () => {
@@ -226,7 +317,7 @@ describe("skill_read on a bot's computer", () => {
   it("places a skill whose only runnable file is under scripts/", async () => {
     const { read, writeFile } = skillRun({ kind: "fake", files: { "scripts/run.py": "print(1)" } });
     expect(await read({ name: "Hello world" })).toMatchObject({
-      folderOnComputer: "skills/hello-world",
+      folderOnComputer: expect.stringMatching(/^skills\/hello-world-[0-9a-f]{8}$/),
     });
     expect(writeFile).toHaveBeenCalledTimes(1);
   });
@@ -239,5 +330,79 @@ describe("skill_read on a bot's computer", () => {
       content: "Read me",
     });
     expect(writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("routine tools on a bot this bot manages", () => {
+  it("lists all of that bot's routines, wherever they post", async () => {
+    const { ctx, call } = groupRun();
+    const listed = (await taskTools.schedule_list!(
+      ctx,
+      call("schedule_list", { bot_name: "Other" }),
+    )) as { note?: string; routines: { routineId: string; inThisChat?: boolean }[] };
+    expect(listed.note).toBeUndefined();
+    expect(listed.routines.map((row) => [row.routineId, row.inThisChat])).toEqual([
+      ["routine-peer", undefined],
+      ["routine-colleague", undefined],
+    ]);
+  });
+
+  it("changes and cancels its routines, but only its owner changes what one does", async () => {
+    const { ctx, call, deleteMany, updateMany } = groupRun();
+    await expect(
+      taskTools.schedule_update!(
+        ctx,
+        call("schedule_update", { bot_id: "other", routineId: "routine-peer", prompt: "New" }),
+      ),
+    ).resolves.toMatchObject({ ok: true, routineId: "routine-peer" });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ spaceId: "s", botId: "other", id: "routine-peer" }),
+        data: { prompt: "New" },
+      }),
+    );
+    await expect(
+      taskTools.schedule_update!(
+        ctx,
+        call("schedule_update", { bot_id: "other", routineId: "routine-colleague", prompt: "x" }),
+      ),
+    ).resolves.toEqual({
+      error:
+        "Only the person who owns this routine can change it. You can still pause or resume it with active, or make the user their own copy with schedule_create.",
+    });
+    await expect(
+      taskTools.schedule_cancel!(
+        ctx,
+        call("schedule_cancel", { bot_id: "other", name: "Colleague's" }),
+      ),
+    ).resolves.toEqual({ ok: true, routineId: "routine-colleague", name: "Colleague's" });
+    expect(deleteMany).toHaveBeenCalledWith({
+      where: { spaceId: "s", botId: "other", id: "routine-colleague" },
+    });
+  });
+
+  it("finds no bot outside the space, and naming itself keeps a group run to the group", async () => {
+    const { ctx, call, deleteMany } = groupRun();
+    await expect(
+      taskTools.schedule_cancel!(
+        ctx,
+        call("schedule_cancel", { bot_id: "elsewhere", routineId: "routine-peer" }),
+      ),
+    ).resolves.toEqual({ error: 'No bot with id "elsewhere". Call list_fleet for ids.' });
+    await expect(
+      taskTools.schedule_cancel!(
+        ctx,
+        call("schedule_cancel", { bot_id: "other", routineId: "routine-dm" }),
+      ),
+    ).resolves.toEqual({ error: "Schedule not found." });
+    await expect(
+      taskTools.schedule_cancel!(
+        ctx,
+        call("schedule_cancel", { bot_id: "b", routineId: "routine-dm" }),
+      ),
+    ).resolves.toEqual({
+      error: "That routine is not this group chat's. Change it from the bot's own chat.",
+    });
+    expect(deleteMany).not.toHaveBeenCalled();
   });
 });

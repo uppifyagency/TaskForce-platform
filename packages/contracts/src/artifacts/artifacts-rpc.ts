@@ -22,6 +22,18 @@ import {
   TicketSchema,
   UpdateTicketInput,
 } from "./board.js";
+import { MarketingMonthInput, MarketingSummarySchema } from "./marketing.js";
+import { MarketingFiguresSchema, MarketingMetricsSchema } from "./marketing-metrics.js";
+import {
+  PageAccessInput,
+  PageCommentBody,
+  PageCommentSchema,
+  PageGrantSchema,
+  PageReviewSchema,
+  PageSection,
+  PageSectionOccurrence,
+  PageVersionNumber,
+} from "./page-collaboration.js";
 import {
   PAGE_LIST_MAX_LIMIT,
   PageDetailSchema,
@@ -70,7 +82,11 @@ export const artifactsRpc = {
       .input(
         threadTarget.and(
           z.object({
-            name: z.string().min(1).max(ARTIFACT_NAME_MAX_LENGTH),
+            name: z
+              .string()
+              .min(1)
+              .max(ARTIFACT_NAME_MAX_LENGTH)
+              .refine((name) => name.trim().length > 0),
             description: z.string().max(ARTIFACT_DESCRIPTION_MAX_LENGTH).optional(),
             mimeType: z.string().min(1),
             contentBase64: z.string().min(1),
@@ -83,6 +99,56 @@ export const artifactsRpc = {
     get: oc.input(threadTarget.and(z.object({ artifactId: Id }))).output(ArtifactWithContentSchema),
     getById: oc.input(z.object({ artifactId: Id })).output(ArtifactWithContentSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  marketing: {
+    /** What the Space's bots delivered in a month, beside the month before. */
+    summary: oc.input(MarketingMonthInput).output(MarketingSummarySchema),
+    /** The marketing apps the caller connected in this Space, and the kinds still missing. */
+    figures: oc.input(MarketingMonthInput).output(MarketingFiguresSchema),
+    metrics: oc.input(MarketingMonthInput).output(MarketingMetricsSchema),
+  },
+  /** Review pages the caller owns or has been granted access to. */
+  pageReviews: {
+    list: oc.input(z.strictObject({ cursor: Id.optional() })).output(
+      z.strictObject({
+        items: z.array(z.strictObject({ id: Id, title: z.string() })),
+        nextCursor: Id.nullable(),
+      }),
+    ),
+    get: oc
+      .input(PageAccessInput.extend({ version: PageVersionNumber.optional() }))
+      .output(PageReviewSchema),
+    grants: oc.input(PageAccessInput).output(z.array(PageGrantSchema)),
+    grant: oc.input(PageAccessInput.extend({ email: z.email().max(254) })).output(PageGrantSchema),
+    revoke: oc
+      .input(PageAccessInput.extend({ grantId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
+    comments: oc
+      .input(PageAccessInput.extend({ cursor: Id.optional() }))
+      .output(z.strictObject({ items: z.array(PageCommentSchema), nextCursor: Id.nullable() })),
+    comment: oc
+      .input(
+        PageAccessInput.extend({
+          submissionId: z.uuid(),
+          version: PageVersionNumber,
+          section: PageSection,
+          sectionOccurrence: PageSectionOccurrence.optional(),
+          body: PageCommentBody,
+        }),
+      )
+      .output(z.object({ id: Id })),
+    resolve: oc
+      .input(PageAccessInput.extend({ commentId: Id, resolved: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
+    askRevision: oc
+      .input(PageAccessInput.extend({ commentId: Id, retryOf: Id.optional() }))
+      .output(z.object({ ok: z.literal(true) })),
+    draft: oc
+      .input(PageAccessInput.extend({ requestId: Id }))
+      .output(z.object({ code: z.string() })),
+    publish: oc
+      .input(PageAccessInput.extend({ requestId: Id }))
+      .output(z.object({ version: PageVersionNumber })),
   },
   /** Pages bots built for the caller in this Space. */
   pages: {

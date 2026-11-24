@@ -19,6 +19,7 @@ import {
   Gauge,
   Link2,
   LogOut,
+  Megaphone,
   Plug,
   Plus,
   ScrollText,
@@ -47,6 +48,8 @@ type Props = {
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
   onArtifacts: () => void;
+  onMarketing: () => void;
+  onSharedPages?: () => void;
   onSettings: () => void;
   /** How much of the member's allowance is used; the Usage row shows only with one. */
   usage?: string | null;
@@ -81,6 +84,8 @@ export function SidebarFooter({
   links = [],
   onLink,
   onArtifacts,
+  onMarketing,
+  onSharedPages,
   onSettings,
   usage,
   onUsage,
@@ -168,7 +173,8 @@ export function SidebarFooter({
             {mini ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onIntegrations}
               >
                 <Plug className="text-muted-foreground" strokeWidth={1.75} />
@@ -178,7 +184,8 @@ export function SidebarFooter({
             {usage ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onUsage}
               >
                 <Gauge className="text-muted-foreground" strokeWidth={1.75} />
@@ -190,7 +197,8 @@ export function SidebarFooter({
             ) : null}
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               aria-label={t`Settings`}
               onClick={onSettings}
             >
@@ -199,7 +207,8 @@ export function SidebarFooter({
             </Button>
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               onClick={onSkills}
             >
               <ScrollText className="text-muted-foreground" strokeWidth={1.75} />
@@ -207,27 +216,52 @@ export function SidebarFooter({
             </Button>
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               onClick={onArtifacts}
             >
               <FolderOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Artifacts</Trans>
             </Button>
+            {onSharedPages ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onSharedPages}
+              >
+                <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Pages shared with you</Trans>
+              </Button>
+            ) : null}
+            {/* From md up the rail opens the Board, so only the phone drawer lists it here. */}
             {onBoard ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal md:hidden"
                 onClick={onBoard}
               >
                 <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
                 <Trans>Board</Trans>
               </Button>
             ) : null}
+            <Button
+              variant="ghost"
+              size="lg"
+              data-testid="account-menu-marketing"
+              className="w-full justify-start gap-2.5 font-normal"
+              onClick={onMarketing}
+            >
+              <Megaphone className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Marketing</Trans>
+            </Button>
             {links.map((link) => (
               <Button
                 key={link.id}
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={() => onLink?.(link)}
               >
                 <Link2 className="text-muted-foreground" strokeWidth={1.75} />
@@ -238,7 +272,8 @@ export function SidebarFooter({
             {onInvite ? (
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onInvite}
               >
                 <UserPlus className="text-muted-foreground" strokeWidth={1.75} />
@@ -246,7 +281,7 @@ export function SidebarFooter({
               </Button>
             ) : null}
             <a
-              className={`${buttonVariants({ variant: "ghost" })} h-9 w-full justify-start gap-2.5 font-normal`}
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
               href={`${BRAND.siteUrl}/docs/`}
               target="_blank"
               rel="noreferrer"
@@ -257,7 +292,8 @@ export function SidebarFooter({
             <div className="my-1 border-t border-border" />
             <Button
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 font-normal"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
               disabled={signingOut}
               onClick={onLogOut}
             >
@@ -277,7 +313,8 @@ export function SidebarFooter({
           variant="secondary"
           ref={pillRef}
           onClick={onIntegrations}
-          className="h-9 min-w-0 flex-1 justify-between"
+          size="lg"
+          className="min-w-0 flex-1 justify-between"
         >
           <span ref={labelRef} className="flex min-w-0 items-center gap-2">
             <Plug className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -331,7 +368,11 @@ function OrganizationRow({
           delay={100}
           data-testid="organization-menu-trigger"
           render={
-            <Button variant="ghost" className="h-9 w-full justify-start gap-2.5 font-normal" />
+            <Button
+              variant="ghost"
+              size="lg"
+              className="w-full justify-start gap-2.5 font-normal"
+            />
           }
         >
           <Building2 className="text-muted-foreground" strokeWidth={1.75} />
@@ -351,7 +392,8 @@ function OrganizationRow({
                 key={organization.id}
                 variant="ghost"
                 aria-current={current ? "true" : undefined}
-                className="h-9 w-full justify-between gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-between gap-2.5 font-normal"
                 onClick={() => onSwitch?.(organization)}
               >
                 <span className="min-w-0 truncate">{organization.name}</span>
@@ -364,7 +406,8 @@ function OrganizationRow({
               <div className="my-1 border-t border-border" />
               <Button
                 variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
                 onClick={onCreate}
               >
                 <Plus className="text-muted-foreground" strokeWidth={1.75} />

@@ -141,11 +141,14 @@ Rakazo also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json` or
 accept `http` as an alias for `streamable-http`. Component locations are fixed; manifest
 fields cannot relocate them.
 
-Editor hooks, rules, automations, local MCP execution, and skill scripts or binaries are
-not supported. Text references beside a `SKILL.md` can be installed with it; symlinks and
-submodules cannot. Keep the plugin small: at most 200 fetched component files, 100,000 bytes
-per file, and 4,000,000 bytes total. Each skill allows up to 40 reference files totaling
-400,000 bytes.
+Editor hooks, rules, automations, and local MCP execution are not supported. Text files
+beside a `SKILL.md` install with it, scripts included (such as `.py`, `.sh`, `.js`, or an
+extensionless file under `scripts/`). Binary files, symlinks, and submodules do not: a skill
+that has one is skipped. Nothing in a plugin runs when you preview or add it. Scripts are
+stored as text, and the preview marks a skill that has them. A bot runs one only when it
+chooses to, inside its own sandboxed [computer](./computer.md). Keep the plugin small: at most
+200 fetched component files, 100,000 bytes per file, and 4,000,000 bytes total. Each skill
+allows up to 40 files totaling 400,000 bytes.
 
 Existing installs remain pinned. To test an update, remove the installed plugin and install
 again from the updated source. Changing `version` alone does not update installs.

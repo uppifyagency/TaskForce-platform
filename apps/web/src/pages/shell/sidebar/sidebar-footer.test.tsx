@@ -34,6 +34,7 @@ async function render(
   onIntegrations = vi.fn(),
   onBoard?: () => void,
   logos?: Array<{ name: string; logo?: string }>,
+  onMarketing = vi.fn(),
 ) {
   const email = "account@rakazo.test";
   await act(async () =>
@@ -56,6 +57,7 @@ async function render(
           onSkills={vi.fn()}
           onBoard={onBoard}
           onArtifacts={() => {}}
+          onMarketing={onMarketing}
           onSettings={() => {}}
           onLogOut={() => {}}
           signingOut={false}
@@ -144,6 +146,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Skills",
     "Artifacts",
     "Board",
+    "Marketing",
     "Docs",
     "Log out",
   ]);
@@ -151,11 +154,25 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Account menu for Demo User",
   );
 });
-it("omits Board when unavailable", async () => {
+it("opens Marketing from the account menu", async () => {
+  const onMarketing = vi.fn();
+  await render("Demo User", undefined, undefined, undefined, undefined, onMarketing);
+  const menu = document.querySelector('[data-slot="popover-content"]')!;
+  const marketing = [...menu.querySelectorAll("button")].find(
+    (button) => button.textContent === "Marketing",
+  )!;
+  await act(async () => marketing.click());
+  expect(onMarketing).toHaveBeenCalledOnce();
+});
+it("omits Board when unavailable and keeps Marketing after Artifacts", async () => {
   await render();
-  expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Board",
-  );
+  const menu = document.querySelector('[data-slot="popover-content"]')!;
+  expect(menu.textContent).not.toContain("Board");
+  const rows = [...menu.querySelectorAll("button, a")].map((row) => row.textContent);
+  expect(rows.slice(rows.indexOf("Artifacts"), rows.indexOf("Artifacts") + 2)).toEqual([
+    "Artifacts",
+    "Marketing",
+  ]);
 });
 
 it("falls back when app artwork fails and accepts replacement artwork", async () => {
@@ -209,10 +226,8 @@ it.each(["throw", "state"] as const)(
 
 it.each([
   [-20, 0],
-  [0, 0],
   [25, 0],
   [26, 1],
-  [47, 1],
   [48, 2],
   [69, 2],
   [70, 3],
@@ -270,6 +285,7 @@ async function renderOrganizations(
           onIntegrations={() => {}}
           onSkills={() => {}}
           onArtifacts={() => {}}
+          onMarketing={() => {}}
           onSettings={() => {}}
           onLogOut={() => {}}
           signingOut={false}

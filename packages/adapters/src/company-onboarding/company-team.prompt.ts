@@ -1,6 +1,5 @@
 import type { CompanyProfile } from "@rakazo/contracts";
 
-export const COMPANY_PROFILE_PATH = "company/profile.md";
 /** Well under what a bot's own shared-memory save may write, so a bot can rewrite it whole. */
 const COMPANY_PROFILE_MAX_CHARS = 3_500;
 

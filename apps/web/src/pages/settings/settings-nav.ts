@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Gauge,
   KeyRound,
+  Layers,
   MessageCircle,
   Monitor,
   Settings,
@@ -18,14 +19,6 @@ import {
 import type { ComponentType } from "react";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 
-export function settingsNavItemClass(active: boolean): string {
-  return `flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-    active
-      ? "bg-accent text-accent-foreground"
-      : "text-muted-foreground hover:bg-accent hover:text-foreground"
-  }`;
-}
-
 export type SettingsNavItem = {
   id: SettingsSection;
   label: string;
@@ -34,7 +27,7 @@ export type SettingsNavItem = {
   description?: string;
 };
 
-/** The settings sections this deployment offers, in nav order; Space opens from its own menu. */
+/** The settings sections this deployment offers, in nav order; a Space's own page opens from Spaces. */
 export function useSettingsNavItems(available: {
   messaging: boolean;
   wallet: boolean;
@@ -94,18 +87,17 @@ export function useSettingsNavItems(available: {
         ]
       : []),
     ...(available.computer
-      ? [
-          {
-            id: "computer" as const,
-            label: t`Computer`,
-            icon: Monitor,
-            description: t`The computer your bots work on.`,
-          },
-        ]
+      ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
       : []),
     ...(available.labs ? [{ id: "labs" as const, label: t`Labs`, icon: FlaskConical }] : []),
     { id: "usage", label: t`Usage`, icon: Gauge },
     ...(available.billing ? [{ id: "billing" as const, label: t`Billing`, icon: CreditCard }] : []),
+    {
+      id: "spaces",
+      label: t`Spaces`,
+      icon: Layers,
+      description: t`Spaces keep work apart. Bots, chats, memory and computers never cross between them.`,
+    },
     { id: "organization", label: t`Organization`, icon: Building2 },
     ...(available.updates
       ? [{ id: "updates" as const, label: t`Updates`, icon: CloudDownload }]

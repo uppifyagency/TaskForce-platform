@@ -21,18 +21,23 @@ import {
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
 import {
   connectedContext,
-  loadLivePluginSlugs,
+  loadLivePlugins,
   persistLivePluginConnections,
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { resolveMemberMainModel } from "../../models/model-roles.js";
-import { findConnectedModelCredential, runModelChoice } from "../../models/model-selection.js";
+import {
+  findConnectedModelCredential,
+  runModelChoice,
+  UNKNOWN_PROVIDER_MODEL,
+} from "../../models/model-selection.js";
 import { loadPurchaseRedactions } from "../../payments/purchase-service.js";
 import {
   mergeConnectedPlugins,
   needsLivePluginSync,
 } from "../../providers/integration/composio/composio-connector.js";
+import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import { restoreComputerModels } from "../../runtime/pi/tools/pi-runtime-computer-mode.js";
 import {
@@ -43,7 +48,12 @@ import {
 } from "../../secrets/bot-secrets.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
-import { isDelegatedRun, loadRunOrigin } from "../lifecycle/run-origin.js";
+import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
+import {
+  isDelegatedRun,
+  loadRunOrigin,
+  RunOriginUnauthorizedError,
+} from "../lifecycle/run-origin.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import { restoreTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
@@ -94,9 +104,15 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
         savedComputerMode,
       );
     } catch (error) {
+      const unlisted = error instanceof Error && error.message === UNKNOWN_PROVIDER_MODEL;
       // A paused turn whose model or account is gone cannot resume; retrying will not help.
-      if (!isLostPinnedModel(error)) throw error;
-      pinnedComputerFailure = PINNED_COMPUTER_MODEL_LOST_RUN_ERROR;
+      if (isLostPinnedModel(error))
+        pinnedComputerFailure = unlisted
+          ? new PausedTurnModelUnlistedError().message
+          : PINNED_COMPUTER_MODEL_LOST_RUN_ERROR;
+      // A failed catalog read reports this too, so setup tries again before giving up.
+      else if (unlisted) throw new PausedTurnModelUnlistedError();
+      else throw error;
     }
   }
   return {
@@ -143,7 +159,7 @@ export async function loadRunRecords(
   const { pinnedComputerModels } = parts.saved;
   const origin = await loadRunOrigin(deps.prisma, run);
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
-    throw new Error("The originating conversation no longer authorizes this task.");
+    throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
   const messagingSource =
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
@@ -163,7 +179,9 @@ export async function loadRunRecords(
   // so the run reads only the message that woke it and gets no history tools.
   const unknownChannelSourceId =
     messagingChannelRun && !channelId ? messagingSource?.id : undefined;
-  const historyReach = runHistoryReach(run);
+  // A routine the owner let use their computer reads only its own prompt.
+  const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
+  const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
   const [
     { bot, ownerLabs, role },
     thread,
@@ -206,7 +224,11 @@ export async function loadRunRecords(
     loadRunHistoryMessages(
       deps.prisma,
       run,
-      historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : LEGACY_HISTORY_WINDOW_SIZE,
+      ownerComputerRoutine
+        ? 0
+        : historyReach === "recent"
+          ? ROUTINE_RECENT_MESSAGES
+          : LEGACY_HISTORY_WINDOW_SIZE,
       run.trigger === BACKGROUND_HELPER_TRIGGER
         ? undefined
         : channelId
@@ -314,6 +336,7 @@ export async function loadRunRecords(
       : null;
   return {
     historyReach,
+    ownerComputerRoutine,
     origin,
     conversationRun,
     conversationThread,
@@ -365,11 +388,12 @@ export async function connectRun(
   );
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
-    const listing = await loadLivePluginSlugs(deps.listConnectedPluginSlugs, run.userId);
+    const listing = await loadLivePlugins(deps.listConnectedPlugins, run.userId);
     if (listing.ok) {
       liveSlugs = listing.slugs;
-      await persistLivePluginConnections(deps.prisma, run, composioRows, listing.slugs).catch(
-        () => undefined,
+      await bestEffort(
+        "save live plugin connections",
+        persistLivePluginConnections(deps.prisma, run, composioRows, listing),
       );
     }
   }

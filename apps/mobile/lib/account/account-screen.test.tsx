@@ -28,7 +28,8 @@ import {
 } from "../auth/api-auth";
 import { replaceWithSignIn } from "../auth/auth-routing";
 import { endCallBeforeSessionEnd } from "../calls/call-session";
-import { queryClient } from "../query/query";
+import { setResponseStreamingPreference } from "../preferences/response-streaming";
+import { accountRpcQuery, queryClient } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
 import type * as ThreadFeedback from "../thread/send/thread-feedback";
 import { hasUnsentSends } from "../thread/send/thread-feedback";
@@ -147,6 +148,7 @@ vi.mock("expo-router", () => {
   const router = { push: account.push, back: () => undefined };
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
+    useIsFocused: () => true,
     useLocalSearchParams: () => ({}),
     useRouter: () => router,
   };
@@ -155,6 +157,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: element("div"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+vi.mock("../api/roster-signals", () => ({ useLiveStream: vi.fn() }));
 vi.mock("../../components/ui/app-mark", () => ({ AppMark: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -302,6 +305,11 @@ vi.mock("../platform/app-version", () => ({
   formatUpdateLabel: () => "",
   getAppVersionInfo: () => ({ version: "1.0.0", build: "1" }),
 }));
+const storeReview = vi.hoisted(() => ({ url: null as string | null, open: vi.fn() }));
+vi.mock("../platform/store-review", () => ({
+  openWriteReview: storeReview.open,
+  writeReviewUrl: () => storeReview.url,
+}));
 const storeUpdate = vi.hoisted(() => ({ available: false, open: vi.fn() }));
 vi.mock("../platform/store-update", () => ({
   openStoreListing: storeUpdate.open,
@@ -426,6 +434,7 @@ beforeEach(() => {
   account.billing = {};
   haptics.enabled = true;
   storeUpdate.available = false;
+  storeReview.url = null;
   haptics.listeners.clear();
   haptics.save.mockReset().mockResolvedValue(undefined);
   haptics.load.mockReset().mockResolvedValue(undefined);
@@ -454,6 +463,37 @@ it("keeps bot style visible when the account has no saved style", async () => {
   expect(container.textContent).not.toContain("Avatars");
   expect(container.textContent).not.toContain("Robot");
   expect(container.textContent).not.toContain("Organic");
+});
+
+it("reads and saves the account's model picker preference", async () => {
+  account.me = { ...account.me, chatPreferences: { composerModelPicker: true } };
+  const { screen } = await renderAccount(General);
+  const toggle = screen.querySelector<HTMLButtonElement>('[aria-label="Model picker in chat"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+  vi.mocked(rpc).mockImplementationOnce(async () => {
+    account.me = { ...account.me, chatPreferences: { composerModelPicker: false } };
+    return account.me as never;
+  });
+  await act(async () => toggle.click());
+  expect(rpc).toHaveBeenCalledWith(
+    "preferences/update",
+    { chatPreferences: { composerModelPicker: false } },
+    expect.anything(),
+  );
+  await act(flush);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+});
+
+it("uses the device preference when the account read fails", async () => {
+  vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+  const { screen } = await renderAccount(General);
+  expect(queryClient.getQueryState(accountRpcQuery("me").queryKey)?.status).toBe("error");
+  const toggle = screen.querySelector<HTMLButtonElement>('[aria-label="Stream replies"]')!;
+  expect(toggle.disabled).toBe(false);
+  await act(async () => toggle.click());
+  expect(setResponseStreamingPreference).toHaveBeenCalledWith("off");
+  expect(rpc).not.toHaveBeenCalledWith("preferences/update", expect.anything(), expect.anything());
 });
 
 /** Answers one preference save when the test says so; the account read sees it only then. */
@@ -590,6 +630,17 @@ it("offers a store update beside the version only when one is available", async 
   const updatable = await renderAccount();
   await updatable.press("Update");
   expect(storeUpdate.open).toHaveBeenCalled();
+});
+
+it("offers rating the app only on store builds", async () => {
+  const view = await renderAccount();
+  expect(view.button("Rate Rakazo")).toBeUndefined();
+  act(() => root?.unmount());
+
+  storeReview.url = "https://apps.apple.com/app/rakazo/id6801531099?action=write-review";
+  const rateable = await renderAccount();
+  await rateable.press("Rate Rakazo");
+  expect(storeReview.open).toHaveBeenCalled();
 });
 
 it("shows a device haptics switch that follows and saves the local preference", async () => {
@@ -844,6 +895,8 @@ it.each([false, true])(
         "Integrations",
         "Skills",
         "Artifacts",
+        "Pages shared with you",
+        "Marketing",
         "General",
         "Models",
         "Approvals",
@@ -853,16 +906,22 @@ it.each([false, true])(
         "Voice",
         "Messaging",
         "Labs",
-        "Members",
+        "Spaces",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
       expect(artifacts.getAttribute("role")).toBe("button");
       expect(artifacts.dataset.chevron).toBe("right");
 
-      // Artifacts lives on the root stack, so it closes the settings sheet first.
-      await view.press("Artifacts");
-      expect(events).toEqual(["close", "/artifacts"]);
+      // These shortcuts close the settings sheet before opening on the root stack.
+      for (const [title, href] of [
+        ["Artifacts", "/artifacts"],
+        ["Pages shared with you", "/shared-pages"],
+      ] as const) {
+        events.length = 0;
+        await view.press(title);
+        expect(events).toEqual(["close", href]);
+      }
       for (const [title, href] of [
         ["tester@example.test", "/profile"],
         ["General", "/general"],
@@ -871,6 +930,7 @@ it.each([false, true])(
         ["Computers", "/computers"],
         ["Memory", "/memory"],
         ["Messaging", "/messaging"],
+        ["Spaces", "/spaces"],
       ]) {
         events.length = 0;
         await view.press(title!);
@@ -964,11 +1024,7 @@ it("shows the spending limit only once its read says so, and leaves it out when 
   vi.mocked(rpc).mockImplementation(fallback);
 });
 
-it("shows Marketing once the Space has a marketing page and opens it over settings", async () => {
-  const fallback = vi.mocked(rpc).getMockImplementation()!;
-  vi.mocked(rpc).mockImplementation(async (...args) =>
-    args[0] === "pages/slot" ? ({ id: "page-1", title: "Marketing" } as never) : fallback(...args),
-  );
+it("shows Marketing after the pages rows and opens it over settings", async () => {
   const events: string[] = [];
   const unregister = registerSettingsSheet(() => events.push("close"));
   account.push.mockImplementation((href: unknown) => events.push(JSON.stringify(href)));
@@ -976,18 +1032,15 @@ it("shows Marketing once the Space has a marketing page and opens it over settin
     const view = await renderAccount();
     await act(flush);
     const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
-    expect(titles.slice(titles.indexOf("Artifacts"), titles.indexOf("Artifacts") + 2)).toEqual([
+    expect(titles.slice(titles.indexOf("Artifacts"), titles.indexOf("Artifacts") + 3)).toEqual([
       "Artifacts",
+      "Pages shared with you",
       "Marketing",
     ]);
     await view.press("Marketing");
-    expect(events).toEqual([
-      "close",
-      JSON.stringify({ pathname: "/page", params: { pageId: "page-1" } }),
-    ]);
+    expect(events).toEqual(["close", JSON.stringify("/marketing")]);
   } finally {
     unregister();
-    vi.mocked(rpc).mockImplementation(fallback);
   }
 });
 
@@ -1001,7 +1054,8 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   act(() => root?.unmount());
 
   account.me = { ...account.me, labs: ["board"] };
-  expect(titles(await renderAccount())).toContain("Board");
+  const on = titles(await renderAccount());
+  expect(on.slice(on.indexOf("Board"), on.indexOf("Board") + 2)).toEqual(["Board", "Marketing"]);
 });
 
 it("hides Labs when the server turns every feature on for everyone", async () => {

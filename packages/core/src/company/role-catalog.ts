@@ -144,6 +144,11 @@ function appKey(app: string): string {
   return app.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+/** Whether a connected app is the catalog app `slug`, however its provider spells it. */
+export function appMatchesSlug(app: string, slug: string): boolean {
+  return appKey(app) === slug || featuredConnectorProvidersMatch(app, slug);
+}
+
 export function roleAppStatus(
   role: RoleDefinition,
   connectedApps: readonly string[],
@@ -151,9 +156,7 @@ export function roleAppStatus(
   return teamAppCapabilities([role]).map(({ capability }) => ({
     capability,
     connectedSlug: APP_CAPABILITY_SLUGS[capability].find((slug) =>
-      connectedApps.some(
-        (app) => appKey(app) === slug || featuredConnectorProvidersMatch(app, slug),
-      ),
+      connectedApps.some((app) => appMatchesSlug(app, slug)),
     ),
   }));
 }

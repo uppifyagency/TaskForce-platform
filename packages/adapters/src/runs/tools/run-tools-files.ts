@@ -1,8 +1,8 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   botMessageContext,
-  botMessageMaxHops,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
@@ -28,6 +28,7 @@ import {
 import type { RunContext } from "../assembly/run-context.js";
 import { persistMessageInTransaction, runLeaseFor } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
+import { readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { recordComputerAction } from "./run-tools-computer.js";
 
@@ -62,7 +63,7 @@ async function requestingChat(
   const { deps, run, bot } = ctx;
   if (run.trigger !== "bot_message") return undefined;
   let returnTo = ctx.source.peerMessage?.returnToMessageId;
-  for (let hop = 0; returnTo && hop < botMessageMaxHops(); hop++) {
+  for (let hop = 0; returnTo && hop < BOT_MESSAGE_MAX_HOPS; hop++) {
     const asked = await deps.prisma.message.findFirst({
       where: { id: returnTo, thread: { spaceId: run.spaceId } },
       select: { runId: true, thread: { select: { id: true, botId: true, groupId: true } } },
@@ -146,7 +147,13 @@ export const fileTools: ToolHandlers = {
     const { deps } = ctx;
     const { args } = call;
     const workspace = runWorkspace(ctx, call);
-    return readFileFromTool(deps.sandbox, workspace, args);
+    return readFileFromTool(
+      deps.sandbox,
+      workspace,
+      args,
+      (path, maxBytes) => readStoppedRunFile(ctx, path, maxBytes),
+      ctx.computer.modelSeesImages,
+    );
   },
   async write_file(ctx, call) {
     const { deps, bot, context } = ctx;
@@ -281,7 +288,12 @@ export async function saveWorkspaceFile(
   const { deps, run } = ctx;
   if (!deps.artifacts) throw new Error("artifact storage unavailable");
   return attachWorkspaceFileToThread(
-    { prisma: deps.prisma, artifacts: deps.artifacts, maxUploadSizeBytes: deps.maxUploadSizeBytes },
+    {
+      prisma: deps.prisma,
+      artifacts: deps.artifacts,
+      maxUploadSizeBytes: deps.maxUploadSizeBytes,
+      events: deps.events,
+    },
     {
       spaceId: run.spaceId,
       userId: run.userId,

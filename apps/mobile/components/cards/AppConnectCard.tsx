@@ -1,31 +1,40 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
-import { appConnectedInput, waitForConnection } from "@rakazo/core";
+import { appConnectedInput, appConnectLabel, waitForSignIn } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
-import { Linking, Text, View } from "react-native";
+import { AppState, Linking, Text, View } from "react-native";
 import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { appConnectPresentation } from "../../lib/cards/app-connect";
 import { native, useMobileTokens } from "../../lib/native/native";
+import { refreshRpcQueries } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { NativeActionButton } from "../native/native-action-button";
 
+/**
+ * In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does.
+ * `onConnectingChange` says when a connect starts and ends, so a list can keep the card meanwhile.
+ */
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
+  onConnected,
+  onConnectingChange,
   accessibilityActions,
   onAccessibilityAction,
 }: {
-  botId: string;
+  botId?: string;
   threadId?: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
+  onConnected?: () => void;
+  onConnectingChange?: (connecting: boolean) => void;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -42,11 +51,12 @@ export function AppConnectCard({
   useEffect(() => () => connectionAttempt.current?.abort(), []);
 
   async function authorize() {
-    if (readOnly || !threadId) return;
+    if (readOnly) return;
     connectionAttempt.current?.abort();
     const controller = new AbortController();
     connectionAttempt.current = controller;
     setBusy(true);
+    onConnectingChange?.(true);
     setError(null);
     try {
       const started = await rpc(
@@ -54,25 +64,39 @@ export function AppConnectCard({
         {
           connectorId: block.connectorId,
           provider: block.provider,
-          displayName: block.name,
+          displayName: appConnectLabel(block),
         },
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
       if (started.authorizationUrl) await Linking.openURL(started.authorizationUrl);
-      const result = await waitForConnection(
+      const result = await waitForSignIn(
         started.connectionId,
         (input) => rpc("connections/complete", input, { signal: controller.signal }),
-        { signal: controller.signal, attempts: 60 },
+        {
+          signal: controller.signal,
+          onSlow: () => setBusy(false),
+          whenBack: (read) => {
+            const subscription = AppState.addEventListener("change", (state) => {
+              if (state === "active") read();
+            });
+            return () => subscription.remove();
+          },
+        },
       );
-      if (result.status === "aborted") return;
       if (result.status === "connected") {
-        await rpc("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId));
+        // The sidebar shows connected apps; it reads them again now rather than on its next visit,
+        // keeping what it shows until the new answer arrives.
+        void refreshRpcQueries("connections/list");
+        if (botId && threadId)
+          await rpc(
+            "onboarding/appConnected",
+            appConnectedInput(botId, threadId, block, messageId),
+          );
         if (controller.signal.aborted) return;
         setLocalStatus("connected");
-        return;
+        onConnected?.();
       }
-      setError(t`Authorization timed out. Please try again.`);
     } catch (reason) {
       if (!controller.signal.aborted) {
         setError(errorText(reason, t`Could not authorize this app`));
@@ -81,6 +105,7 @@ export function AppConnectCard({
       if (connectionAttempt.current === controller) {
         connectionAttempt.current = null;
         setBusy(false);
+        onConnectingChange?.(false);
       }
     }
   }
@@ -107,11 +132,16 @@ export function AppConnectCard({
           >
             {view.title}
           </Text>
-          <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }} numberOfLines={1}>
-            {view.description}
-          </Text>
+          {view.description ? (
+            <Text
+              style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
+              numberOfLines={1}
+            >
+              {view.description}
+            </Text>
+          ) : null}
         </View>
-        {view.showAuthorize && !readOnly && threadId ? (
+        {view.showAuthorize && !readOnly ? (
           <NativeActionButton
             label={view.actionLabel}
             accessibilityLabel={t`Connect ${ph({ name: block.name })}`}

@@ -13,6 +13,7 @@ import type {
   AgentImportCreateInput,
   AgentImportErrorReason,
   AgentImportFile,
+  AgentImportLeftover,
   AgentImportMemoryDestination,
   AgentImportNeed,
   AgentImportPlan,
@@ -33,7 +34,9 @@ import {
 } from "@rakazo/contracts";
 import type { RoutineTriggersAvailable, SkillFiles } from "@rakazo/core";
 import {
+  agentImportLeftoverMessages,
   combineImportedInstructions,
+  looksLikeCredential,
   messagingProviderName,
   parseAgentImport,
   readAgentImportFolder,
@@ -49,6 +52,7 @@ import {
   isUniqueViolation,
   JsonColumnMismatchError,
   readJsonColumn,
+  recordFirstTurn,
   reportJsonColumnOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -181,6 +185,8 @@ async function takenNames(db: Reader, actor: Actor) {
 export type Built = {
   plan: AgentImportPlan;
   settings: (AgentImportSettings & { keyValues: Map<string, string> }) | null;
+  /** Leftovers as read, before the preview's skill names; absent when a plan has none. */
+  leftoverInputs?: Map<string, AgentImportLeftover>;
   routineInputs: Map<string, CreateRoutineInputType>;
   mcpConfigs: Map<string, ImportedMcpServer & { slug: string }>;
   connectedKeyIds: Set<string>;
@@ -224,7 +230,19 @@ async function buildPlan(
     model = { id: "model", title, provider, providerName, modelId, status };
   }
 
-  const skipped = [...plan.skipped, ...settings.skipped];
+  const found = [...plan.skipped, ...settings.skipped];
+  // An app to connect again is something the new bot can help with, so it goes to its chat.
+  const skipped = found.filter((entry) => entry.reason !== "reconnect");
+  const appLeftovers = found
+    .filter((entry) => entry.reason === "reconnect")
+    .map((entry, index) => ({
+      id: `leftover:app:${index}`,
+      title: entry.path
+        .replace(/^apps: /, "")
+        .replace(/\s+/g, " ")
+        .slice(0, 80),
+      content: "A connected app. Connect it again.",
+    }));
   const apiKeys: AgentImportPlan["apiKeys"] = [];
   for (const key of settings.apiKeys) {
     if (await services.hasModelConnection(actor, key.provider)) {
@@ -296,9 +314,31 @@ async function buildPlan(
     ];
   });
 
+  // Shown with the names its skills are saved under, as the chat will show it; the write
+  // renames the text as read, under the creation lock.
+  // A leftover has no box to tick, so one that looks like it holds a key is never handed to
+  // the chat: it is listed as not imported instead.
+  const handable = plan.leftovers.filter((item) => !item.containsKey);
+  for (const item of plan.leftovers) {
+    if (!item.containsKey) continue;
+    skipped.push({
+      path: `routines: ${looksLikeCredential(item.title) ? "Routine" : item.title}`,
+      reason: "contains_key",
+    });
+  }
+  const leftoverInputs = new Map([...handable, ...appLeftovers].map((item) => [item.id, item]));
+  const leftovers = [
+    ...handable.map((item) => ({
+      ...item,
+      content: renameRoutineSkillMentions(item.content, previewSkillNames),
+    })),
+    ...appLeftovers,
+  ];
+
   return {
-    plan: { ...plan, model, mcpServers, routines, apiKeys, skipped },
+    plan: { ...plan, model, mcpServers, routines, apiKeys, leftovers, skipped },
     settings,
+    leftoverInputs,
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
@@ -376,15 +416,20 @@ export type ImportedBotRequest = Pick<
   cards?: MessageBlock[];
   /** Runs first in the create's transaction. */
   beforeWrite?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** The hidden prompt of the bot's opening turn, recorded in the create's transaction. */
+  firstTurn?: string;
 };
 
-/** `created` is false when the key's earlier create is returned instead. */
+/**
+ * `created` is false when the key's earlier create is returned instead. `firstRunId` is the
+ * opening turn this create recorded, for the caller to wake.
+ */
 export async function writeImportedBot<PreparedKey>(
   services: AgentImportServices<PreparedKey>,
   actor: Actor,
   input: ImportedBotRequest,
   signal?: AbortSignal,
-): Promise<{ bot: Bot; created: boolean }> {
+): Promise<{ bot: Bot; created: boolean; firstRunId?: string }> {
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const { importKey, digest } = input;
   const already = async () => {
@@ -405,7 +450,8 @@ export async function writeImportedBot<PreparedKey>(
   };
   const retried = await already();
   if (retried) return { bot: retried, created: false };
-  const { plan, settings, routineInputs, mcpConfigs, connectedKeyIds } = await input.build();
+  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } =
+    await input.build();
   const instructions = combineImportedInstructions(
     selected(plan.instructions, input.selection.instructions),
   );
@@ -429,6 +475,9 @@ export async function writeImportedBot<PreparedKey>(
   );
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
+  );
+  const leftovers = selected(plan.leftovers, input.selection.leftovers ?? []).map(
+    (item) => leftoverInputs?.get(item.id) ?? item,
   );
   // A key whose provider was connected after the preview is still selected; skip it.
   if (new Set(input.selection.apiKeys).size !== input.selection.apiKeys.length) {
@@ -498,6 +547,7 @@ export async function writeImportedBot<PreparedKey>(
   const routineRows: Routine[] = [];
   const setup: AgentImportSetupItem[] = [];
   const added: { threadId: string; seq: number }[] = [];
+  let firstRunId: string | null = null;
   const announceAdded = async (
     tx: Prisma.TransactionClient,
     botId: string,
@@ -519,6 +569,7 @@ export async function writeImportedBot<PreparedKey>(
     for (const list of [record.mcpServers, credentials, routineRows, setup, added]) {
       list.length = 0;
     }
+    firstRunId = null;
     await input.beforeWrite?.(tx);
     for (const prepared of preparedKeys) {
       const credential = await services.writeModelKey(tx, actor, prepared);
@@ -680,6 +731,20 @@ export async function writeImportedBot<PreparedKey>(
       });
       await announceAdded(tx, botId, message, thread.id, checklist);
     }
+    // A leftover names a renamed skill as its created routines do.
+    const handedOver = leftovers.map((item) => ({
+      ...item,
+      content: renameRoutineSkillMentions(item.content, renamed),
+    }));
+    for (const text of handedOver.length ? agentImportLeftoverMessages(handedOver) : []) {
+      const blocks: MessageBlock[] = [{ kind: "text", text }];
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: thread.id,
+        role: "bot",
+        blocks,
+      });
+      await announceAdded(tx, botId, message, thread.id, blocks);
+    }
     await tx.agentImport.create({
       data: {
         ...owner,
@@ -690,6 +755,14 @@ export async function writeImportedBot<PreparedKey>(
         created: record as unknown as Prisma.InputJsonValue,
       },
     });
+    if (input.firstTurn) {
+      firstRunId = await recordFirstTurn(tx, {
+        ...owner,
+        botId,
+        threadId: thread.id,
+        prompt: input.firstTurn,
+      });
+    }
   };
   let bot: Bot;
   try {
@@ -732,7 +805,7 @@ export async function writeImportedBot<PreparedKey>(
       .announceRoutine(actor, { id: bot.id, thread }, row)
       .catch(settle("imported routine notice"));
   }
-  return { bot, created: true };
+  return { bot, created: true, ...(firstRunId ? { firstRunId } : {}) };
 }
 
 /** Only the actor's own rows are read; unknown ids are not done. */

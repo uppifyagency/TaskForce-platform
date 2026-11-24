@@ -6,6 +6,7 @@ import { appConnectCard, matchConnectedAppCatalog } from "@rakazo/core";
 import type { RoleDefinition } from "@rakazo/core/company";
 import {
   APP_CAPABILITY_SLUGS,
+  COMPANY_PROFILE_PATH,
   chiefInstructions,
   findRole,
   parseRoleId,
@@ -14,7 +15,7 @@ import {
 } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
-import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
+import { companyProfileDocument } from "./company-team.prompt.js";
 
 /** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
 const CHIEF_SPAWN_KEY = "onboarding:first";

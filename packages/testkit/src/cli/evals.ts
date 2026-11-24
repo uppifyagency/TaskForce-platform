@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy, AgentRunRequest } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import type { EvalCase } from "../evals/cases.js";
@@ -29,7 +29,7 @@ import { HISTORY_FIXTURE_VERSION, HISTORY_JUDGE_VERSION } from "../evals/history
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "../evals/history-observer.js";
 import { observeSyntheticHistory } from "../evals/history-observer.js";
 import type { EvalJudge, JudgeInput } from "../evals/judge.js";
-import { createEvalJudge } from "../evals/judge.js";
+import { createEvalJudge, judgeSettings } from "../evals/judge.js";
 import type { CacheDecisionMeasurement, EvalPricing, MeasuredCall } from "../evals/measurement.js";
 import { measureCalls, SpendBudget, validatePricing } from "../evals/measurement.js";
 import type { TrialResult } from "../evals/report.js";
@@ -43,7 +43,7 @@ import {
 } from "../evals/report.js";
 import { ROUTINE_MODE_SUITE } from "../evals/routine-mode.js";
 import type { CasePlan } from "../evals/run-store.js";
-import { judgeIdentity, RunStore } from "../evals/run-store.js";
+import { RunStore } from "../evals/run-store.js";
 import {
   APPS_EVAL_CASES,
   APPS_FIXTURE_VERSION,
@@ -104,7 +104,7 @@ import { TOOL_CHOICE_CASES } from "../evals/suites/tool-choice-cases.js";
 import type { ObservedToolCall, ObservedToolList } from "../evals/tool-calls.js";
 import type { DiagnosticWireObservation } from "../evals/wire-observer.js";
 import { diagnosticWireFetch } from "../evals/wire-observer.js";
-import { runApprovalSuite } from "./approval-eval.js";
+import { APPROVAL_OPTIONS, refuseApprovalOptions, runApprovalSuite } from "./approval-eval.js";
 import type { DisposablePostgres } from "./postgres.js";
 import { disposableDatabaseEnv, startPostgres } from "./postgres.js";
 
@@ -130,7 +130,7 @@ async function main() {
       "base-url": { type: "string" },
       "context-window": { type: "string" },
       "max-output-tokens": { type: "string" },
-      trials: { type: "string", default: "3" },
+      trials: { type: "string", default: "1" },
       case: { type: "string", multiple: true },
       "cases-file": { type: "string" },
       "timeout-ms": { type: "string", default: "180000" },
@@ -143,6 +143,7 @@ async function main() {
       /** Adds an existing report file to the store, without running anything. */
       import: { type: "string" },
       label: { type: "string" },
+      ...APPROVAL_OPTIONS,
     },
   });
   const storeDir = values.store ?? process.env.EVAL_RUN_STORE;
@@ -156,18 +157,17 @@ async function main() {
     return;
   }
   if (values.fresh && !store) throw new Error("--fresh only applies with --store");
-  if (values["cases-file"] && values.suite !== "tool-choice" && values.suite !== "recall")
-    throw new Error("--cases-file adds tool-choice or recall cases; use one of those suites");
-  const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
-  if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
-  if (values["reply-mode"] && values.suite === "approval")
-    throw new Error("--reply-mode sets the trial's bots; the approval suite has none");
+  refuseApprovalOptions(values);
   if (values.suite === "approval")
     return runApprovalSuite(values, {
       codeRevision: codeRevision(),
       workingDiffHash: workingDiffHash(),
       readConnection,
     });
+  if (values["cases-file"] && values.suite !== "tool-choice" && values.suite !== "recall")
+    throw new Error("--cases-file adds tool-choice, recall or approval cases only");
+  const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
+  if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
   const suites: Record<
     string,
     {
@@ -339,6 +339,7 @@ async function main() {
       provider: string;
       rubricVersion: string;
       pricing: EvalPricing;
+      settings: ReturnType<typeof judgeSettings>;
       calibration: Array<{ expected: boolean; pass: boolean; reason: string }>;
       modelCalls: number;
       costUsd: number | null;
@@ -489,11 +490,19 @@ async function main() {
         "A valid judge pricing file with explicit rates is required; no inference was scheduled",
       );
     }
+    const judgeModel = {
+      ...judgeConnection,
+      id: judgeConnection.modelId!,
+      allowPrivateEndpoint: true,
+      maxImagesPerPrompt: judgeConnection.maxImagesPerPrompt ?? undefined,
+      maxTokens: judgeConnection.maxTokens ?? 2048,
+    };
     report.judge = {
       model: judgeConnection.modelId!,
       provider: judgeConnection.provider,
       rubricVersion: suiteJudge.version,
       pricing: judgePricing,
+      settings: judgeSettings(judgeModel),
       calibration: [],
       modelCalls: 0,
       costUsd: null,
@@ -520,17 +529,7 @@ async function main() {
     const collect: NonNullable<AgentRunRequest["onUsage"]> = (usage) => {
       if (usage.callId) judgeCalls.set(usage.callId, { id: usage.callId, ...usage });
     };
-    const rawJudge = createEvalJudge(
-      runtime,
-      {
-        ...judgeConnection,
-        id: judgeConnection.modelId!,
-        allowPrivateEndpoint: true,
-        maxImagesPerPrompt: judgeConnection.maxImagesPerPrompt ?? undefined,
-        maxTokens: judgeConnection.maxTokens ?? 2048,
-      },
-      collect,
-    );
+    const rawJudge = createEvalJudge(runtime, judgeModel, collect);
     const judgeSecrets = [judgeConnection.apiKey ?? "", judgeConnection.baseUrl ?? ""];
     judge = async (input, signal) => {
       try {
@@ -777,7 +776,7 @@ async function main() {
                   trials: controls.trials,
                   strategy: planned.strategy!,
                   fingerprint,
-                  judge: judgeIdentity(report.judge),
+                  judge: report.judge,
                 })
               : { kind: "run" };
           plans.set(key, plan);
@@ -853,11 +852,7 @@ async function main() {
               const toolLists: ObservedToolList[] = [];
               const handles = await createApp({
                 runtime: observeToolCalls(observedRuntime, toolCallObservations, toolLists),
-                contextStrategy: planned.strategy as
-                  | "current"
-                  | "retrieval"
-                  | "snapshots"
-                  | "cache-aware",
+                contextStrategy: planned.strategy as AgentContextStrategy,
                 sandbox,
                 databaseUrl,
                 realtimeDatabaseUrl: databaseUrl,
@@ -881,6 +876,8 @@ async function main() {
                 // The operator runs evals against the model server they chose, often on loopback.
                 mcpAllowPrivateEndpoint: true,
                 emailEmulator: true,
+                // Purchase tools appear only for a case that connects a wallet.
+                paymentWalletProvider: "emulator",
                 pipedreamClientId: undefined,
                 pipedreamClientSecret: undefined,
                 pipedreamProjectId: undefined,

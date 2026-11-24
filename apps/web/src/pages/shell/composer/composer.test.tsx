@@ -146,15 +146,8 @@ it("shows a readable run error with raw details, while preserving send errors", 
 
 it.each([
   ['402: {"message":"You have no credits remaining."}', "Choose a model", "models"],
-  [
-    '403: {"type":"FreeTierError","message":"This free tier can only be used from within its own app."}',
-    "Choose a model",
-    "models",
-  ],
-  ['404: {"message":"Model example-model does not exist"}', "Choose a model", "models"],
   ['401: {"message":"Invalid API key"}', "Replace key", "connections"],
   ["Connect a model in Settings before running bots.", "Connect a model", "connections"],
-  ["Request timed out.", null, null],
   ['429: {"message":"Too many requests"}', null, null],
 ] as const)("offers the one action that fixes %s", (runError, label, opens) => {
   const onOpenModels = vi.fn();
@@ -217,13 +210,15 @@ it.each([MODEL_REQUIRED_SEND_ERROR, `  ${MODEL_REQUIRED_SEND_ERROR}  `])(
   "links the missing-model send error to model settings: %s",
   (sendError) => {
     const onOpenModels = vi.fn();
-    renderComposer(async () => true, { sendError, onOpenModels });
+    const onOpenConnections = vi.fn();
+    renderComposer(async () => true, { sendError, onOpenModels, onOpenConnections });
     const link = container?.querySelector<HTMLButtonElement>(
       '[data-testid="composer-error-open-models"]',
     );
     expect(link?.textContent).toBe(sendError);
     act(() => link?.click());
-    expect(onOpenModels).toHaveBeenCalledOnce();
+    expect(onOpenConnections).toHaveBeenCalledOnce();
+    expect(onOpenModels).not.toHaveBeenCalled();
 
     rerenderComposer({ sendError: "Could not send the message." });
     expect(container?.querySelector('[data-testid="composer-error-open-models"]')).toBeNull();

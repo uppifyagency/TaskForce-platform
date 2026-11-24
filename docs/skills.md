@@ -24,9 +24,11 @@ repository or folder URL, then **Preview** and **Add**. Adding a catalog install
 skills in one action.
 
 > [!NOTE]
-> Delera never runs a skill's scripts on its own server or on your machine. When a bot with its own
-> [computer](./computer.md) reads a skill, the skill's files are copied to a folder under `skills/` in
-> the bot's home, and the bot can run them there. Without a computer, the files are read as text.
+> Delera never runs a skill's scripts on its own server or on your machine, and adding a skill runs
+> nothing. Scripts are stored as text, from GitHub skills and plugins alike. When a bot whose
+> [computer](./computer.md) is sandboxed reads a skill that has a script, the skill's files are
+> copied to that skill's own folder under `skills/` in the bot's home, and the bot can choose to
+> run them there. Otherwise the files are read as text.
 
 ## Bots save skills too
 
@@ -38,7 +40,8 @@ was made in.
 
 Some tasks are easier to show than describe.
 
-1. Open the bot's computer with **Agent computer**.
+1. In the bot's chat, select its name in the header to open the bot panel. Under **Computer**,
+   choose **Open** on the preview (shown on hover or keyboard focus), or **Wake** if it is asleep.
 2. Choose **Teach a task** and describe the result you will demonstrate, such as "Export this week's
    list from the CRM and drop it in the shared folder".
 3. Choose **Start recording** and do the task on the bot's screen. The bot watches but does not act.

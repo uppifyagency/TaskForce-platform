@@ -1,13 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import {
   archiveBot,
-  checkpointAndStopComputer,
+  carriedBotModelPin,
   defaultVaultItemTitle,
-  endTeachingWithLease,
   forgetBotSecret,
   forgetPageShareSecrets,
   groupsRemovedByDeletingBot,
-  hasActiveComputerControl,
   importedLoginValue,
   isSecretAlreadySaved,
   LoginAlreadySavedError,
@@ -22,7 +20,7 @@ import {
   stopCancelledGroupRuns,
   storeBotSecret,
   storeBotWebhookKey,
-  toComputerRef,
+  switchBotComputer,
   VaultFullError,
   VaultItemRefusedError,
   VaultRetryError,
@@ -41,21 +39,22 @@ import type {
 } from "@rakazo/contracts";
 import {
   BotSecretAuth,
+  botInboundPath,
+  botInboundUrl,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
   vaultImportLogin,
   vaultImportOrigin,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   botProfileLabelsChanged,
   commitBotUpdate,
-  expireComputerExecutionLeases,
   IsolationError,
   isRecordNotFound,
-  recordComputerRunEnd,
+  recordFirstTurn,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
   settingsTarget,
@@ -80,6 +79,7 @@ import {
   claimBotEmailAddress,
 } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
+import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
@@ -278,6 +278,13 @@ function botSecretMetadataDto(
   };
 }
 
+export async function canStartFirstTurn(deps: RouterDeps, actor: Actor): Promise<boolean> {
+  // In the scripted test/eval runtime an automatic run would compete with the harness's next
+  // queued response.
+  if (deps.env.agentRuntime === "scripted") return false;
+  return !(await modelSetup(deps, actor)).needsModel;
+}
+
 /**
  * Creating a bot asks only for a name and a look, so one hidden-prompt turn greets the user and
  * asks what the bot is for. The executor limits the "created" trigger to that question and the
@@ -286,10 +293,7 @@ function botSecretMetadataDto(
 export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bot): Promise<void> {
   const threadId = bot.threadId;
   if (!threadId) return;
-  // In the scripted test/eval runtime an automatic run would compete with the harness's next
-  // queued response.
-  if (deps.env.agentRuntime === "scripted") return;
-  if ((await modelSetup(deps, actor)).needsModel) return;
+  if (!(await canStartFirstTurn(deps, actor))) return;
   const [user, space] = await Promise.all([
     deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
     deps.prisma.space.findUnique({
@@ -302,34 +306,19 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
     spaceName: space && !space.isDefault ? space.name.trim() || null : null,
     disabledBuiltinTools: bot.disabledBuiltinTools ?? [],
   });
-  const run = await deps.prisma.$transaction(async (tx) => {
-    // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    if (await tx.run.findFirst({ where: { botId: bot.id }, select: { id: true } })) return null;
-    const task = await tx.task.create({
-      data: {
+  // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
+  const runId = await deps.prisma.$transaction(
+    (tx) =>
+      recordFirstTurn(tx, {
         spaceId: actor.spaceId,
         botId: bot.id,
         threadId,
         userId: actor.userId,
         prompt,
-        status: "queued",
-      },
-    });
-    return tx.run.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        taskId: task.id,
-        userId: actor.userId,
-        status: "queued",
-        trigger: "created",
-      },
-      select: { id: true },
-    });
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (run) await wakeRun(deps.jobs, run.id);
+      }),
+    THREAD_LOCK_TRANSACTION_OPTIONS,
+  );
+  if (runId) await wakeRun(deps.jobs, runId);
 }
 
 export function botsRoutes(ctx: RouterContext) {
@@ -344,7 +333,7 @@ export function botsRoutes(ctx: RouterContext) {
       get: authed.bots.get.handler(async ({ context, input }) => {
         const found = (await repos.listBots(context.actor)).find((bot) => bot.id === input.botId);
         if (!found) throw new IsolationError();
-        return found;
+        return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
       }),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
@@ -368,11 +357,14 @@ export function botsRoutes(ctx: RouterContext) {
       templates: authed.bots.templates.handler(async ({ context }) =>
         listBotTemplates(agentImportServices, context.actor),
       ),
-      // Like an import, the bot starts inert: no intro run, and its routines are paused.
       createFromTemplate: authed.bots.createFromTemplate.handler(async ({ context, input }) =>
         createBotFromTemplate(
           agentImportServices,
           () => managedAppCatalog(deps.connectors, context.actor, "bots.createFromTemplate"),
+          {
+            allowed: () => canStartFirstTurn(deps, context.actor),
+            wake: (runId) => wakeRun(deps.jobs, runId),
+          },
           context.actor,
           input,
           context.signal,
@@ -390,9 +382,7 @@ export function botsRoutes(ctx: RouterContext) {
           avatarSet: resolveBotAvatarSet(source.avatarSet),
           avatarSetPinned: source.avatarSetPinned,
           computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
-          modelProvider: source.modelProvider,
-          modelId: source.modelId,
-          thinkingLevel: source.thinkingLevel,
+          ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,
         });
@@ -534,75 +524,18 @@ export function botsRoutes(ctx: RouterContext) {
         return (await repos.listBots(context.actor)).find((bot) => bot.id === input.botId)!;
       }),
       setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        if (!bot.computer) throw new IsolationError();
-        const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
-        if (currentMode === input.mode) {
-          return repos.setBotComputer(context.actor, bot.id, input.mode);
-        }
-        const claimed = await deps.prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computerId} FOR UPDATE`;
-          return tx.bot.updateMany({
-            where: { id: bot.id, computerSwitching: false, computer: { maintenanceId: null } },
-            data: { computerSwitching: true },
-          });
-        });
-        if (claimed.count !== 1) throw new ORPCError("CONFLICT");
-        try {
-          const active = await deps.prisma.run.findFirst({
-            where: {
-              botId: bot.id,
-              status: { in: [...ACTIVE_RUN_STATUSES] },
-              ...computerUsingRuns(),
-            },
-            select: { id: true },
-          });
-          if (active) {
-            throw new ORPCError("BAD_REQUEST", { message: "Stop the bot first" });
-          }
-          if (bot.computer.controlBotId === bot.id && hasActiveComputerControl(bot.computer)) {
-            throw new ORPCError("BAD_REQUEST", { message: "Release the computer first" });
-          }
-          if (bot.computer.scope === "dedicated" && bot.computer.providerRef) {
-            const ctx = computerContext(context.actor, bot.id, "computer.switch");
-            const ref = toComputerRef(bot.computer);
-            if (bot.computer.state === "running") {
-              await checkpointAndStopComputer(deps, bot.computer, ref, ctx);
-            }
-            await expireComputerExecutionLeases(deps.prisma, {
-              computerId: bot.computer.id,
-              botId: bot.id,
-            });
-            await deps.prisma.computer.update({
-              where: { id: bot.computer.id },
-              data: {
-                state: "stopped",
-                controlHolder: "none",
-                controlLeaseId: null,
-                controlUserId: null,
-                controlLeaseExpiresAt: null,
-                controlBotId: null,
-              },
-            });
-            await recordComputerRunEnd(deps.prisma, bot.computer, "stopped");
-            await endTeachingWithLease(deps, context.actor.spaceId, bot.computer.controlLeaseId);
-          }
-          const updated = await repos.setBotComputer(context.actor, bot.id, input.mode);
+        const { bot, switched } = await switchBotComputer(
+          { ...deps, repos },
+          context.actor,
+          input.botId,
+          input.mode,
+        );
+        if (switched)
           deps.analytics?.capture(context.actor.userId, {
             name: "bot_setting_changed",
             setting: "computer",
           });
-          return updated;
-        } catch (error) {
-          // Removing the bot mid-switch also deletes its dedicated computer.
-          if (isRecordNotFound(error)) throw new ClientError("NOT_FOUND", "Not Found");
-          throw error;
-        } finally {
-          await deps.prisma.bot.updateMany({
-            where: { id: bot.id },
-            data: { computerSwitching: false },
-          });
-        }
+        return bot;
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
@@ -623,7 +556,11 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
-        if (!bot.archivedAt) return { ok: true as const };
+        if (!bot.archivedAt) {
+          // Finishes a restore that brought the bot back but stopped before its routines.
+          await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
+          return { ok: true as const };
+        }
         if (bot.computer) {
           // The limit is the computer's owner's: a shared Team Computer is the space owner's.
           await restoreBotUnderComputerQuota(deps.prisma, {
@@ -634,6 +571,7 @@ export function botsRoutes(ctx: RouterContext) {
         } else {
           await deps.prisma.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
         }
+        await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {
@@ -679,7 +617,7 @@ export function botsRoutes(ctx: RouterContext) {
         if (!plaintext) throw new ClientError("NOT_FOUND", "Not Found");
         return {
           secret: plaintext,
-          path: `/api/v1/bots/${bot.id}/webhook`,
+          path: botInboundPath(bot.id, "webhook"),
           webhookConfigured: true as const,
         };
       }),
@@ -716,7 +654,8 @@ export function botsRoutes(ctx: RouterContext) {
           spaceId: context.actor.spaceId,
           metadata: { procedure: "bots.revealWebhookSecret", kind: "webhook", botId: bot.id },
         });
-        return { secret };
+        const origin = deps.env.publishedInboundOrigin;
+        return origin ? { secret, url: botInboundUrl(origin, bot.id, "webhook") } : { secret };
       }),
     },
     groups: {
@@ -770,6 +709,16 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restore: authed.groups.restore.handler(async ({ context, input }) => {
         await groupRepos.restoreGroup(context.actor, input.groupId);
+        // Its archived bots came back with it, and so do the routines archiving them turned off.
+        const members = await deps.prisma.chatGroupMember.findMany({
+          where: { groupId: input.groupId, group: { spaceId: context.actor.spaceId } },
+          select: { botId: true },
+        });
+        await resumeRoutinesAfterRestore(
+          deps,
+          context.actor.userId,
+          members.map((member) => member.botId),
+        );
         return { ok: true as const };
       }),
       remove: authed.groups.remove.handler(async ({ context, input }) => {
