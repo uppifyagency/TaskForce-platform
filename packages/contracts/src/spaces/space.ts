@@ -149,5 +149,6 @@ export const SpaceChangeKind = z.enum([
   "company",
   "pages",
   "nativeCalendar",
+  "preferences",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
