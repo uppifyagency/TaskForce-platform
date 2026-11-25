@@ -1,9 +1,9 @@
-import { bestEffort } from "@rakazo/logging";
-import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
-import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { redactSecrets } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
+import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
+import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   desktopGuardApplies,
   desktopProtectionGuardMessage,
@@ -40,9 +40,9 @@ import {
   scheduleTimingArgs,
   updateScheduleFromTool,
 } from "../../tools/schedule-tools.js";
+import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
 import { writeSkillFiles } from "../../tools/skill-files.js";
 import type { PlaceSkillFiles } from "../../tools/skill-tools.js";
-import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
 import {
   skillCreateFromTool,
   skillDeleteFromTool,

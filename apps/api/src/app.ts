@@ -1,28 +1,18 @@
 import { createHmac } from "node:crypto";
 import type {
-  AgentContextStrategy,
   AgentRuntime,
   BillingProvider,
-  BrowserProvider,
-  ConnectorProvider,
   JobPublisher,
-  ManagedConnectorProvider,
   MessagingSurface,
   NotificationProvider,
-  RealtimeFanout,
   SandboxProvider,
   TransactionalEmailProvider,
-  WebProvider,
 } from "@rakazo/adapter-kit";
 import type {
   ComposioProvider,
   ConnectorRegistry,
   createRunExecutor,
-  PluginRepoFetcher,
-  PluginTextReader,
-  RemoteConnectorDependencies,
   RunRuntimeEnv,
-  UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
   BillingEmulator,
@@ -88,7 +78,6 @@ import {
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
-import type { Logger } from "@rakazo/logging";
 import {
   bestEffort,
   createServiceLogger,
@@ -105,6 +94,7 @@ import { mountAccountExportRoute } from "./account/account-export.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
 import { mountAuditExportRoute } from "./account/audit-export.js";
 import { managedAppCatalog } from "./account/onboarding.js";
+import type { CreateAppOverrides } from "./app-overrides.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -131,7 +121,7 @@ import { mountEmailInboundRoute } from "./email/email-inbound.js";
 import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
 import { marketingEmailRoutes, sendWelcomeEmail } from "./email/marketing-email.js";
 import { sendReferralEmails } from "./email/referral-email.js";
-import type { AppEnv } from "./env.js";
+
 import { loadEnv, withEnvOverrides } from "./env.js";
 import { mountAppAssociation } from "./http/app-association.js";
 import {
@@ -198,35 +188,6 @@ export interface AppHandles {
 export function createApp(overrides: CreateAppOverrides = {}): Promise<AppHandles> {
   return runAsSystem("api startup and background work", () => buildApp(overrides));
 }
-
-type CreateAppOverrides = Partial<AppEnv> & {
-  prisma?: PrismaClient;
-  realtime?: RealtimeFanout;
-  sandbox?: SandboxProvider;
-  composio?: ComposioProvider;
-  /** Test-only connector providers registered beside the configured ones. */
-  connectors?: ConnectorProvider[];
-  pipedream?: ManagedConnectorProvider;
-  messaging?: MessagingSurface;
-  email?: TransactionalEmailProvider;
-  notifications?: NotificationProvider;
-  billing?: BillingProvider;
-  remoteConnectors?: RemoteConnectorDependencies;
-  pluginRepoFetcher?: PluginRepoFetcher;
-  pluginMarketplaceRead?: PluginTextReader;
-  modelConnectionFetch?: typeof fetch;
-  logger?: Logger;
-  runtime?: AgentRuntime;
-  contextStrategy?: AgentContextStrategy;
-  /** Test-only stand-in for desktops connected to this server. */
-  userDevices?: UserDeviceGateway;
-  /** Test-only present moment the agent is told. */
-  now?: () => Date;
-  /** Test-only web search and fetch. */
-  web?: WebProvider;
-  /** Test-only page browser. */
-  browser?: BrowserProvider;
-};
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const {

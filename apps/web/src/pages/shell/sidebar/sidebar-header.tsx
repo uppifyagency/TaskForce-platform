@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { Bell, PanelLeftClose, PanelLeft, Plus, Search } from "lucide-react";
+import { Bell, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
 import { BrandLockup } from "../../../components/BrandLockup";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";

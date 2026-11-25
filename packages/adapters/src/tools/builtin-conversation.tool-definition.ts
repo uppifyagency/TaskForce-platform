@@ -5,8 +5,8 @@ import {
   botSecretDestinationSchema,
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
-  PAGE_SLOTS,
   MEMORY_INDEX_PATH,
+  PAGE_SLOTS,
   SecretAskPurpose,
   SecretHttpRequest,
 } from "@rakazo/contracts";
