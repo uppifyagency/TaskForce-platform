@@ -943,7 +943,13 @@ export async function runTrial(
             select: { kind: true, request: true },
           })
         : null;
+      // A template's opening question and the user's answer can share a run.
+      // Only messages after the submitted brief belong to this assignment.
+      const turnStart = scenario.templateId
+        ? snap.messages.findLastIndex((m) => m.runId === runId && m.role === "user") + 1
+        : 0;
       lastText = snap.messages
+        .slice(turnStart)
         .filter((m) => m.role === "bot" && m.runId === runId)
         .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => b.text ?? ""))
         .join("\n");
