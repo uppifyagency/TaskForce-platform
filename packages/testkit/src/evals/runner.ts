@@ -7,7 +7,13 @@ import {
   MessagingTeamChatEmulator,
   messageBot,
 } from "@rakazo/adapters";
-import type { MessageBlock, ModelConnectInput, ReplyMode, RunStatus } from "@rakazo/contracts";
+import type {
+  BotTemplateListing,
+  MessageBlock,
+  ModelConnectInput,
+  ReplyMode,
+  RunStatus,
+} from "@rakazo/contracts";
 import { encodeLoginSecret } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -275,13 +281,26 @@ export async function runTrial(
           provider,
           displayName: provider,
         });
-      const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
-        name: "Assistant",
-        title: "",
-        description: scenario.group?.roles?.Assistant ?? "",
-        instructions: scenario.group?.instructions?.Assistant ?? "",
-        notifyOnFinish: wakesRoutines(scenario),
-      });
+      let bot: { id: string };
+      if (scenario.templateId) {
+        const templates = await rpc<BotTemplateListing[]>(app, cookie, "bots/templates");
+        const template = templates.find((item) => item.id === scenario.templateId);
+        if (!template) throw new EvalFailure("harness", "Requested bot template unavailable");
+        const created = await rpc<{ bot: { id: string } }>(app, cookie, "bots/createFromTemplate", {
+          templateId: template.id,
+          version: template.version,
+        });
+        bot = created.bot;
+        result.artifacts["template-version"] = String(template.version);
+      } else {
+        bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+          name: "Assistant",
+          title: "",
+          description: scenario.group?.roles?.Assistant ?? "",
+          instructions: scenario.group?.instructions?.Assistant ?? "",
+          notifyOnFinish: wakesRoutines(scenario),
+        });
+      }
       botId = bot.id;
       const persistedBot = await prisma.bot.findUniqueOrThrow({
         where: { id: botId },
@@ -289,7 +308,11 @@ export async function runTrial(
       });
       // Register before discard so a timeout still reaches cleanupActors.
       actors.push({ botId, cookie, ...persistedBot });
-      await discardBotIntroRun(trial, cookie, botId);
+      if (scenario.templateId) {
+        if (!trial.awaitIdle)
+          throw new EvalFailure("harness", "Template intro needs an idle queue");
+        await withinDeadline(trial.awaitIdle(), deadline);
+      } else await discardBotIntroRun(trial, cookie, botId);
       await rpc(app, cookie, "bots/update", {
         botId,
         ...botModel,
@@ -725,6 +748,8 @@ export async function runTrial(
       let runId: string;
       let scheduled: RoutineEvidence["scheduled"];
       if ("ask" in step) {
+        if (scenario.templateId)
+          result.artifacts[`turn-${stepIndex + 1}-input`] = redact(step.ask, secrets);
         const sent = await rpc<{ runId: string }>(
           app,
           cookie,
@@ -1010,7 +1035,13 @@ export async function runTrial(
             select: { kind: true, request: true },
           })
         : null;
+      // A template's opening question and the user's answer can share a run.
+      // Only messages after the submitted brief belong to this assignment.
+      const turnStart = scenario.templateId
+        ? snap.messages.findLastIndex((m) => m.runId === runId && m.role === "user") + 1
+        : 0;
       lastText = snap.messages
+        .slice(turnStart)
         .filter((m) => m.role === "bot" && m.runId === runId)
         .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => b.text ?? ""))
         .join("\n");
@@ -1032,6 +1063,9 @@ export async function runTrial(
         lastText = [lastText, clarification].filter(Boolean).join("\n");
       }
       replies.push(lastText);
+      if (scenario.templateId && "ask" in step) {
+        result.artifacts[`turn-${stepIndex + 1}-response`] = redact(lastText, secrets);
+      }
       if (unaddressedMessageId && group) {
         // Handoffs start more runs after the first one ends; wait until every member is done.
         const memberBotIds = [botId, ...group.memberIds.values()];
@@ -1324,6 +1358,7 @@ export async function runTrial(
     result.criteria = scenario.grade(evidence);
     result.artifacts = Object.fromEntries(
       Object.entries({
+        ...result.artifacts,
         ...files,
         "final-response": lastText,
         ...(delegation ? { delegation: JSON.stringify(delegation) } : {}),
