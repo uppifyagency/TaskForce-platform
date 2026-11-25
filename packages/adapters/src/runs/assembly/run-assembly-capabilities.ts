@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { disabledBuiltinToolSet, modelRoleConnectionId } from "@rakazo/contracts";
+import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -29,6 +29,7 @@ import { resolveComputerRunModel } from "../../computers/computer-model-settings
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { teamWorkspaceInstruction } from "../../computers/screens/computer-support.prompt.js";
+import type { RunMediaSources } from "../../media/media-sources.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import { selectConfiguredModel } from "../../models/model-roles.js";
@@ -93,7 +94,6 @@ import {
 } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
-import { verbatimMcpServersForRun } from "./run-verbatim-mcp.js";
 
 /** Undefined when the run cannot start its model: it was failed instead of starting a turn. */
 export async function startTurnModel(
@@ -478,8 +478,7 @@ export async function resolveRunCapabilities(
     provider: runModelProvider,
     id: runModelId,
     ...(credential ? { connectionId: credential.id } : {}),
-    ...resolvedModelRunFields(resolved),
-    thinkingLevel: thinkingLevel ?? null,
+    ...resolvedModelRunFields(resolved, thinkingLevel),
   };
   // Saved identities win on resume, including when the setting was cleared meanwhile.
   const computerModel =
@@ -640,9 +639,10 @@ export async function selectRunTools(
     turnContext: TurnContext;
     capabilities: RunCapabilities;
     meetingTranscriptsAvailable?: boolean;
+    media: RunMediaSources;
   },
 ) {
-  const { contextStrategy, mediaGeneration, paidServices } = services;
+  const { contextStrategy, paidServices } = services;
   const { deps, run, runId } = hold;
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
@@ -739,8 +739,8 @@ export async function selectRunTools(
       semanticMemoryEnabled,
       semanticMemoryForgets: Boolean(semanticMemory?.forget),
       semanticMemoryReflects: Boolean(semanticMemory?.reflect),
-      mediaImagesEnabled: Boolean(deps.artifacts && mediaGeneration?.capabilities.images),
-      mediaVideoEnabled: Boolean(deps.artifacts && mediaGeneration?.capabilities.video),
+      mediaImagesEnabled: Boolean(deps.artifacts && parts.media.image),
+      mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
       cloudAgentEnabled: Boolean(cloudAgent),
       cloudAgentCleanupEnabled,
@@ -935,49 +935,3 @@ export async function loadComputerInstructions(
 }
 
 export type ComputerInstructions = Awaited<ReturnType<typeof loadComputerInstructions>>;
-
-export async function loadModelFallbacks(
-  hold: RunHold,
-  parts: { records: RunRecords; model: StartedTurnModel; capabilities: RunCapabilities },
-) {
-  const { deps, run } = hold;
-  const { bot } = parts.records;
-  const { backups, runModelId, runModelProvider } = parts.model;
-  const { mainRunModel } = parts.capabilities;
-  const verbatimMcpServers = await verbatimMcpServersForRun(deps.prisma, {
-    botId: bot.id,
-    spaceId: run.spaceId,
-    userId: run.userId,
-  });
-  // The running model is not its own backup, unless another account serves it.
-  const fallbackModels = (await backups.load()).filter(
-    (candidate) =>
-      !backups.unavailable.has(candidate) &&
-      (candidate.provider !== runModelProvider ||
-        candidate.modelId !== runModelId ||
-        (modelRoleConnectionId(candidate) !== undefined &&
-          modelRoleConnectionId(candidate) !== mainRunModel.connectionId)),
-  );
-  const fallbackKey = (provider: string, modelId: string, credentialId?: string | null) =>
-    JSON.stringify([provider, modelId, credentialId ?? null]);
-  const fallbackModelKeys = new Set(
-    fallbackModels.map((candidate) =>
-      fallbackKey(candidate.provider, candidate.modelId, modelRoleConnectionId(candidate)),
-    ),
-  );
-  const fallbackModelIds = new Set(
-    fallbackModels.map((candidate) => fallbackKey(candidate.provider, candidate.modelId)),
-  );
-  // Provider kind and model id only: custom endpoints are identified by kind, never host.
-  const activeModel = { "model.provider": runModelProvider, "model.id": runModelId };
-  return {
-    verbatimMcpServers,
-    fallbackModels,
-    fallbackKey,
-    fallbackModelKeys,
-    fallbackModelIds,
-    activeModel,
-  };
-}
-
-export type ModelFallbacks = Awaited<ReturnType<typeof loadModelFallbacks>>;

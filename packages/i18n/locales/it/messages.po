@@ -136,6 +136,12 @@ msgstr "{0} MB"
 msgid "{0} occurrences"
 msgstr "{0} occorrenze"
 
+#. placeholder {0}: usd(media.leftCents / 100)
+#. placeholder {1}: usd(media.limitCents / 100)
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "{0} of {1} left"
+msgstr "{0} di {1} rimasti"
+
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "{0} rollup hours"
@@ -411,6 +417,10 @@ msgstr "{label}, sotto"
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{label}, empty"
 msgstr "{label}, vuoto"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "{left} of {limit} left"
+msgstr "{left} di {limit} rimasti"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "{moved, plural, one {# bot now uses the space default.} other {# bots now use the space default.}}"
@@ -1562,8 +1572,8 @@ msgstr "Un altro assistente"
 msgid "Another bot"
 msgstr "Un altro bot"
 
-#: apps/mobile/components/calls/IncomingCall.tsx
-#: apps/mobile/lib/calls/incoming-calls.ts
+#: apps/web/src/components/call/IncomingCall.tsx
+msgctxt "incoming call"
 msgid "Answer"
 msgstr "Rispondi"
 
@@ -1977,6 +1987,10 @@ msgstr "Bearer"
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Bearer token"
 msgstr "Token Bearer"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "Bearer token (optional)"
+msgstr "Token bearer (facoltativo)"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -2412,6 +2426,11 @@ msgstr "Carte"
 msgid "Category"
 msgstr "Categoria"
 
+#. placeholder {0}: titles[role]
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Change {0}"
+msgstr "Modifica {0}"
+
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Change {name}"
 msgstr "Modifica {name}"
@@ -2799,11 +2818,8 @@ msgstr "Agente cloud"
 msgid "Cloud computers"
 msgstr "Computer in cloud"
 
-#: apps/mobile/app/sign-in.tsx
-#: apps/mobile/components/thread/ask-block.tsx
-#: apps/mobile/components/vault/confirm-identity.tsx
-#: apps/web/src/components/account/ConfirmIdentityDialog.tsx
-#: apps/web/src/components/messages/SecretAskCard.tsx
+#: apps/web/src/pages/auth/Auth.tsx
+msgctxt "email sign-in"
 msgid "Code"
 msgstr "Codice"
 
@@ -4436,6 +4452,10 @@ msgstr "Impossibile avviare l'accesso"
 msgid "Could not start teaching"
 msgstr "Impossibile avviare l'insegnamento"
 
+#: apps/mobile/lib/thread/thread-voice.ts
+msgid "Could not start the call"
+msgstr "Impossibile avviare la chiamata"
+
 #: apps/mobile/components/cards/AskActions.tsx
 msgid "Could not submit answer"
 msgstr "Impossibile inviare la risposta"
@@ -5460,18 +5480,9 @@ msgstr "Modifica profilo"
 msgid "Edit routine"
 msgstr "Modifica routine"
 
-#: apps/mobile/app/(settings)/organization-members.tsx
-#: apps/mobile/app/bot-profile.tsx
-#: apps/mobile/app/sign-in.tsx
-#: apps/mobile/app/space-members.tsx
-#: apps/mobile/components/vault/vault-item-editor.tsx
-#: apps/mobile/components/vault/vault-item-sheet.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
-#: apps/web/src/components/spaces/SpaceMembersSettings.tsx
-#: apps/web/src/components/vault/VaultItemDetail.tsx
-#: apps/web/src/components/vault/VaultItemEditor.tsx
-#: apps/web/src/pages/auth/AdminAccessPage.tsx
-#: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgctxt "routine trigger"
 msgid "Email"
 msgstr "Email"
 
@@ -6342,9 +6353,19 @@ msgstr "L'input di immagini non è configurato per questo modello."
 msgid "Image input is not configured for this model."
 msgstr "L'input di immagini non è configurato per questo modello."
 
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Image model"
+msgstr "Modello per immagini"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Image upload area"
 msgstr "Area di caricamento immagini"
+
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/components/billing/PlanUsage.tsx
+msgid "Images and video"
+msgstr "Immagini e video"
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
@@ -6389,6 +6410,10 @@ msgstr "In riunione"
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "In this bot"
 msgstr "In questo bot"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "In use"
+msgstr "In uso"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "In your browser, sign in and paste this code when asked. Then return to Rakazo."
@@ -7656,6 +7681,10 @@ msgstr "Nuovo"
 msgid "New API key"
 msgstr "Nuova chiave API"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "New bearer token"
+msgstr "Nuovo token bearer"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/mobile/lib/inbox/create-chooser.ts
@@ -7690,6 +7719,10 @@ msgstr "Nuovo gruppo"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "New group chat"
 msgstr "Nuova chat di gruppo"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "New header value"
+msgstr "Nuovo valore dell’intestazione"
 
 #: apps/mobile/app/(settings)/vault.tsx
 msgid "New item"
@@ -8103,6 +8136,10 @@ msgstr "Non ora"
 msgid "Not on an HTTPS site"
 msgstr "Non è un sito HTTPS"
 
+#: apps/web/src/pages/plugins/source-form.tsx
+msgid "Not reviewed by Rakazo. Only add it if you trust this address."
+msgstr "Delera non ha verificato questo server. Aggiungilo solo se ritieni affidabile questo indirizzo."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Not saved"
@@ -8183,6 +8220,10 @@ msgstr "OAuth"
 msgid "OAuth authorization was cancelled."
 msgstr "Autorizzazione OAuth annullata."
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "OAuth client"
+msgstr "Client OAuth"
+
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "OAuth client ID (optional)"
 msgstr "ID client OAuth (facoltativo)"
@@ -8194,6 +8235,10 @@ msgstr "Segreto client OAuth (facoltativo)"
 #: apps/web/src/pages/integrations/McpOAuthCallback.tsx
 msgid "OAuth connection failed"
 msgstr "Connessione OAuth non riuscita"
+
+#: packages/i18n/src/thinking-level.ts
+msgid "Off"
+msgstr "Disattivato"
 
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -8963,6 +9008,10 @@ msgstr "Messaggio del fornitore"
 #: apps/web/src/pages/model-settings/providers-section.tsx
 msgid "Providers"
 msgstr "Fornitori"
+
+#: apps/web/src/pages/plugins/plugin-browse.tsx
+msgid "Public MCP directory"
+msgstr "Directory MCP pubblica"
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Public servers need https://. HTTP only works on your local network."
@@ -11194,11 +11243,6 @@ msgstr "Sostieni Rakazo"
 msgid "Supports images"
 msgstr "Supporta immagini"
 
-#: apps/mobile/app/(settings)/model-settings.tsx
-#: apps/web/src/pages/model-settings/model-settings-panel.tsx
-msgid "Supports thinking"
-msgstr "Supporta ragionamento"
-
 #. Switches the account's timezone to this device's
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/components/settings/space-bots-model.tsx
@@ -12025,6 +12069,10 @@ msgstr "URL del server di trascrizione"
 msgid "Transcription vocabulary"
 msgstr "Vocabolario di trascrizione"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "Transport"
+msgstr "Trasporto"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 msgid "Treat like a person"
@@ -12565,6 +12613,11 @@ msgstr "Versione"
 #: apps/mobile/app/artifact.tsx
 msgid "Versions"
 msgstr "Versioni"
+
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
+msgid "Video model"
+msgstr "Modello per video"
 
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx

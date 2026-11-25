@@ -161,22 +161,6 @@ export function withInstanceThemeLink(html: string): string {
   );
 }
 
-/**
- * The built page with the theme linked, for `vite preview`. Runs after Vite's SPA fallback has
- * rewritten the request to `/index.html`, so it answers exactly the requests that get the app.
- */
-export function instanceThemeIndexMiddleware(outDir: string) {
-  const html = withInstanceThemeLink(readFileSync(path.join(outDir, "index.html"), "utf8"));
-  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    if (req.url?.split("?", 1)[0] !== "/index.html" || req.headers["sec-fetch-dest"] === "script") {
-      return next();
-    }
-    res.setHeader("content-type", "text/html; charset=utf-8");
-    res.setHeader("cache-control", "no-cache");
-    res.end(req.method === "HEAD" ? undefined : html);
-  };
-}
-
 /** A symlink in the theme folder must not reach outside it either. */
 function readThemeFile(themeFile: string, file: string): Buffer {
   const themeDir = realpathSync(path.dirname(path.resolve(themeFile)));
