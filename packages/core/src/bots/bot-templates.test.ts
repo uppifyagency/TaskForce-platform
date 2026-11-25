@@ -18,11 +18,57 @@ describe("bot templates", () => {
     expect(findBotTemplate("missing")).toBeUndefined();
   });
 
+  it("budgets public knowledge in UTF-8 across documents", () => {
+    const note = { slug: "guide", content: "é".repeat(2047) };
+    const template = {
+      ...BOT_TEMPLATES[0],
+      publicKnowledge: [note, { slug: "terms", content: "é" }],
+    };
+    expect(BotTemplateSchema.safeParse(template).success).toBe(true);
+    expect(
+      BotTemplateSchema.safeParse({
+        ...template,
+        publicKnowledge: [note, { slug: "terms", content: "é!" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("refuses colliding knowledge paths", () => {
+    const template = BOT_TEMPLATES[0];
+    const note = { slug: "guide", content: "Example." };
+    expect(
+      BotTemplateSchema.safeParse({ ...template, publicKnowledge: [note, note] }).success,
+    ).toBe(false);
+  });
+
+  it("refuses case-insensitive skill name collisions", () => {
+    const references = [
+      { name: "Edit", use: "While drafting." },
+      { name: "edit", use: "When reviewing." },
+    ];
+    expect(BotTemplateSchema.safeParse({ ...BOT_TEMPLATES[0], skills: references }).success).toBe(
+      false,
+    );
+  });
+
+  it("budgets the skill summaries while leaving full procedures on demand", () => {
+    const skill = { name: "Edit", description: "é".repeat(1000), body: "x".repeat(20_000) };
+    const skills = [skill, { ...skill, name: "Review" }];
+    expect(BotTemplateSchema.safeParse({ ...BOT_TEMPLATES[0], skills }).success).toBe(true);
+    expect(
+      BotTemplateSchema.safeParse({
+        ...BOT_TEMPLATES[0],
+        skills: [...skills, { ...skill, name: "Proof" }],
+      }).success,
+    ).toBe(false);
+  });
+
   it("carry nothing shaped like a credential", () => {
     for (const template of BOT_TEMPLATES) {
       const texts = [
         template.sample,
         template.instructions,
+        ...(template.publicKnowledge ?? []).map((entry) => entry.content),
         ...template.skills.flatMap((skill) =>
           isInlineTemplateSkill(skill) ? [skill.description, skill.body] : [skill.use],
         ),
@@ -32,13 +78,13 @@ describe("bot templates", () => {
     }
   });
 
-  it("mention only their own skills, and every skill they write is used by a routine", () => {
+  it("mention only their own inline skills in routines", () => {
     for (const template of BOT_TEMPLATES) {
       const names = template.skills.filter(isInlineTemplateSkill).map((skill) => skill.name);
       const mentioned = template.routines.flatMap((routine) =>
         extractRoutineSkillMentions(routine.prompt),
       );
-      expect(new Set(mentioned)).toEqual(new Set(names));
+      expect(names).toEqual(expect.arrayContaining(mentioned));
     }
   });
 

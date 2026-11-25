@@ -187,6 +187,8 @@ export type Built = {
   settings: (AgentImportSettings & { keyValues: Map<string, string> }) | null;
   /** Leftovers as read, before the preview's skill names; absent when a plan has none. */
   leftoverInputs?: Map<string, AgentImportLeftover>;
+  /** Template skills already available, including role references and unchanged Space skills. */
+  referencedSkillNames?: Map<string, string>;
   routineInputs: Map<string, CreateRoutineInputType>;
   mcpConfigs: Map<string, ImportedMcpServer & { slug: string }>;
   connectedKeyIds: Set<string>;
@@ -450,8 +452,15 @@ export async function writeImportedBot<PreparedKey>(
   };
   const retried = await already();
   if (retried) return { bot: retried, created: false };
-  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } =
-    await input.build();
+  const {
+    plan,
+    settings,
+    leftoverInputs,
+    referencedSkillNames,
+    routineInputs,
+    mcpConfigs,
+    connectedKeyIds,
+  } = await input.build();
   const instructions = combineImportedInstructions(
     selected(plan.instructions, input.selection.instructions),
   );
@@ -689,6 +698,7 @@ export async function writeImportedBot<PreparedKey>(
     const originalNames = new Map(plan.skills.map((item) => [item.id, item.title]));
     const renamed = new Map<string, string>([
       ...taken.skillNames.map((name): [string, string] => [name, name]),
+      ...(referencedSkillNames ?? []),
       ...resolved.skills.flatMap((item): [string, string][] => {
         const from = originalNames.get(item.id);
         return from ? [[from, skillIds.includes(item.id) ? item.name : from]] : [];
