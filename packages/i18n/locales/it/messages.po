@@ -6479,6 +6479,10 @@ msgstr "Ricevi una notifica quando questo bot finisce o richiede un input"
 msgid "Get permission to record and share the transcript with this Space."
 msgstr "Chiedi il permesso di registrare e condividere la trascrizione con questo spazio."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Get the mobile app"
+msgstr "Scarica l'app mobile"
+
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -7608,15 +7612,15 @@ msgstr "Segna come non letto"
 msgid "Markdown table"
 msgstr "Tabella Markdown"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/plugin-catalog.ts
+msgid "Marketing"
+msgstr "Marketing"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/marketing/Marketing.tsx
-msgid "Marketing"
-msgstr "Marketing"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/plugin-catalog.ts
 msgid "Marketing"
 msgstr "Marketing"
 
@@ -8740,6 +8744,7 @@ msgstr "Impostazioni notifiche"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Notifications"
 msgstr "Notifiche"
@@ -11641,6 +11646,11 @@ msgstr "Ordinato per {column}, decrescente"
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "Smista le nuove email e prepara le risposte"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Sound for alerts that need attention"
+msgstr "Suono per gli avvisi che richiedono attenzione"
 
 #: apps/web/src/pages/space/marketing/MarketingLeads.tsx
 msgid "Sources"
