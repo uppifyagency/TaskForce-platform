@@ -1,3 +1,4 @@
+import { findRole } from "@rakazo/core/company";
 import { describe, expect, it } from "vitest";
 import {
   botIntroPrompt,
@@ -40,7 +41,11 @@ describe("hidden turn prompts", () => {
   });
 
   it("asks a role's new bot for the company until shared memory has its profile", () => {
-    const role = { title: "Web builder", summary: "Builds and updates the company's web pages" };
+    const role = {
+      ...findRole("web-builder"),
+      title: "Web builder",
+      summary: "Builds and updates the company's web pages",
+    };
     expect(
       roleTemplateFirstPrompt({ userName: "Ada", role, hasCompanyProfile: false }),
     ).toMatchInlineSnapshot(`
@@ -60,7 +65,7 @@ describe("hidden turn prompts", () => {
   });
 
   it("names the person a role's new bot greets, and invites no placeholder without a name", () => {
-    const role = { title: "Copywriter", summary: "Writes articles, site copy and guides" };
+    const role = findRole("designer");
     for (const hasCompanyProfile of [false, true]) {
       const named = roleTemplateFirstPrompt({ userName: "Ada", role, hasCompanyProfile });
       expect(named).toContain("Ada added you.");

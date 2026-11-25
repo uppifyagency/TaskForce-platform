@@ -77,7 +77,10 @@ describe.skipIf(!databaseAvailable)("a role template's bot opens its chat", () =
         { expect() {}, response: { type: "text", text: "Saved." } },
         {
           expect(request) {
-            expect(said(request)).toContain("asks what to work on first");
+            expect(said(request)).toContain("Use the existing company profile for context");
+            expect(said(request)).toContain("Acme Bakery");
+            expect(said(request)).toContain("Never publish, schedule or send it.");
+            expect(said(request)).toContain(copywriter.publicKnowledge![0]!.content);
             expect(said(request)).not.toContain("There is no company profile");
           },
           response: {
