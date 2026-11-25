@@ -6,6 +6,7 @@ import { marketingFigures, marketingMetrics } from "../content/marketing-metrics
 import {
   addPageComment,
   getPageGrants,
+  getPageImage,
   getPageReview,
   grantPage,
   listPageReviews,
@@ -30,6 +31,7 @@ export function pagesRoutes(ctx: RouterContext) {
   const pageDeps = () => ({
     prisma: deps.prisma,
     secrets: deps.secrets,
+    artifacts: deps.artifacts,
     webOrigin: deps.env.webOrigin,
     events: deps.events,
   });
@@ -92,6 +94,9 @@ export function pagesRoutes(ctx: RouterContext) {
       ),
       publish: authed.pageReviews.publish.handler(({ context, input }) =>
         publishPageDraft(deps, context.actor, input),
+      ),
+      image: authed.pageReviews.image.handler(({ context, input }) =>
+        getPageImage(deps, context.actor, input),
       ),
     },
     pages: {

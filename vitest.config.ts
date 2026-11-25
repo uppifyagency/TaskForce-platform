@@ -42,6 +42,9 @@ const isolated = include
   .filter(
     (file) =>
       process.env.COPY_TEST_DATABASE ||
+      // These tests assert the first report from a process-wide log throttle.
+      file === "packages/logging/src/sink-guard.test.ts" ||
+      file === "apps/api/src/database-outage-errors.test.ts" ||
       mutatesSharedState.test(readFileSync(path.join(root, file), "utf8")),
   );
 

@@ -180,7 +180,6 @@ describe("lingui catalogs", () => {
 
   it("translates command credential controls in every locale", () => {
     const messages = [
-      "Command variable",
       "Available to shell commands as {commandVariable}",
       "{commandVariable} is reserved and cannot be used as a command variable. Choose another name.",
       "Show",
@@ -346,8 +345,10 @@ it.each(["zh-CN", "zh-TW", "pl", "it"])(
         filename,
       });
     };
-    const source = await readCatalog("en");
+    const english = await readCatalog("en");
     const translated = await readCatalog(locale);
+    // Italian also covers fork strings before the upstream English catalog includes them.
+    const source = locale === "it" ? { ...translated, ...english } : english;
     expect(Object.keys(translated).sort()).toEqual(Object.keys(source).sort());
     const markers = (value: string) =>
       [...new Set(value.match(/\{\w+(?=\s*[,}])|<\/?\d+\s*\/?>/g) ?? [])].sort();

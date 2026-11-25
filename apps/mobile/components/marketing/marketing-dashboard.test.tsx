@@ -46,6 +46,7 @@ vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../../lib/platform/app-foreground", () => ({
   useAppForeground: () => useSyncExternalStore(app.subscribe, app.foreground),
 }));
+vi.mock("../../lib/settings/back-to-settings", () => ({ useBackToSettings: () => {} }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({}),
   useIsFocused: () => true,
