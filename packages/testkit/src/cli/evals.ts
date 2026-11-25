@@ -51,6 +51,7 @@ import {
   APPS_JUDGE_VERSION,
 } from "../evals/suites/apps.js";
 import { BOT_FILES_EVAL_CASES, BOT_FILES_FIXTURE_VERSION } from "../evals/suites/bot-files.js";
+import { COPYWRITER_SUITE } from "../evals/suites/copywriter.js";
 import {
   DELIBERATION_EVAL_CASES,
   DELIBERATION_FIXTURE_VERSION,
@@ -171,11 +172,13 @@ async function main() {
   const suites: Record<
     string,
     {
+      captureWithoutJudge?: boolean;
       cases: EvalCase[];
       fixtureVersion: string;
       judge?: { version: string; calibration: Array<{ input: JudgeInput; pass: boolean }> };
     }
   > = {
+    copywriter: COPYWRITER_SUITE,
     product: {
       cases: EVAL_CASES,
       fixtureVersion: "product-v4",
@@ -462,7 +465,13 @@ async function main() {
   const judgePricingFile = values["judge-pricing"];
   if (judged.size && !values["cache-probe"] && !suiteJudge)
     return notRun("This suite has no judge rubric; no inference was scheduled");
-  if (judged.size && !values["cache-probe"] && (!judgeConnectionFile || !judgePricingFile)) {
+  const captureOnly = suite.captureWithoutJudge && !judgeConnectionFile && !judgePricingFile;
+  if (
+    judged.size &&
+    !values["cache-probe"] &&
+    !captureOnly &&
+    (!judgeConnectionFile || !judgePricingFile)
+  ) {
     const reason =
       "Not run: graded by meaning, which needs --judge-connection and --judge-pricing; unqualified, not a pass";
     if (judged.size === selected.length) return notRun(reason);
@@ -471,7 +480,7 @@ async function main() {
       `Without a judge, ${heldBack.size} judged case(s) stay not-run and unqualified: ${[...heldBack].join(", ")}`,
     );
     save();
-  } else if (judged.size && !values["cache-probe"] && suiteJudge) {
+  } else if (judged.size && !values["cache-probe"] && suiteJudge && !captureOnly) {
     let rawJudgeConnection: unknown;
     try {
       rawJudgeConnection = readConnection(judgeConnectionFile!);

@@ -120,6 +120,7 @@ export type EvalCase = {
   /** Observe independent helpers and their result turns before grading. */
   delegation?: true;
   steps: Step[];
+  templateId?: string;
   files?: string[];
   approvalTool?: string;
   /** Tools the owner set to Always allow before the first step. */
