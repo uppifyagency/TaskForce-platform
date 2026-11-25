@@ -1,27 +1,19 @@
 import { createHmac } from "node:crypto";
 import type {
-  AgentContextStrategy,
   AgentRuntime,
   BillingProvider,
-  ConnectorProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MessagingSurface,
   NotificationProvider,
-  RealtimeFanout,
   SandboxProvider,
   TransactionalEmailProvider,
-  WebProvider,
 } from "@rakazo/adapter-kit";
 import type {
   ComposioProvider,
   ConnectorRegistry,
   createRunExecutor,
-  PluginRepoFetcher,
-  PluginTextReader,
-  RemoteConnectorDependencies,
   RunRuntimeEnv,
-  UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
   BillingEmulator,
@@ -87,7 +79,6 @@ import {
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
-import type { Logger } from "@rakazo/logging";
 import {
   bestEffort,
   createServiceLogger,
@@ -104,6 +95,7 @@ import { mountAccountExportRoute } from "./account/account-export.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
 import { mountAuditExportRoute } from "./account/audit-export.js";
 import { managedAppCatalog } from "./account/onboarding.js";
+import type { AppOverrides } from "./app-overrides.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -114,7 +106,7 @@ import { scimDirectory } from "./auth/directory-route.js";
 import { requestSessions } from "./auth/request-session.js";
 import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
-import { isTrustedOrigin, MOBILE_AUTH_ORIGINS } from "./auth/trusted-origins.js";
+import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
@@ -130,7 +122,7 @@ import { mountEmailInboundRoute } from "./email/email-inbound.js";
 import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
 import { marketingEmailRoutes, sendWelcomeEmail } from "./email/marketing-email.js";
 import { sendReferralEmails } from "./email/referral-email.js";
-import type { AppEnv } from "./env.js";
+
 import { loadEnv, withEnvOverrides } from "./env.js";
 import { mountAppAssociation } from "./http/app-association.js";
 import {
@@ -166,6 +158,11 @@ import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
 
+type CreateAppOverrides = AppOverrides & {
+  composio?: ComposioProvider;
+  pipedream?: ManagedConnectorProvider;
+};
+
 export interface AppHandles {
   app: Hono;
   prisma: PrismaClient;
@@ -198,33 +195,6 @@ export function createApp(overrides: CreateAppOverrides = {}): Promise<AppHandle
   return runAsSystem("api startup and background work", () => buildApp(overrides));
 }
 
-type CreateAppOverrides = Partial<AppEnv> & {
-  prisma?: PrismaClient;
-  realtime?: RealtimeFanout;
-  sandbox?: SandboxProvider;
-  composio?: ComposioProvider;
-  /** Test-only connector providers registered beside the configured ones. */
-  connectors?: ConnectorProvider[];
-  pipedream?: ManagedConnectorProvider;
-  messaging?: MessagingSurface;
-  email?: TransactionalEmailProvider;
-  notifications?: NotificationProvider;
-  billing?: BillingProvider;
-  remoteConnectors?: RemoteConnectorDependencies;
-  pluginRepoFetcher?: PluginRepoFetcher;
-  pluginMarketplaceRead?: PluginTextReader;
-  modelConnectionFetch?: typeof fetch;
-  logger?: Logger;
-  runtime?: AgentRuntime;
-  contextStrategy?: AgentContextStrategy;
-  /** Test-only stand-in for desktops connected to this server. */
-  userDevices?: UserDeviceGateway;
-  /** Test-only present moment the agent is told. */
-  now?: () => Date;
-  /** Test-only web search and fetch. */
-  web?: WebProvider;
-};
-
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const {
     prisma: prismaOverride,
@@ -246,6 +216,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     contextStrategy,
     userDevices: userDevicesOverride,
     web,
+    browser,
     now,
     ...envOverrides
   } = overrides;
@@ -370,11 +341,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const billingProvider: BillingProvider | undefined =
     billingOverride ??
     (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
+  // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
+  const mediaGeneration = createMediaGenerationProvider();
   const billing = billingProvider
     ? createBillingService({
         prisma,
         provider: billingProvider,
         sandbox,
+        mediaGeneration,
         realtime,
         webOrigin: env.webOrigin,
         managedModelsAvailable: resolveDeploymentModel().configured,
@@ -494,7 +468,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
               headers,
             )
         : undefined,
-    extraOrigins: [...MOBILE_AUTH_ORIGINS, ...env.extraAuthOrigins],
+    extraOrigins: [...mobileAuthOrigins(env.nodeEnv), ...env.extraAuthOrigins],
     androidAppCertFingerprints: env.passkeyAndroidCertFingerprints,
     ...accountLifecycleHooks({
       spaceDeletion: spaceDeletionDeps,
@@ -528,8 +502,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // One cache serves models.list, selection validation, and run-time model
   // resolution alike, so a list call warms the run path in this process.
   const codexCatalog = new CodexCatalogCache();
-  // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
-  const mediaGeneration = createMediaGenerationProvider();
   // The computers bots may reach: paired desktops, and this server's own screen when it has one.
   const botUserDevices =
     userDevicesOverride ??
@@ -590,6 +562,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     userDevices: botUserDevices,
     paymentWallet,
     web,
+    browser,
     stoppingSignal: shutdown.signal,
     shutdownSignal: runDrain.signal,
     now,
@@ -635,12 +608,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
 
   // Self-hosted deployments without billing keep every saved home.
   const stopHomeRetention =
-    email && billingProvider && home instanceof ObjectAgentHomeStore
+    email && billing && home instanceof ObjectAgentHomeStore
       ? startHourlySweep(
           homeRetentionSweep({
             prisma,
             email,
             appUrl: new URL("/app", env.webOrigin).href,
+            syncBilling: (customerId) => billing.sync(customerId),
             onError: (error) => getLogger().error("saved home retention failed", error),
           }),
           (error) => getLogger().error("saved home retention failed", error),
@@ -809,7 +783,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountApiRequestBodyLimits(app);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
-  mountSharedPages(app, prisma, requestClientIp);
+  mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));

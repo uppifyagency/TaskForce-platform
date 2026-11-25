@@ -9,12 +9,18 @@ import { Id, ThinkingLevelSchema } from "../ids.js";
 import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { DeploymentModelSettingsSchema, DeploymentModelUpdateSchema } from "./deployment-model.js";
 import {
+  MediaModelChoiceSchema,
+  MediaModelRoleSchema,
+  MediaModelsViewSchema,
+} from "./media-models.js";
+import {
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
   ModelConnectInputSchema,
   ModelConnectionLabelSchema,
   ModelConnectionTargetSchema,
   ModelCredentialSchema,
+  ModelDisconnectPreviewSchema,
   ModelOAuthBeginSchema,
   ModelSettingsSaveSchema,
   modelChoiceListSchema,
@@ -59,6 +65,18 @@ export const modelsRpc = {
         }),
       )
       .output(ModelRoleViewSchema),
+    media: oc
+      .input(z.object({ expectedUserId: Id.optional(), scope: SettingsScopeSchema.optional() }))
+      .output(MediaModelsViewSchema),
+    setMedia: oc
+      .input(
+        MediaModelChoiceSchema.extend({
+          role: MediaModelRoleSchema,
+          expectedUserId: Id.optional(),
+          scope: SettingsScopeSchema.optional(),
+        }),
+      )
+      .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),
     credentials: oc.output(z.array(ModelCredentialSchema)),
     backups: oc.output(z.array(ModelRoleChoiceSchema)),
@@ -141,6 +159,10 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    /** What disconnecting this connection takes with it, for the question that asks first. */
+    disconnectPreview: oc
+      .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))
+      .output(ModelDisconnectPreviewSchema),
     /** Removes one connection, or every connection of the provider when older apps omit it. */
     disconnect: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id.optional() }))
@@ -165,6 +187,8 @@ export const modelsRpc = {
              * the account's model connection authenticates (the catalog's `modelConnection`).
              */
             apiKey: z.string().max(4096).default(""),
+            /** With no key, the account's model connection voice uses; omitted uses the preferred one. */
+            modelCredentialId: z.string().min(1).max(64).optional(),
             voiceId: z.string().max(120).optional(),
             speechModel: z.string().max(64).optional(),
             /** Self-hosted (OpenAI-compatible) server address and model ids. */
