@@ -1040,7 +1040,10 @@ it("shows Marketing after the pages rows and opens it over settings", async () =
       "Marketing",
     ]);
     await view.press("Marketing");
-    expect(events).toEqual(["close", JSON.stringify("/marketing")]);
+    expect(events).toEqual([
+      "close",
+      JSON.stringify({ pathname: "/marketing", params: { fromSettings: "/account" } }),
+    ]);
   } finally {
     unregister();
   }

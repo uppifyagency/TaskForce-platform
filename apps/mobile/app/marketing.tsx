@@ -19,10 +19,12 @@ import { botCountParts, recentDestination } from "../lib/marketing/marketing";
 import { native, useThemedStyles } from "../lib/native/native";
 import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
+import { useBackToSettings } from "../lib/settings/back-to-settings";
 import { createSettingsPageStyles } from "../lib/settings/settings-page-styles";
 
 /** The person's marketing apps and what the Space's bots delivered in a month. */
 export default function MarketingScreen() {
+  useBackToSettings();
   const { t } = useLingui();
   const router = useRouter();
   const sideInsets = useSideInsets();

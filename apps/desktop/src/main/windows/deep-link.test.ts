@@ -51,6 +51,7 @@ describe("parseDeepLink", () => {
     ["embedded user only", "rakazo://user@app/bot-1"],
     ["explicit port", "rakazo://app:8443/bot-1"],
     ["reserved route board", "rakazo://app/board"],
+    ["reserved route marketing", "rakazo://app/marketing"],
     ["reserved route artifacts", "rakazo://app/artifacts"],
     ["reserved route group prefix", "rakazo://app/g"],
     ["reserved route nav link prefix", "rakazo://app/x"],
