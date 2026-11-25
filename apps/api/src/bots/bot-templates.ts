@@ -11,6 +11,7 @@ import type {
 import {
   BOT_TEMPLATE_CHANGED,
   BOT_TEMPLATE_IMPORT_KEY_PREFIX,
+  BotTemplateSchema,
   CreateRoutineInput,
   isInlineTemplateSkill,
 } from "@rakazo/contracts";
@@ -21,11 +22,11 @@ import {
   buildSkillMd,
   displayName,
   findBotTemplate,
-  renameRoutineSkillMentions,
+  findSkillByName,
   renameSkillMd,
 } from "@rakazo/core";
 import type { RoleDefinition } from "@rakazo/core/company";
-import { COMPANY_PROFILE_PATH, findRole, parseRoleId } from "@rakazo/core/company";
+import { COMPANY_PROFILE_PATH, findRole, parseRoleId, ROLE_SKILLS } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { availableInSpace, Prisma } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
@@ -65,7 +66,17 @@ export async function listBotTemplates(
 }
 
 /** The same plan an agent import writes: instructions, skills, and routines that start paused. */
-export function templatePlan(template: BotTemplate, timezone: string): Built {
+export function templatePlan(
+  template: BotTemplate,
+  timezone: string,
+): Built & { referencedSkillNames: Map<string, string> } {
+  const referencedSkillNames = new Map<string, string>();
+  for (const skill of template.skills) {
+    if (isInlineTemplateSkill(skill)) continue;
+    const roleSkill = findSkillByName(ROLE_SKILLS, skill.name);
+    if (!roleSkill) throw new Error(`Unknown role skill in bot template: ${skill.name}`);
+    referencedSkillNames.set(skill.name, roleSkill.name);
+  }
   const routineInputs = new Map<string, CreateRoutineInputType>();
   const routines = template.routines.map((routine, index) => {
     const id = `routine-${index}`;
@@ -103,7 +114,10 @@ export function templatePlan(template: BotTemplate, timezone: string): Built {
         mentions: [],
       },
     ],
-    memory: [],
+    memory: (template.publicKnowledge ?? []).map(({ slug, content }) => {
+      const path = `template-${slug}.md`;
+      return { id: slug, title: slug, content, path, spacePath: path, stock: false };
+    }),
     skills: template.skills.filter(isInlineTemplateSkill).map((skill) => ({
       id: skill.name,
       title: skill.name,
@@ -124,6 +138,7 @@ export function templatePlan(template: BotTemplate, timezone: string): Built {
     plan,
     settings: null,
     routineInputs,
+    referencedSkillNames,
     mcpConfigs: new Map(),
     connectedKeyIds: new Set(),
   };
@@ -167,8 +182,9 @@ export async function createBotFromTemplate<PreparedKey>(
   input: { templateId: string; version: number; name?: string },
   signal?: AbortSignal,
 ) {
-  const template = findBotTemplate(input.templateId);
-  if (!template) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
+  const entry = findBotTemplate(input.templateId);
+  if (!entry) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
+  const template = BotTemplateSchema.parse(entry);
   const skills = template.skills.filter(isInlineTemplateSkill);
   // Skills the plan reuses instead of adding, checked again when the bot is written.
   let reusedRows: { id: string; name: string; content: string }[] = [];
@@ -180,7 +196,10 @@ export async function createBotFromTemplate<PreparedKey>(
     description: template.description,
     selection: {
       instructions: ["instructions"],
-      memory: [],
+      memory: (template.publicKnowledge ?? []).map(({ slug }) => ({
+        id: slug,
+        destination: "bot",
+      })),
       skills: skills.map((skill) => skill.name),
       model: false,
       mcpServers: [],
@@ -218,27 +237,25 @@ export async function createBotFromTemplate<PreparedKey>(
         select: { id: true, name: true, content: true },
         orderBy: { createdAt: "asc" },
       });
-      const reused = new Map<string, string>();
+      const referenced = built.referencedSkillNames;
+      const claimed = new Set<string>();
       reusedRows = [];
       for (const skill of skills) {
         const copy = new RegExp(`^${escapeRegExp(skill.name)}(?:-\\d+)?$`, "i");
         const row = kept.find(
           (item) =>
-            copy.test(item.name) && item.content === renameSkillMd(buildSkillMd(skill), item.name),
+            !claimed.has(item.id) &&
+            copy.test(item.name) &&
+            item.content === renameSkillMd(buildSkillMd(skill), item.name),
         );
         if (row) {
-          reused.set(skill.name, row.name);
+          claimed.add(row.id);
+          referenced.set(skill.name, row.name);
           reusedRows.push(row);
         }
       }
-      built.plan.skills = built.plan.skills.filter((skill) => !reused.has(skill.id));
+      built.plan.skills = built.plan.skills.filter((skill) => !referenced.has(skill.id));
       request.selection.skills = built.plan.skills.map((skill) => skill.id);
-      for (const [id, routine] of built.routineInputs) {
-        built.routineInputs.set(id, {
-          ...routine,
-          prompt: renameRoutineSkillMentions(routine.prompt, reused),
-        });
-      }
       return built;
     },
     // An archived bot no longer counts as the template's bot: its record makes way for the new

@@ -38,11 +38,34 @@ export function isInlineTemplateSkill(skill: BotTemplateSkill): skill is InlineT
   return "body" in skill;
 }
 
-/**
- * A reviewed, ready-made bot: instructions, skills and routines that install paused, plus the
- * apps it works best with. Strict, and with no field for keys, memory, history, models or
- * servers, so a template cannot carry anything personal or secret.
- */
+// Names and descriptions are present every turn. Skill bodies are read on demand.
+const TEMPLATE_SKILL_SUMMARY_BYTES = 4096;
+// A small part of the 32 KiB durable memory prompt, leaving room for the recipient's notes.
+const TEMPLATE_KNOWLEDGE_BYTES = 4096;
+
+const PublicKnowledgeSchema = z
+  .array(
+    z.strictObject({
+      slug,
+      content: z
+        .string()
+        .max(TEMPLATE_KNOWLEDGE_BYTES, { abort: true })
+        .refine((text) => text.trim().length > 0, "Knowledge content cannot be blank."),
+    }),
+  )
+  .max(28, { abort: true })
+  .refine(
+    (entries) => new Set(entries.map((entry) => entry.slug)).size === entries.length,
+    "Knowledge entries need distinct slugs.",
+  )
+  .refine(
+    (entries) =>
+      new TextEncoder().encode(entries.map((entry) => entry.content).join("")).byteLength <=
+      TEMPLATE_KNOWLEDGE_BYTES,
+    `Public knowledge must fit within ${TEMPLATE_KNOWLEDGE_BYTES} UTF-8 bytes combined.`,
+  );
+
+/** Reviewed public content only. Bot and Space documents are never copied into a template. */
 export const BotTemplateSchema = z.strictObject({
   id: slug,
   /** Bumped on any content change, so a create from an older preview is refused. */
@@ -54,7 +77,27 @@ export const BotTemplateSchema = z.strictObject({
   sample: z.string().min(1).max(2000),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH),
   instructions: z.string().min(1).max(BOT_INSTRUCTIONS_MAX_LENGTH),
-  skills: z.array(z.union([InlineTemplateSkillSchema, RoleTemplateSkillSchema])).max(5),
+  /** Notes authored for publication. The installer assigns their bot scope and paths. */
+  publicKnowledge: PublicKnowledgeSchema.optional(),
+  skills: z
+    .array(z.union([InlineTemplateSkillSchema, RoleTemplateSkillSchema]))
+    .max(20, { abort: true })
+    .refine(
+      (skills) => new Set(skills.map((skill) => skill.name.toLowerCase())).size === skills.length,
+      "Template skill names must be distinct.",
+    )
+    .refine(
+      (skills) =>
+        new TextEncoder().encode(
+          skills
+            .map(
+              (skill) =>
+                `- ${skill.name}: ${isInlineTemplateSkill(skill) ? skill.description : skill.use}`,
+            )
+            .join("\n"),
+        ).byteLength <= TEMPLATE_SKILL_SUMMARY_BYTES,
+      `Template skill summaries must fit within ${TEMPLATE_SKILL_SUMMARY_BYTES} UTF-8 bytes combined.`,
+    ),
   routines: z
     .array(
       z.strictObject({

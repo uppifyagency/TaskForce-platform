@@ -8,7 +8,7 @@ import {
   loadBotRole,
   ScriptedAgentRuntime,
 } from "@rakazo/adapters";
-import type { Bot, BotTemplateListing, MessageBlock } from "@rakazo/contracts";
+import type { Bot, BotTemplateListing, MemoryDocument, MessageBlock } from "@rakazo/contracts";
 import { BOT_TEMPLATE_CHANGED, isInlineTemplateSkill } from "@rakazo/contracts";
 import { buildSkillMd, findBotTemplate } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -25,6 +25,53 @@ const describeIntegration = hasDb ? describe : describe.skip;
 
 const briefing = findBotTemplate("morning-briefing")!;
 const triage = findBotTemplate("inbox-triage")!;
+
+const packageTemplate = {
+  ...briefing,
+  id: "test-guide",
+  apps: [],
+  skills: Array.from({ length: 7 }, (_, i) => ({
+    name: `Guide-step-${i + 1}`,
+    description: `Prepare example ${i + 1}.`,
+    body: `Review example ${i + 1} before continuing.`,
+  })),
+  routines: [{ ...briefing.routines[0]!, prompt: "Review examples with @Guide-step-1." }],
+  publicKnowledge: [
+    { slug: "method", content: "Start with the example." },
+    { slug: "terms", content: "A sample is one worked example." },
+  ],
+};
+
+vi.mock(import("@rakazo/core"), async (importOriginal) => {
+  const core = await importOriginal();
+  return {
+    ...core,
+    findBotTemplate(id: string) {
+      if (id === "test-triage") {
+        return {
+          ...triage,
+          id,
+          skills: [
+            ...triage.skills,
+            { name: "Inbox triage notes", description: "Notes", body: "Review notes." },
+          ],
+          routines: [
+            { ...triage.routines[0]!, prompt: "Use @Inbox triage and @Inbox triage notes." },
+          ],
+        };
+      }
+      if (id === "test-guide") return packageTemplate;
+      if (id === "test-invalid-guide") {
+        return {
+          ...packageTemplate,
+          id,
+          publicKnowledge: [{ slug: "../other", content: "Invalid" }],
+        };
+      }
+      return core.findBotTemplate(id);
+    },
+  };
+});
 
 describeIntegration("bot templates", () => {
   let app: App;
@@ -239,28 +286,89 @@ describeIntegration("bot templates", () => {
     await rpc(app, cookie, "agentSkills/create", { content: existing });
     // The name the preview showed in the user's language is the one the bot gets.
     const { bot } = await rpc<Created>(app, cookie, "bots/createFromTemplate", {
-      templateId: triage.id,
+      templateId: "test-triage",
       version: triage.version,
       name: "Posteingang sortieren",
     });
     expect(bot.name).toBe("Posteingang sortieren");
     const owner = await ownerOf(cookie);
     const skills = await db.agentSkill.findMany({ where: owner, orderBy: { name: "asc" } });
-    expect(skills.map((row) => row.name)).toEqual(["Inbox triage", "Inbox triage-2"]);
-    expect(skills[0]!.content).toBe(existing);
+    expect(skills.map((row) => row.name).sort()).toEqual([
+      "Inbox triage",
+      "Inbox triage notes",
+      "Inbox triage-2",
+    ]);
+    expect(skills.find((row) => row.name === "Inbox triage")!.content).toBe(existing);
     const routine = await db.routine.findFirstOrThrow({ where: { botId: bot.id } });
-    expect(routine.prompt).toBe("Triage my new email with @Inbox triage-2.");
+    expect(routine.prompt).toBe("Use @Inbox triage-2 and @Inbox triage notes.");
 
     // Made again after the first copy goes, it reuses the renamed, unchanged skill.
     await rpc(app, cookie, "bots/remove", { botId: bot.id });
+    // Only the shorter name is reused on the next install.
+    await db.agentSkill.deleteMany({ where: { ...owner, name: "Inbox triage notes" } });
     const again = await rpc<Created>(app, cookie, "bots/createFromTemplate", {
-      templateId: triage.id,
+      templateId: "test-triage",
       version: triage.version,
     });
     const after = await db.agentSkill.findMany({ where: owner, orderBy: { name: "asc" } });
-    expect(after.map((row) => row.name)).toEqual(["Inbox triage", "Inbox triage-2"]);
+    expect(after.map((row) => row.name).sort()).toEqual([
+      "Inbox triage",
+      "Inbox triage notes",
+      "Inbox triage-2",
+    ]);
     const next = await db.routine.findFirstOrThrow({ where: { botId: again.bot.id } });
-    expect(next.prompt).toBe("Triage my new email with @Inbox triage-2.");
+    expect(next.prompt).toBe("Use @Inbox triage-2 and @Inbox triage notes.");
+  });
+
+  it("installs all seven skills once and gives each copy its own starter knowledge", async () => {
+    const cookie = await signup(app, `template-guide-${stamp}@rakazo.test`);
+    const otherCookie = await signup(app, `template-other-guide-${stamp}@rakazo.test`);
+    const input = { templateId: packageTemplate.id, version: packageTemplate.version };
+    const install = (session: string) =>
+      rpc<Created>(app, session, "bots/createFromTemplate", input);
+    const [first, double] = await Promise.all([install(cookie), install(cookie)]);
+    expect([first.created, double.created].sort()).toEqual([false, true]);
+    expect(double.bot.id).toBe(first.bot.id);
+    expect(await install(cookie)).toMatchObject({ created: false, bot: { id: first.bot.id } });
+    const second = await install(otherCookie);
+    expect(second.created).toBe(true);
+    const read = (session: string, botId: string) =>
+      rpc<MemoryDocument[]>(app, session, "memory/list", { botId });
+    const contents = packageTemplate.publicKnowledge.map((entry) => entry.content);
+    for (const [session, bot] of [
+      [cookie, first.bot],
+      [otherCookie, second.bot],
+    ] as const) {
+      const owner = await ownerOf(session);
+      const skills = await db.agentSkill.findMany({ where: owner, orderBy: { name: "asc" } });
+      expect(skills.map((skill) => skill.content)).toEqual(
+        packageTemplate.skills.map(buildSkillMd),
+      );
+      const knowledge = (await read(session, bot.id)).filter((doc) =>
+        contents.includes(doc.content),
+      );
+      expect(knowledge.map((doc) => doc.content).sort()).toEqual([...contents].sort());
+      expect(knowledge.every((doc) => doc.botId === bot.id && doc.scope === "bot")).toBe(true);
+      const shared = await rpc<MemoryDocument[]>(app, session, "memory/list", { scope: "user" });
+      expect(shared.some((doc) => contents.includes(doc.content))).toBe(false);
+    }
+
+    const otherBot = await rpc<Created>(app, cookie, "bots/createFromTemplate", {
+      templateId: briefing.id,
+      version: briefing.version,
+    });
+    expect(
+      (await read(cookie, otherBot.bot.id)).some((doc) => contents.includes(doc.content)),
+    ).toBe(false);
+    expect(await read(otherCookie, first.bot.id)).toEqual([]);
+    const original = (await read(cookie, first.bot.id)).find((doc) => doc.content === contents[0])!;
+    await rpc(app, cookie, "memory/update", {
+      documentId: original.id,
+      content: "Changed in this copy.",
+    });
+    expect((await read(otherCookie, second.bot.id)).map((doc) => doc.content)).toContain(
+      contents[0],
+    );
   });
 
   it("writes nothing when the last write fails", async () => {
@@ -271,8 +379,16 @@ describeIntegration("bot templates", () => {
       routines: await db.routine.count({ where: owner }),
       skills: await db.agentSkill.count({ where: owner }),
       imports: await db.agentImport.count({ where: owner }),
+      documents: await db.memoryDocument.count({ where: owner }),
+      revisions: await db.memoryRevision.count({ where: { document: owner } }),
     });
     const before = await count();
+    const invalid = await raw(app, cookie, "bots/createFromTemplate", {
+      templateId: "test-invalid-guide",
+      version: packageTemplate.version,
+    });
+    expect(invalid.status).toBeGreaterThanOrEqual(400);
+    expect(await count()).toEqual(before);
     const ownerDb = createDb(process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL!);
     await ownerDb.prisma.$executeRawUnsafe(`
       CREATE OR REPLACE FUNCTION bot_template_test_fail() RETURNS trigger AS $$
@@ -283,8 +399,8 @@ describeIntegration("bot templates", () => {
     );
     try {
       const response = await raw(app, cookie, "bots/createFromTemplate", {
-        templateId: briefing.id,
-        version: briefing.version,
+        templateId: packageTemplate.id,
+        version: packageTemplate.version,
       });
       expect(response.status).toBeGreaterThanOrEqual(400);
     } finally {
