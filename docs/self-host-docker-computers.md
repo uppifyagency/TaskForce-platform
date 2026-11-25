@@ -272,6 +272,10 @@ language replaces the computer on its next start, so after upgrading, each compu
 has either set is replaced once. The home and saved browser profiles are kept. A custom computer
 image should not set `TZ` or `LANGUAGE`: the computer gets them from the account.
 
+## Supplementary groups
+
+Set `SANDBOX_COMPUTER_GROUP_ADD` to a comma-separated list of numeric group IDs when a host requires every bot computer to join those groups. The list is empty by default. A configured GPU adds its render group to that list. Changing the groups replaces the computer on its next start and keeps its home.
+
 ## GPU for the browser
 
 Computers render pages in software by default. To let the bot's browser use a host GPU, pass one

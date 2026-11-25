@@ -663,6 +663,7 @@ export interface ComputerCreateInput {
   user?: string;
   controlToken?: string;
   networkMode?: string;
+  groupAdd?: string[];
   publishControlPort?: boolean;
   dns?: string[];
   mounts?: ComputerMount[];
@@ -746,7 +747,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       AutoRemove: false,
       NetworkMode: input.networkMode ?? "bridge",
       ...(input.dns ? { Dns: input.dns } : {}),
-      ...computerGpuHostConfig(input.gpu),
+      ...computerGpuHostConfig(input.gpu, input.groupAdd),
       // No driver named: Docker picks whichever one on the host provides GPUs.
       ...(input.computeGpus !== undefined
         ? { DeviceRequests: [{ Count: input.computeGpus, Capabilities: [["gpu"]] }] }

@@ -4,7 +4,12 @@ import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BROWSER_GPU_ENV, computerGpuMatches, resolveComputerGpu } from "./computer-gpu.js";
+import {
+  BROWSER_GPU_ENV,
+  computerGpuMatches,
+  resolveComputerGpu,
+  resolveComputerGroupAdd,
+} from "./computer-gpu.js";
 import { containerCreateOptions } from "./computer-spec.js";
 
 describe("computer render node", () => {
@@ -107,6 +112,42 @@ describe("computer render node", () => {
     // The rest of the confinement stays as it is without a GPU.
     expect(gpu).toMatchObject({ CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges:true"] });
     expect(gpu).not.toHaveProperty("Privileged");
+  });
+
+  it("combines configured and render groups for creation and reuse", () => {
+    const input = {
+      name: "bot",
+      botId: "bot",
+      spaceId: "space",
+      homePath: "/home/bot",
+      image: "image",
+    };
+    const groupAdd = resolveComputerGroupAdd("3003,03003");
+    const gpu = { node: "/dev/dri/renderD128", gid: 993 };
+    const options = containerCreateOptions({ ...input, gpu, groupAdd: [...groupAdd, "993"] });
+    expect(options.HostConfig.GroupAdd).toEqual(["3003", "993"]);
+    const inspected = (groups: string[]) =>
+      ({
+        HostConfig: { ...options.HostConfig, GroupAdd: groups },
+        Config: { Env: options.Env },
+      }) as unknown as Parameters<typeof computerGpuMatches>[0];
+    expect(computerGpuMatches(inspected(["993", "3003"]), gpu, groupAdd)).toBe(true);
+    expect(computerGpuMatches(inspected(["993"]), gpu, groupAdd)).toBe(false);
+    expect(computerGpuMatches(inspected(["993", "3003", "3004"]), gpu, groupAdd)).toBe(false);
+
+    const plain = containerCreateOptions({ ...input, groupAdd });
+    expect(plain.HostConfig.GroupAdd).toEqual(["3003"]);
+    expect(
+      computerGpuMatches(
+        { HostConfig: plain.HostConfig, Config: { Env: plain.Env } } as never,
+        undefined,
+        groupAdd,
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects malformed supplementary groups at startup", () => {
+    expect(() => resolveComputerGroupAdd("3003,invalid")).toThrow(/SANDBOX_COMPUTER_GROUP_ADD/);
   });
 
   it("tells the browser to render on the GPU only with a render node", () => {

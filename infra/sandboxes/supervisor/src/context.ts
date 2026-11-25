@@ -6,7 +6,7 @@ import { uploadSizeFromEnv } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import Docker from "dockerode";
-import { resolveComputerGpu } from "./computer-gpu.js";
+import { resolveComputerGpu, resolveComputerGroupAdd } from "./computer-gpu.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
@@ -37,6 +37,7 @@ export const supervisorToken = resolveSupervisorToken(process.env);
 export const screenNetworkMode = resolveScreenNetworkMode(process.env.SANDBOX_SCREEN_NETWORK);
 export const computerEgressSetting = resolveComputerEgressMode();
 export const computerDns = resolveComputerDns();
+export const computerGroupAdd = resolveComputerGroupAdd();
 export const computerComputeGpus = resolveComputerComputeGpus();
 export const computerBrowserProxyPacUrl = resolveComputerBrowserProxyPacUrl();
 export const computerMounts = resolveComputerMounts(undefined, [dataDir, dockerSocketPath]);

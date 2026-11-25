@@ -45,6 +45,7 @@ import {
   computerComputeGpus,
   computerDns,
   computerGpu,
+  computerGroupAdd,
   computerMounts,
   controlViaLoopback,
   dataDir,
@@ -264,7 +265,7 @@ app.post("/computers", async (c) => {
           // So are host mounts: an added, changed or removed one replaces the computer.
           computerMountsMatch(info, computerMounts) &&
           // So is the render node with its group.
-          computerGpuMatches(info, gpu) &&
+          computerGpuMatches(info, gpu, computerGroupAdd) &&
           // And GPUs: turning them on or off, or changing the count, replaces it too.
           computerComputeGpusMatch(info.HostConfig.DeviceRequests, computerComputeGpus) &&
           // So are the owner's time zone and language.
@@ -335,6 +336,7 @@ app.post("/computers", async (c) => {
           dns: computerDns,
           mounts: computerMounts,
           gpu,
+          groupAdd: computerGroupAdd,
           computeGpus: computerComputeGpus,
           browserProxyPacUrl: computerBrowserProxyPacUrl,
           locale,
@@ -423,15 +425,16 @@ app.post("/computers/:id/exec", async (c) => {
     .parse(await c.req.json());
   const timeoutMs = boundedSandboxCommandTimeoutMs(body.timeoutMs);
   let container: Docker.Container;
-  let layout: ReturnType<typeof screenPorts>;
+  let layout: ReturnType<typeof screenPorts> | undefined;
   try {
     const managed = await managedContainer(id, headers.botId, headers.spaceId);
     // Docker would fail the exec inside the stream; answer up front so the caller can boot it.
     if (!managed.info.State.Running) return c.json({ error: "computer is not running" }, 409);
     container = managed.container;
     const screenId = headers.screenId || headers.botId || id;
-    const screenIndex = computerScreens.get(id)?.get(screenId)?.index ?? 0;
-    layout = screenPorts(screenIndex);
+    // Only the bot's own screen: without one, a graphical command fails instead of using another's.
+    const screenIndex = computerScreens.get(id)?.get(screenId)?.index;
+    layout = screenIndex === undefined ? undefined : screenPorts(screenIndex);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return c.json({ stdout: "", stderr: message, code: 1 }, 200);

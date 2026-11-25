@@ -73,12 +73,32 @@ export function resolveComputerGpu(
   return { node, gid: stats.gid };
 }
 
-/** The host config that passes the render node in; nothing without one. */
-export function computerGpuHostConfig(gpu: ComputerGpu | undefined) {
-  if (!gpu) return {};
+const MAX_GID = 4_294_967_294;
+
+/** Supplementary group ids for computers, from comma-separated SANDBOX_COMPUTER_GROUP_ADD. */
+export function resolveComputerGroupAdd(value = process.env.SANDBOX_COMPUTER_GROUP_ADD): string[] {
+  const raw = (value ?? "").trim();
+  if (!raw) return [];
+  const groups = raw.split(",").map((entry) => {
+    const gid = entry.trim();
+    if (!/^\d{1,10}$/.test(gid) || Number(gid) > MAX_GID)
+      throw new Error(`Unsupported SANDBOX_COMPUTER_GROUP_ADD group id: "${gid}"`);
+    return String(Number(gid));
+  });
+  return [...new Set(groups)];
+}
+
+function desiredGroups(gpu: ComputerGpu | undefined, configured: string[]) {
+  return [...new Set(gpu ? [...configured, String(gpu.gid)] : configured)];
+}
+
+export function computerGpuHostConfig(gpu: ComputerGpu | undefined, configured: string[] = []) {
+  const groups = desiredGroups(gpu, configured);
   return {
-    Devices: [{ PathOnHost: gpu.node, PathInContainer: gpu.node, CgroupPermissions: "rw" }],
-    GroupAdd: [String(gpu.gid)],
+    ...(gpu
+      ? { Devices: [{ PathOnHost: gpu.node, PathInContainer: gpu.node, CgroupPermissions: "rw" }] }
+      : {}),
+    ...(groups.length ? { GroupAdd: groups } : {}),
   };
 }
 
@@ -89,19 +109,21 @@ export function computerGpuHostConfig(gpu: ComputerGpu | undefined) {
 export function computerGpuMatches(
   info: Pick<Docker.ContainerInspectInfo, "HostConfig" | "Config">,
   desired: ComputerGpu | undefined,
+  configured: string[] = [],
 ) {
   const devices = info.HostConfig.Devices ?? [];
-  const groups = info.HostConfig.GroupAdd ?? [];
+  const groups = new Set(info.HostConfig.GroupAdd ?? []);
+  const expected = desiredGroups(desired, configured);
+  if (groups.size !== expected.length || !expected.every((group) => groups.has(group)))
+    return false;
   const browserGpu = (info.Config.Env ?? []).includes(BROWSER_GPU_ENV);
-  if (!desired) return devices.length === 0 && groups.length === 0 && !browserGpu;
+  if (!desired) return devices.length === 0 && !browserGpu;
   return (
     browserGpu &&
     devices.length === 1 &&
     devices[0]?.PathOnHost === desired.node &&
     devices[0]?.PathInContainer === desired.node &&
     // Podman reports no permissions at all; only an explicit other value means read-only.
-    (devices[0]?.CgroupPermissions || "rw") === "rw" &&
-    groups.length === 1 &&
-    groups[0] === String(desired.gid)
+    (devices[0]?.CgroupPermissions || "rw") === "rw"
   );
 }
