@@ -4,7 +4,6 @@ import type {
   BillingProvider,
   BrowserProvider,
   ConnectorProvider,
-  ManagedConnectorProvider,
   MessagingSurface,
   NotificationProvider,
   RealtimeFanout,
@@ -13,7 +12,6 @@ import type {
   WebProvider,
 } from "@rakazo/adapter-kit";
 import type {
-  ComposioProvider,
   PluginRepoFetcher,
   PluginTextReader,
   RemoteConnectorDependencies,
@@ -23,14 +21,12 @@ import type { PrismaClient } from "@rakazo/db";
 import type { Logger } from "@rakazo/logging";
 import type { AppEnv } from "./env.js";
 
-export type CreateAppOverrides = Partial<AppEnv> & {
+export type AppOverrides = Partial<AppEnv> & {
   prisma?: PrismaClient;
   realtime?: RealtimeFanout;
   sandbox?: SandboxProvider;
-  composio?: ComposioProvider;
   /** Test-only connector providers registered beside the configured ones. */
   connectors?: ConnectorProvider[];
-  pipedream?: ManagedConnectorProvider;
   messaging?: MessagingSurface;
   email?: TransactionalEmailProvider;
   notifications?: NotificationProvider;

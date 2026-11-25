@@ -3,6 +3,7 @@ import type {
   AgentRuntime,
   BillingProvider,
   JobPublisher,
+  ManagedConnectorProvider,
   MessagingSurface,
   NotificationProvider,
   SandboxProvider,
@@ -94,7 +95,7 @@ import { mountAccountExportRoute } from "./account/account-export.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
 import { mountAuditExportRoute } from "./account/audit-export.js";
 import { managedAppCatalog } from "./account/onboarding.js";
-import type { CreateAppOverrides } from "./app-overrides.js";
+import type { AppOverrides } from "./app-overrides.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -156,6 +157,11 @@ import { mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
+
+type CreateAppOverrides = AppOverrides & {
+  composio?: ComposioProvider;
+  pipedream?: ManagedConnectorProvider;
+};
 
 export interface AppHandles {
   app: Hono;
