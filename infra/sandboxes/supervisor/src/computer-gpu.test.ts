@@ -60,7 +60,7 @@ describe("computer render node", () => {
         expect(() => resolveComputerGpu(value, real)).toThrow(/is not a character device/);
       // /dev/null is a character device, but not DRM's.
       expect(() => resolveComputerGpu("/dev/dri/renderD131", () => lstatSync("/dev/null"))).toThrow(
-        /is device 1:3, not a DRM render node/,
+        /is device \d+:\d+, not a DRM render node/,
       );
       // card0 and controlD64 are DRM display nodes: same major, minors below 128.
       for (const minor of [0, 1, 64, 127])

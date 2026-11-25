@@ -1572,8 +1572,8 @@ msgstr "Un altro assistente"
 msgid "Another bot"
 msgstr "Un altro bot"
 
-#: apps/web/src/components/call/IncomingCall.tsx
-msgctxt "incoming call"
+#: apps/mobile/components/calls/IncomingCall.tsx
+#: apps/mobile/lib/calls/incoming-calls.ts
 msgid "Answer"
 msgstr "Rispondi"
 
@@ -2818,8 +2818,11 @@ msgstr "Agente cloud"
 msgid "Cloud computers"
 msgstr "Computer in cloud"
 
-#: apps/web/src/pages/auth/Auth.tsx
-msgctxt "email sign-in"
+#: apps/mobile/app/sign-in.tsx
+#: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/vault/confirm-identity.tsx
+#: apps/web/src/components/account/ConfirmIdentityDialog.tsx
+#: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Code"
 msgstr "Codice"
 
@@ -5480,9 +5483,18 @@ msgstr "Modifica profilo"
 msgid "Edit routine"
 msgstr "Modifica routine"
 
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgctxt "routine trigger"
+#: apps/mobile/app/(settings)/organization-members.tsx
+#: apps/mobile/app/bot-profile.tsx
+#: apps/mobile/app/sign-in.tsx
+#: apps/mobile/app/space-members.tsx
+#: apps/mobile/components/vault/vault-item-editor.tsx
+#: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: apps/web/src/components/spaces/SpaceMembersSettings.tsx
+#: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/auth/AdminAccessPage.tsx
+#: apps/web/src/pages/auth/Auth.tsx
 msgid "Email"
 msgstr "Email"
 
