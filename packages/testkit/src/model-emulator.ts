@@ -73,6 +73,15 @@ export async function startModelEmulator(options: {
       return;
     }
     void (async () => {
+      if (request.method === "GET" && request.url === "/v1/models") {
+        assert.equal(
+          request.headers.authorization,
+          options.apiKey ? `Bearer ${options.apiKey}` : undefined,
+        );
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ object: "list", data: [{ id: modelId, object: "model" }] }));
+        return;
+      }
       assert.equal(request.method, "POST", "Expected a model POST request");
       assert.equal(request.url, "/v1/chat/completions", "Unexpected model endpoint");
       assert.equal(request.headers.authorization, `Bearer ${options.apiKey ?? "local"}`);
