@@ -24,6 +24,7 @@ type Row = [
   readStoppedFiles?: true,
   sizedUsage?: true,
   maxFileBytes?: number,
+  browserVmMemory?: true,
 ];
 
 // What the per-kind id lists in shared code answered before providers declared these themselves,
@@ -35,10 +36,25 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true, true, true],
+  boat: [
+    true,
+    true,
+    false,
+    false,
+    LARGE_SCREEN,
+    "never",
+    true,
+    false,
+    true,
+    true,
+    true,
+    undefined,
+    true,
+  ],
   boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true, undefined, true],
   railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false, true],
   incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
@@ -75,6 +91,7 @@ function capabilities([
   readStoppedFiles,
   sizedUsage,
   maxFileBytes,
+  browserVmMemory,
 ]: Row): SandboxKindCapabilities {
   return {
     terminal,
@@ -89,6 +106,7 @@ function capabilities([
     ...(readStoppedFiles ? { readStoppedFiles } : {}),
     ...(sizedUsage ? { sizedUsage } : {}),
     ...(maxFileBytes ? { maxFileBytes } : {}),
+    ...(browserVmMemory ? { browserVmMemory } : {}),
   };
 }
 

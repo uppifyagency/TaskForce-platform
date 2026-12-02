@@ -40,7 +40,7 @@ describe("normalizeWebsiteUrl", () => {
 });
 
 describe("pickSiteLinks", () => {
-  it("prefers navigation, stays on the site, and reads shallow pages first", () => {
+  it("prefers navigation, stays on the site, and reads shallow pages first", async () => {
     const html = `
       <a href="/blog/2024/a-post">Post</a>
       <a href="https://other.example/x">Elsewhere</a>
@@ -51,7 +51,7 @@ describe("pickSiteLinks", () => {
       <header><a href="/">Home</a><a href="/contatti">Contatti</a></header>
       <a href="/chi-siamo#team">Team</a>
       <a href="/menu">Menu</a>`;
-    expect(pickSiteLinks(html, "https://acme.example/")).toEqual([
+    await expect(pickSiteLinks(html, "https://acme.example/")).resolves.toEqual([
       "https://acme.example/chi-siamo",
       "https://www.acme.example/servizi",
       "https://acme.example/contatti",

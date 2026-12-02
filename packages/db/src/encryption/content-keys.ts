@@ -163,6 +163,7 @@ export type SpaceSource =
   | "company_onboardings"
   | "meeting_sessions"
   | "native_calendar_requests"
+  | "page_reader_states"
   | "tasks";
 
 export interface SpaceKeyStore {
@@ -196,6 +197,7 @@ export const ROW_OWNER: Record<SpaceSource, string> = {
   company_onboardings: "spaceId",
   meeting_sessions: "userId",
   native_calendar_requests: "userId",
+  page_reader_states: "userId",
   tasks: "threadId",
 };
 
@@ -222,6 +224,7 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   meeting_sessions: `SELECT "spaceId", "userId" AS owner FROM meeting_sessions WHERE id = $1`,
   bot_email_messages: `SELECT "spaceId", "botId" AS owner FROM bot_email_messages WHERE id = $1`,
   company_onboardings: `SELECT "spaceId", "spaceId" AS owner FROM company_onboardings WHERE id = $1`,
+  page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
   tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
 };
 

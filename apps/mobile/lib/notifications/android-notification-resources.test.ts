@@ -44,6 +44,7 @@ const resourceDirectories = {
   th: "values-th",
   tr: "values-tr",
   it: "values-it",
+  vi: "values-vi",
 } as const satisfies Record<(typeof UI_LOCALES)[number], string>;
 
 function strings(locale: (typeof UI_LOCALES)[number]) {

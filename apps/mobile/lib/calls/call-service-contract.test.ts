@@ -83,6 +83,7 @@ describe("Android call foreground service", () => {
       th: "values-th",
       tr: "values-tr",
       it: "values-it",
+      vi: "values-vi",
     } as const satisfies Record<(typeof UI_LOCALES)[number], string>;
     const keys = [
       "rakazo_call_channel",
