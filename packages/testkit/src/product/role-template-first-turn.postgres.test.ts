@@ -34,7 +34,6 @@ describe.skipIf(!databaseAvailable)("a role template's bot opens its chat", () =
           expect(request) {
             expect(said(request)).toContain("There is no company profile in shared memory yet");
             expect(toolNames(request)).toContain("ask_user");
-            expect(toolNames(request)).not.toContain("save_shared_memory");
           },
           response: {
             type: "tool",
@@ -50,27 +49,16 @@ describe.skipIf(!databaseAvailable)("a role template's bot opens its chat", () =
         {
           expect(request) {
             expect(said(request)).toContain("Acme Bakery");
-            expect(JSON.stringify(request.tools)).toContain("save_shared_memory");
+            expect(toolNames(request)).toContain("remember");
           },
-          response: {
-            type: "tool",
-            id: "find-save",
-            name: "find_tool",
-            arguments: { names: ["save_shared_memory"] },
-          },
-        },
-        {
-          expect() {},
           response: {
             type: "tool",
             id: "save-profile",
-            name: "use_tool",
+            name: "remember",
             arguments: {
-              name: "save_shared_memory",
-              arguments: {
-                path: "company/profile.md",
-                content: "# Acme Bakery\n\nSourdough bread.",
-              },
+              shared: true,
+              path: "company/profile.md",
+              operations: [{ action: "add", content: "# Acme Bakery\n\nSourdough bread." }],
             },
           },
         },
@@ -176,7 +164,7 @@ describe.skipIf(!databaseAvailable)("a role template's bot opens its chat", () =
         where: { spaceId: builder.spaceId, scope: "user", path: "company/profile.md" },
         select: { content: true },
       });
-      expect(profile?.content).toBe("# Acme Bakery\n\nSourdough bread.");
+      expect(profile?.content).toMatch(/^# Acme Bakery\n\nSourdough bread\. \(saved /);
 
       const writer = await create(copywriter);
       await settled(writer.bot.id, "waiting_input");

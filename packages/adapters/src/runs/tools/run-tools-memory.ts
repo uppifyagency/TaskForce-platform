@@ -5,6 +5,7 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
+import { COMPANY_PROFILE_PATH } from "@rakazo/core/company";
 import { readHistory, searchHistory } from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
@@ -117,16 +118,18 @@ export const memoryTools: ToolHandlers = {
       : { scope: "bot" as const, botId: bot.id };
     // A save may edit any document the memory already has, such as an imported one. A path it
     // does not have means the index: a save never creates a document, so models cannot
-    // invent file names to get past the size cap.
+    // invent file names to get past the size cap. The one exception is the Space's company
+    // profile, which a role bot writes when the company step was skipped.
     const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
+    const creatable = parsed.data.shared === true && requested === COMPANY_PROFILE_PATH;
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
       let snapshot = await read(requested);
-      if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH)
+      if (!snapshot.documents[0] && requested !== MEMORY_INDEX_PATH && !creatable)
         snapshot = await read(MEMORY_INDEX_PATH);
       const existing = snapshot.documents[0];
-      const path = existing?.path ?? MEMORY_INDEX_PATH;
+      const path = existing?.path ?? (creatable ? requested : MEMORY_INDEX_PATH);
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
       const { content } = edit;
