@@ -64,8 +64,9 @@ it.each([
   window.rakazoDesktop = desktop;
   const header = renderHeader();
   const leadingActions = header.firstElementChild!;
-  expect(leadingActions.children).toHaveLength(1);
-  expect(leadingActions.firstElementChild?.getAttribute("aria-label")).toBe("Minimize bots");
+  // Without window controls the fork shows its brand before the toggle.
+  expect(leadingActions.children).toHaveLength(2);
+  expect(leadingActions.lastElementChild?.getAttribute("aria-label")).toBe("Minimize bots");
 
   const miniHeader = renderHeader(true);
   expect(miniHeader.classList).toContain("pt-2");

@@ -689,8 +689,8 @@ describe("GitHub acquisition", () => {
       size: content.length,
     }));
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
       return documents[url.split(`/${SHA}/`)[1] ?? ""] ?? "";
     });
@@ -1001,8 +1001,8 @@ describe("GitHub download faults", () => {
   function flakyReader(firstFailure: Error) {
     let failed = false;
     return vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/"))
         return JSON.stringify({
           tree: [{ path: "plugin.json", type: "blob", mode: "100644", size: 80 }],
@@ -1058,8 +1058,8 @@ describe("GitHub download faults", () => {
     let inFlight = 0;
     let most = 0;
     const read = vi.fn(async (url: string) => {
-      if (url.includes("/commits/"))
-        return JSON.stringify({ sha: SHA, commit: { tree: { sha: TREE } } });
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
       if (url.includes("/git/trees/"))
         return JSON.stringify({
           tree: ["plugin.json", ...skills].map((path) => ({
