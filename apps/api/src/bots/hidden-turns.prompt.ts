@@ -51,7 +51,7 @@ export function roleTemplateFirstPrompt(input: {
       ? `${greeting}, then asks what to work on first, with two to four short options that fit your role and this company's profile, never a stock list. They can also type their own answer.`
       : [
           `There is no company profile in shared memory yet. ${greeting}, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.`,
-          `Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with remember, shared and with path ${COMPANY_PROFILE_PATH}, in one add: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.`,
+          `Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with remember, with shared true and path ${COMPANY_PROFILE_PATH}, in one add: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.`,
           "Then ask, again with ask_user, what to work on first.",
         ].join("\n"),
     "Do not change your profile.",

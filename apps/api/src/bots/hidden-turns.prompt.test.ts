@@ -46,7 +46,7 @@ describe("hidden turn prompts", () => {
     ).toMatchInlineSnapshot(`
       "You were just added as the company's Web builder: Builds and updates the company's web pages. Ada added you.
       There is no company profile in shared memory yet. Call ask_user right away, with no text before it. Its question greets them by first name in a few words and says in one line what you do, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.
-      Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with remember, shared and with path company/profile.md, in one add: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.
+      Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with remember, with shared true and path company/profile.md, in one add: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.
       Then ask, again with ask_user, what to work on first.
       Do not change your profile."
     `);
