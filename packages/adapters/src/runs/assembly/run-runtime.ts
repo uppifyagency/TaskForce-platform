@@ -13,6 +13,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { LabFeature } from "@rakazo/contracts";
 import {
+  attachmentCountFromEnv,
   availableChatApps,
   messagingProviderName,
   phoneCallSettings,
@@ -37,6 +38,7 @@ import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
+import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
@@ -60,6 +62,12 @@ import {
   ComposioConnector,
   isComposioEnabled,
 } from "../../providers/integration/composio/composio-connector.js";
+import type { DigitalOceanEnvironmentValues } from "../../providers/integration/digitalocean/digitalocean-connector.js";
+import {
+  DigitalOceanConnector,
+  digitalOceanConfigFromEnv,
+  isDigitalOceanEnabled,
+} from "../../providers/integration/digitalocean/digitalocean-connector.js";
 import type { PipedreamEnvironmentValues } from "../../providers/integration/pipedream/pipedream-connector.js";
 import {
   isPipedreamEnabled,
@@ -72,6 +80,7 @@ import { localModelsApiKey } from "../../runtime/pi/models/pi-local-provider-id.
 import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { webOriginFromEnv } from "../../server/server-foundation.js";
 import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
+import { taskCallbackRootKey } from "../../tasks/task-callbacks.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
 import { createRunExecutor } from "../executor/executor.js";
@@ -84,7 +93,7 @@ import { createJobReconciler } from "../wakeups/job-reconciler.js";
  * Settings the run runtime reads. The API passes its parsed env, so its test overrides apply;
  * the worker passes `runRuntimeEnvFromProcess`.
  */
-export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
+export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanEnvironmentValues {
   dataDir: string;
   composioApiKey: string | undefined;
   cursorApiKey: string | undefined;
@@ -105,6 +114,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  maxAttachmentsPerMessage: number;
   /** What one computer save may copy; read once from `WORKSPACE_SAVE_MAX_GB`. */
   workspaceSaveLimits: WorkspaceExportLimits;
   /** Only names a bot's address to it; the API receives the mail. */
@@ -139,10 +149,12 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
     pipedreamEnvironment: source.PIPEDREAM_ENVIRONMENT,
+    digitaloceanActionGatewayToken: source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN,
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
     companyOnboardingEnabled: source.COMPANY_ONBOARDING_ENABLED === "true",
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    maxAttachmentsPerMessage: attachmentCountFromEnv(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
     webOrigin: webOriginFromEnv(source),
@@ -191,10 +203,21 @@ export function createConnectorRuntime(
     },
     mcpOAuth,
   );
+  const mcpEvents = new McpEventClient(
+    prisma,
+    secrets,
+    mcpOAuth,
+    network,
+    env.mcpAllowPrivateEndpoint,
+  );
   const pipedreamConfig = pipedreamConfigFromEnv(env);
   const pipedream =
     overrides.pipedream ??
     (isPipedreamEnabled(pipedreamConfig) ? new PipedreamConnector(pipedreamConfig) : undefined);
+  const digitalOceanConfig = digitalOceanConfigFromEnv(env);
+  const digitalocean = isDigitalOceanEnabled(digitalOceanConfig)
+    ? new DigitalOceanConnector(digitalOceanConfig)
+    : undefined;
   const installed = new InstalledConnectorProvider(
     prisma,
     secrets,
@@ -208,6 +231,7 @@ export function createConnectorRuntime(
         ? new ComposioConnector({ apiKey: env.composioApiKey })
         : undefined),
     pipedream,
+    digitalocean,
   });
   const stack = createConnectorStack(composio, [
     installed,
@@ -222,7 +246,17 @@ export function createConnectorRuntime(
     ...network,
     allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
   });
-  return { mcpOAuth, mcp, pipedream, installed, integrationSettings, stack, userCloudAgents };
+  return {
+    mcpOAuth,
+    mcp,
+    mcpEvents,
+    pipedream,
+    digitalocean,
+    installed,
+    integrationSettings,
+    stack,
+    userCloudAgents,
+  };
 }
 
 export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
@@ -230,6 +264,7 @@ export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
 type SetByRunRuntime =
   | "connector"
   | "connectors"
+  | "mcpEvents"
   | "userCloudAgents"
   | "listConnectedPlugins"
   | "secrets"
@@ -244,6 +279,7 @@ type SetByRunRuntime =
   | "phoneCallCooldownMinutes"
   | "inboundEmailDomain"
   | "maxUploadSizeBytes"
+  | "maxAttachmentsPerMessage"
   | "messaging"
   | "messagingDelivery";
 
@@ -314,8 +350,10 @@ export function createRunRuntime(
     ...executorDeps,
     runtime,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    maxAttachmentsPerMessage: env.maxAttachmentsPerMessage,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
+    mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),
     secrets: [
@@ -393,6 +431,7 @@ export function createRunRuntime(
     lifecycleEmail,
     meetingWork,
     meetingCalendarSync,
+    taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
   return {
     runtime,

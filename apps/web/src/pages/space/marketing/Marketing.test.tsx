@@ -29,7 +29,7 @@ const calls = vi.hoisted(() => ({
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     marketing: { figures: calls.figures, summary: calls.summary, metrics: calls.metrics },
-    connections: { begin: calls.begin, complete: calls.complete },
+    connections: { begin: calls.begin, complete: calls.complete, list: async () => [] },
     onboarding: { appConnected: calls.appConnected },
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };

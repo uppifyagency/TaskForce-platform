@@ -1,5 +1,4 @@
 import { bestEffort } from "@rakazo/logging";
-import { JSDOM } from "jsdom";
 import { extractReadableText } from "../providers/web/keyless-http/keyless-http-web.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
@@ -43,7 +42,8 @@ function sameSite(a: string, b: string): boolean {
  * the rest; same site only; shallow paths before deeper ones. Structural, so it works in any
  * language. Readability drops navigation, so links come from the raw HTML.
  */
-export function pickSiteLinks(html: string, pageUrl: string): string[] {
+export async function pickSiteLinks(html: string, pageUrl: string): Promise<string[]> {
+  const { JSDOM } = await import("jsdom");
   const document = JSDOM.fragment(html);
   const baseHref = document.querySelector("base[href]")?.getAttribute("href")?.trim();
   const base =
@@ -113,18 +113,18 @@ export async function readCompanySite(
   signal.throwIfAborted();
   if (!first || !isHtml(first.contentType)) return [];
   const pages: SitePage[] = [];
-  const keep = (url: string, html: string) => {
-    const { title, text } = extractReadableText(html, url);
+  const keep = async (url: string, html: string) => {
+    const { title, text } = await extractReadableText(html, url);
     const trimmed = text.trim().slice(0, SITE_PAGE_TEXT_MAX);
     if (!trimmed || pages.some((page) => page.url === url || page.text === trimmed)) return;
     pages.push({ url, title: title.trim(), text: trimmed });
   };
-  keep(first.url, first.body);
-  for (const link of pickSiteLinks(first.body, first.url)) {
+  await keep(first.url, first.body);
+  for (const link of await pickSiteLinks(first.body, first.url)) {
     const page = await fetchPage(link);
     signal.throwIfAborted();
     if (page && isHtml(page.contentType) && sameSite(page.url, first.url))
-      keep(page.url, page.body);
+      await keep(page.url, page.body);
   }
   return pages;
 }

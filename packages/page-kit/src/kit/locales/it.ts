@@ -51,6 +51,8 @@ export const it: Messages = {
   photos: { one: "{count} foto", other: "{count} foto" },
   slideOf: "{n} di {total}",
   showPhoto: "Mostra foto {n}",
+  previousPhoto: "Foto precedente",
+  nextPhoto: "Foto successiva",
   view: "Visualizza",
   viewTitle: "Visualizza {title}",
   rated: "Valutazione {rating} su 5",

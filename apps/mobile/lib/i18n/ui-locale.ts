@@ -20,6 +20,7 @@ const SHIPPED_LOCALES = [
   "tr",
   "it",
   "th",
+  "vi",
 ] as const satisfies readonly (typeof AppLocaleSchema.options)[number][];
 
 export type UiLocale = (typeof SHIPPED_LOCALES)[number];

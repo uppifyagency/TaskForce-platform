@@ -51,7 +51,7 @@ export function roleTemplateFirstPrompt(input: {
       ? `${greeting}, then asks what to work on first, with two to four short options that fit your role and this company's profile, never a stock list. They can also type their own answer.`
       : [
           `There is no company profile in shared memory yet. ${greeting}, then asks for the company's name and what it sells, with two to four broad kinds of business as options. They can also type their own answer.`,
-          `Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with save_shared_memory to ${COMPANY_PROFILE_PATH}: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.`,
+          `Ask one thing at a time, and ask for whichever of the two is still missing. Once you have both, save them with remember, with shared true and path ${COMPANY_PROFILE_PATH}, in one add: the name as a "# " heading, then what it sells in their words. If that document exists by then, leave it as it is.`,
           "Then ask, again with ask_user, what to work on first.",
         ].join("\n"),
     "Do not change your profile.",
@@ -64,4 +64,8 @@ export const HANG_UP_PROMPT =
 
 export function mcpConnectedPrompt(name: string): string {
   return `The user just connected the MCP server ${JSON.stringify(name)} from its approval card, so its tools are available now. Carry on with what they asked for. If nothing is left to do, confirm in one short sentence.`;
+}
+
+export function appConnectedPrompt(name: string): string {
+  return `The user just connected ${JSON.stringify(name)} from the chat card. Continue any unfinished work that was waiting for this app. If none remains, briefly confirm the connection.`;
 }
