@@ -424,7 +424,10 @@ function PluginScreen() {
               <Text style={styles.sectionTitle}>
                 {t`Apps`} <Text style={styles.count}>{managed ? 1 : connectorCount}</Text>
               </Text>
-              {managed || parts.includes("connector") || !bots.length ? null : (
+              {managed ||
+              parts.includes("connector") ||
+              organizationScope ||
+              !bots.length ? null : (
                 <PluginBotsMenu bots={bots} access={access} disabled={busy} onChange={setAccess} />
               )}
             </View>

@@ -381,6 +381,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         return { error: "The page changed while saving; retry.", unchanged: true };
       throw error;
     }
+    if (Object.keys(appIcon).length && deps.events?.publishSpaceChange)
+      await bestEffort("signal page icon", signalPage(deps.prisma, deps.events, page.id));
     return { pageId: page.id, slot, ...appIcon };
   }
   if (page && !hasSource && !hasEdits && !title && !hasImages && Object.keys(appIcon).length) {
