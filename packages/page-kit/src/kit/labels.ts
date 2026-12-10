@@ -1,5 +1,6 @@
 import type { AppLocaleSchema } from "@rakazo/contracts";
 import { createContext, useContext } from "react";
+import { ar } from "./locales/ar.js";
 import { de } from "./locales/de.js";
 import type { LabelKey, Messages } from "./locales/en.js";
 import { en } from "./locales/en.js";
@@ -7,6 +8,7 @@ import { es } from "./locales/es.js";
 import { fr } from "./locales/fr.js";
 import { he } from "./locales/he.js";
 import { hi } from "./locales/hi.js";
+import { id } from "./locales/id.js";
 import { it } from "./locales/it.js";
 import { ja } from "./locales/ja.js";
 import { ko } from "./locales/ko.js";
@@ -16,6 +18,7 @@ import { ptBR } from "./locales/pt-BR.js";
 import { ru } from "./locales/ru.js";
 import { th } from "./locales/th.js";
 import { tr } from "./locales/tr.js";
+import { uk } from "./locales/uk.js";
 import { vi } from "./locales/vi.js";
 import { zhCN } from "./locales/zh-CN.js";
 import { zhTW } from "./locales/zh-TW.js";
@@ -30,11 +33,13 @@ type PageLocale = (typeof AppLocaleSchema.options)[number];
  */
 export const PAGE_LOCALES = [
   "en",
+  "ar",
   "de",
   "es",
   "fr",
   "he",
   "hi",
+  "id",
   "it",
   "ja",
   "ko",
@@ -44,6 +49,7 @@ export const PAGE_LOCALES = [
   "ru",
   "th",
   "tr",
+  "uk",
   "vi",
   "zh-CN",
   "zh-TW",
@@ -51,11 +57,13 @@ export const PAGE_LOCALES = [
 
 export const PAGE_MESSAGES: Record<PageLocale, Messages> = {
   en,
+  ar,
   de,
   es,
   fr,
   he,
   hi,
+  id,
   it,
   ja,
   ko,
@@ -65,6 +73,7 @@ export const PAGE_MESSAGES: Record<PageLocale, Messages> = {
   ru,
   th,
   tr,
+  uk,
   vi,
   "zh-CN": zhCN,
   "zh-TW": zhTW,
@@ -96,6 +105,7 @@ export function pageLocaleOf(tag: string | undefined): PageLocale {
   }
   if (language === "pt") return "pt-BR";
   if (language === "iw") return "he";
+  if (language === "in") return "id";
   return PAGE_LOCALES.find((locale) => locale === language) ?? "en";
 }
 

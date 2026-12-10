@@ -13,6 +13,7 @@ export const noneComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: false,
     sandboxed: false,
+    unavailable: true,
   },
   async create() {
     return new NoneSandboxProvider();

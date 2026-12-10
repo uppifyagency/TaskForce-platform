@@ -57,6 +57,7 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false, true],
   incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
+  exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
   wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true, false],
   desktop: [
@@ -76,6 +77,16 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
   fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false, true],
 };
 const OFFERS_HOST_COMPUTER: string[] = ["docker", "local-vm"];
+const IN_GUEST_REMOTE_DISK: string[] = [
+  "boat",
+  "boxd",
+  "createos",
+  "daytona",
+  "e2b",
+  "instabox",
+  "novita",
+];
+const UNAVAILABLE: string[] = ["none"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false, false];
 
 function capabilities([
@@ -119,6 +130,8 @@ describe("sandbox kind capabilities", () => {
     expect(sandboxKindCapabilities(kind)).toEqual({
       ...capabilities(EXPECTED[kind]),
       ...(OFFERS_HOST_COMPUTER.includes(kind) ? { offersHostComputer: true } : {}),
+      ...(IN_GUEST_REMOTE_DISK.includes(kind) ? { remoteDiskMount: "in-guest" as const } : {}),
+      ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
     });
   });
 
@@ -142,5 +155,9 @@ describe("sandbox kind capabilities", () => {
     expect(sandboxKindsWhere((entry) => entry.offersHostComputer === true).sort()).toEqual(
       OFFERS_HOST_COMPUTER,
     );
+    expect(sandboxKindsWhere((entry) => entry.remoteDiskMount === "in-guest").sort()).toEqual(
+      IN_GUEST_REMOTE_DISK,
+    );
+    expect(sandboxKindsWhere((entry) => entry.unavailable === true)).toEqual(UNAVAILABLE);
   });
 });

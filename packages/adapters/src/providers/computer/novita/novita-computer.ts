@@ -12,6 +12,7 @@ export const novitaComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    remoteDiskMount: "in-guest",
   },
   env: {
     novitaApiKey: { name: "NOVITA_API_KEY", required: true },

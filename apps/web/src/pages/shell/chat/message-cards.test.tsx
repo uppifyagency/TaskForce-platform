@@ -3,7 +3,6 @@
 import { BRAND } from "@rakazo/contracts/brand";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,13 +39,6 @@ vi.mock("../../../lib/query/rpc", () => {
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => text + (index ? values[index - 1] : "") + part, ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "./message-cards";

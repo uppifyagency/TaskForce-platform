@@ -26,6 +26,17 @@ export const IT_MESSAGES: Record<string, string> = {
   Unsubscribe: "Annulla iscrizione",
   "Open Rakazo": "Apri Rakazo",
   "We received your Rakazo plugin": "Abbiamo ricevuto il tuo plugin Rakazo",
+  "Confirm your Rakazo page claim": "Conferma la rivendicazione della tua pagina Rakazo",
+  "Confirm claim": "Conferma rivendicazione",
+  "We review every claim once it's confirmed and will email you when it's done.":
+    "Esaminiamo ogni rivendicazione dopo la conferma e ti scriveremo al termine della verifica.",
+  "This link expires in one day. If you did not claim a page, ignore this email.":
+    "Questo link scade tra un giorno. Se non hai rivendicato una pagina, ignora questa email.",
+  "Your Rakazo page claim: {name}": "La tua rivendicazione della pagina Rakazo: {name}",
+  "Your changes to the {name} page are approved.":
+    "Le tue modifiche alla pagina {name} sono state approvate.",
+  "We couldn't approve your changes to the {name} page.":
+    "Non è stato possibile approvare le tue modifiche alla pagina {name}.",
   "Thanks for submitting a plugin to the Rakazo marketplace.":
     "Grazie per aver inviato un plugin al catalogo Rakazo.",
   "We review every submission and will email you when it's done.":
@@ -38,17 +49,6 @@ export const IT_MESSAGES: Record<string, string> = {
     "{name} è ora presente nel catalogo dei plugin Rakazo.",
   "We couldn't list {name} in the Rakazo plugin marketplace.":
     "Non è stato possibile aggiungere {name} al catalogo dei plugin Rakazo.",
-  "Confirm your Rakazo page claim": "Conferma la rivendicazione della tua pagina Rakazo",
-  "Confirm claim": "Conferma rivendicazione",
-  "We review every claim once it's confirmed and will email you when it's done.":
-    "Esaminiamo ogni rivendicazione dopo la conferma e ti scriveremo al termine della verifica.",
-  "This link expires in one day. If you did not claim a page, ignore this email.":
-    "Questo link scade tra un giorno. Se non hai rivendicato una pagina, ignora questa email.",
-  "Your Rakazo page claim: {name}": "La tua rivendicazione della pagina Rakazo: {name}",
-  "Your changes to the {name} page are approved.":
-    "Le tue modifiche alla pagina {name} sono state approvate.",
-  "We couldn't approve your changes to the {name} page.":
-    "Non è stato possibile approvare le tue modifiche alla pagina {name}.",
   "Your saved computer files will be deleted": "I file salvati del tuo computer verranno eliminati",
   "Your saved computer files will be deleted on {date} unless you resubscribe.":
     "I file salvati del tuo computer verranno eliminati il {date}, a meno che non ti abboni di nuovo.",

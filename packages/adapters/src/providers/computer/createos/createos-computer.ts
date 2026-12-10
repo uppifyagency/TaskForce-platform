@@ -13,6 +13,7 @@ export const createosComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    remoteDiskMount: "in-guest",
   },
   env: {
     createosApiKey: { name: "CREATEOS_SANDBOX_API_KEY", read: raw, required: true },
