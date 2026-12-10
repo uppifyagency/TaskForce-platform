@@ -17,6 +17,7 @@ import {
 } from "./computer-spec.js";
 import { freeComputerSubnet } from "./computer-subnets.js";
 import {
+  computerNetworkPlan,
   computerSubnets,
   dataDir,
   docker,
@@ -39,11 +40,20 @@ export async function rejoinComputerNetwork(info: Docker.ContainerInspectInfo) {
   if (runtime && networkName) await connectComposeScreenPeers(networkName, runtime);
 }
 
+/**
+ * Whether each bot's computer has a network of its own that the supervisor creates and gives
+ * back. The shared internal network and a runtime network mode belong to someone else.
+ */
+export function usesBotNetworks() {
+  return screenNetworkMode !== "internal" && computerNetworkPlan.kind === "per_bot_bridge";
+}
+
 // Each bot's computer gets its own Docker network so containers cannot reach
 // one another (Docker's default "bridge" network allows any container to
 // dial any other container's exposed ports, which would let one bot's
 // computer reach another bot's desktop/VNC endpoint with no authentication).
 export function computerNetworkName(botId: string, info: Docker.ContainerInspectInfo | undefined) {
+  if (computerNetworkPlan.kind === "runtime_mode") return computerNetworkPlan.mode;
   if (screenNetworkMode === "internal") {
     // The supervisor itself runs in this shared network in that topology and
     // needs to address child containers by their in-network IP, so children
@@ -157,7 +167,7 @@ export async function reconnectBotComputer(
  * unlabeled networks from older supervisors are left alone.
  */
 export async function reclaimIdleComputerNetworks() {
-  if (screenNetworkMode === "internal") return;
+  if (!usesBotNetworks()) return;
   const runtime = await inspectSupervisorContainer();
   const owner = computerNetworkOwnerFor(dataDir, runtime);
   const networks = await docker.listNetworks({
