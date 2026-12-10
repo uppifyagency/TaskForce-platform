@@ -274,6 +274,4 @@ export const IT_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Consentire a {name} di mostrare notifiche?",
   "{name} was removed.": "{name} è stato rimosso.",
   "Move to Trash": "Sposta nel Cestino",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso dal menu dell'app.",
 };

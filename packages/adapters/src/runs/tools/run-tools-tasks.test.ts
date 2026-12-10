@@ -244,6 +244,7 @@ function skillRun(options: {
   const ctx = {
     deps: {
       prisma: {
+        space: { findFirst: vi.fn(async () => null) },
         agentSkill: {
           findMany: vi.fn(async () => rows),
           findFirst: vi.fn(

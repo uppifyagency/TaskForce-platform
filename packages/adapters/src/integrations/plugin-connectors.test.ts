@@ -791,7 +791,7 @@ describe("GitHub acquisition", () => {
     });
     expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("unmentioned.md");
   });
-  it("downloads a plugin skill's scripts with it and leaves binary files unread", async () => {
+  it("downloads a plugin skill's scripts with it and leaves unreferenced binary files unread", async () => {
     const documents: Record<string, string> = {
       "plugin.json": JSON.stringify(manifest),
       "skills/tool/SKILL.md": "---\nname: tool\ndescription: Runs a tool\n---\n\nRun it.\n",
@@ -819,10 +819,11 @@ describe("GitHub acquisition", () => {
       ),
     );
 
-    expect(preview.skills).toMatchObject([
-      { name: "tool", files: { "scripts/run.sh": "#!/bin/sh\necho done\n" } },
+    expect(preview.skills.map((skill) => [skill.name, skill.files])).toEqual([
+      ["art", undefined],
+      ["tool", { "scripts/run.sh": "#!/bin/sh\necho done\n" }],
     ]);
-    expect(preview.skipped).toEqual([expect.objectContaining({ name: "art" })]);
+    expect(preview.skipped).toEqual([]);
     expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("logo.png");
   });
   it("previews an individual skill folder and includes its text resources", async () => {

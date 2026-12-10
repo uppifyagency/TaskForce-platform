@@ -7,7 +7,7 @@ const repoFile = (path: string) => new URL(`../../../../${path}`, import.meta.ur
 const publishedSlugs = [
   ...readFileSync(repoFile("apps/www/src/docs.ts"), "utf8").matchAll(/slug: "([\w-]+)"/g),
 ].map((match) => match[1]);
-const CHANGELOG_URL = "https://rakazo.com/changelog.md";
+const CHANGELOG_URL = `${BRAND.siteUrl}/changelog.md`;
 
 describe("Delera skill", () => {
   it("links only to published docs pages", () => {
@@ -26,7 +26,10 @@ describe("Delera skill", () => {
 
   it("links the release notes the site serves from the repository's changelog", () => {
     expect(RAKAZO_DOCS_URLS).toContain(CHANGELOG_URL);
-    // The route must serve the repository's own changelog, not a copy of it.
+    // The route must serve the repository's own changelog, not a copy of it, on the Delera docs site too.
+    expect(readFileSync(repoFile("apps/www/delera-docs/config.ts"), "utf8")).toContain(
+      'here("../src/pages/changelog.md.ts")',
+    );
     expect(readFileSync(repoFile("apps/www/src/pages/changelog.md.ts"), "utf8")).toContain(
       'getCollection("changelog")',
     );

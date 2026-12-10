@@ -62,7 +62,7 @@ export const it: Messages = {
     one: "Valutazione {rating} su 5 da {count} recensione",
     other: "Valutazione {rating} su 5 da {count} recensioni",
   },
-  ratings: { one: "{count} valutazione", other: "{count} valutazioni" },
+  ratings: { one: "{count} recensione", other: "{count} recensioni" },
   moreCount: "Altri {count}",
   watch: "Guarda",
   pros: "Vantaggi",

@@ -133,6 +133,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   notification_preferences: bySpace,
   space_memory_configs: bySpace,
   space_policies: bySpace,
+  company_onboardings: bySpace,
 
   // Bots, chats and work
   bots: bySpace,
@@ -351,6 +352,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   deployment_settings: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
+  pinned_skills: { skip: "public skill files the destination fetches again when a bot reads one" },
   _prisma_migrations: { skip: INSTALL },
   // Made by the migration runner only once it holds back a deferred migration.
   _deferred_migrations: { skip: INSTALL, optional: true },

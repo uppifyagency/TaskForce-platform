@@ -7,6 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as QueryModule from "../../lib/query/query";
 
 vi.mock("../../lib/spaces/organizations", () => ({
   useOrganizations: () => ({ organizations: [], activeOrganizationId: null }),
@@ -56,7 +57,8 @@ vi.mock("../../lib/integrations/mcp-connect", () => ({
 vi.mock("../../lib/copy-text", () => ({
   useCopyText: () => [false, api.copy] as const,
 }));
-vi.mock("../../lib/query/query", () => ({
+vi.mock("../../lib/query/query", async (importOriginal) => ({
+  ...(await importOriginal<typeof QueryModule>()),
   useSpaceQueries: () => ({
     bots: { list: { queryOptions: () => ({ queryKey: ["bots"], queryFn: api.bots }) } },
   }),
