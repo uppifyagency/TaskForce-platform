@@ -1,11 +1,14 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
+import { spaceToolKey } from "@rakazo/contracts";
 import { appConnectCard, matchAppCatalog, matchesAppConnection } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertToolAllowed,
   createThreadMessageInTransaction,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadOrganizationReconnectCheck } from "./connection-context.js";
@@ -61,6 +64,12 @@ export async function connectApp(
         ? "This server has no connector provider set up, so no app can be connected here. Do the work without the app and tell the person that whoever runs this server must set one up first."
         : "No such app is available in the connector catalog.",
     };
+  try {
+    await assertToolAllowed(deps.prisma, context, [spaceToolKey("app", entry.slug)]);
+  } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
+    throw error;
+  }
   const provider = providers.find((provider) => provider.describe().id === entry.connectorId);
   const matching = context.connectedConnections?.filter(
     (row) =>

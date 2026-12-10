@@ -12,6 +12,7 @@ export const boxdComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    remoteDiskMount: "in-guest",
   },
   env: {
     boxdApiKey: { name: "BOXD_API_KEY", required: true },

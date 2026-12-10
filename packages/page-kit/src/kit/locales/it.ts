@@ -39,6 +39,8 @@ export const it: Messages = {
   asOf: "Al {date}",
   updating: "Aggiornamento…",
   refreshFailed: "Aggiornamento non riuscito, ultimo valore visualizzato",
+  refresh: "Aggiorna",
+  notConnected: "Collega l'app per vedere i dati in tempo reale",
   noDataToChart: "Nessun dato per il grafico",
   noData: "Nessun dato",
   edge: "Da {from} a {to}",

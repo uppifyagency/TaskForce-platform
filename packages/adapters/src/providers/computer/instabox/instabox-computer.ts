@@ -13,6 +13,7 @@ export const instaboxComputer: ComputerProviderDefinition = {
     storedHomeIsBackup: false,
     sandboxed: true,
     sizedUsage: true,
+    remoteDiskMount: "in-guest",
   },
   env: { instaboxApiKey: { name: "INSTABOX_API_KEY", required: true } },
   settings: {

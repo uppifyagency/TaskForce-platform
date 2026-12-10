@@ -8,14 +8,21 @@ import {
   renderBotDirectory,
 } from "@rakazo/core";
 import { roleAppStatus } from "@rakazo/core/company";
+import { readRoutineItems } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { shownRecalledMemory } from "../../memory/recalled-memory.js";
+import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
-import { formatCompactedSummary } from "../../runtime/context/history-compaction.prompt.js";
+import {
+  formatCompactedSummary,
+  formatRecalledMemory,
+} from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
@@ -27,10 +34,9 @@ import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
-import { formatCurrentTimeInstruction } from "./current-time.prompt.js";
+import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
-  ComputerInstructions,
   PreparedRunComputer,
   RunCapabilities,
   SelectedRunTools,
@@ -38,6 +44,7 @@ import type {
 } from "./run-assembly-capabilities.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
   restoreTurnCheckpointEffects,
@@ -70,7 +77,7 @@ export async function createRunContext(
     media: RunMediaSources;
   },
 ) {
-  const { web, mediaGeneration, paidServices, browser } = services;
+  const { web, mediaGeneration, paidServices, credentialProxy, browser } = services;
   const {
     deps,
     run,
@@ -83,6 +90,7 @@ export async function createRunContext(
     runningHelpers,
     settleHelpers,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
     secrets: runSecrets,
   } = hold;
   const { heldForTakeover, takeoverResume } = hold.takeover;
@@ -95,15 +103,18 @@ export async function createRunContext(
     historySearchBeforeSeq,
     nonOwnerChatRun,
     peerMessage,
+    privateMemberUserId,
     task,
     thread,
     conversationThread,
+    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
   const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
   const { scripted } = parts.model;
   const {
+    computerAvailable,
     computerKind,
     computerMode,
     earlierFiles,
@@ -185,7 +196,15 @@ export async function createRunContext(
 
   const ctx: RunContext = {
     deps,
-    providers: { web, mediaGeneration, media: parts.media, paidServices, browser, cloudAgent },
+    providers: {
+      web,
+      mediaGeneration,
+      media: parts.media,
+      paidServices,
+      credentialProxy,
+      browser,
+      cloudAgent,
+    },
     run,
     runId,
     workerId,
@@ -193,6 +212,7 @@ export async function createRunContext(
     attempt,
     bot,
     thread,
+    privateMemberUserId,
     task,
     context,
     abortController: runAbortController,
@@ -226,6 +246,7 @@ export async function createRunContext(
       copyEarlierFiles: earlierFiles.add,
       checkpoint: workspaceCheckpoint,
       hostEnvironment,
+      available: computerAvailable,
       graphical,
       graphicalToolsAllowed,
       pageBrowserAllowed,
@@ -240,6 +261,9 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
+      routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
+        ? parts.records.routineItems
+        : undefined,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
@@ -255,6 +279,7 @@ export async function createRunContext(
     state,
     settleRunningHelpers: settleHelpers,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
   };
   return ctx;
 }
@@ -296,7 +321,7 @@ export async function buildTurnPrompt(
     currentTurnMessage,
     history,
     historyMessages,
-    recalledMemory,
+    recalledMemories,
     turnBlocks,
   } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
@@ -387,7 +412,7 @@ export async function buildTurnPrompt(
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );
-  const replyContext = await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId);
+  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
   let userTimeZone: string | null | undefined;
   try {
     userTimeZone = (
@@ -430,8 +455,14 @@ export async function buildTurnPrompt(
   }
   // Other members' account names are text the owner of a routine with their computer never approved.
   const sharedSpaceNote =
-    people && !ownerComputerRoutine
-      ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
+    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+      ? await loadSharedSpaceNote(
+          deps.prisma,
+          run.spaceId,
+          parts.records.privateMemberUserId ?? run.userId,
+          Boolean(parts.records.privateMemberUserId),
+          !parts.records.computerOff,
+        )
       : undefined;
   const prompt = [
     replyContext,
@@ -444,17 +475,32 @@ export async function buildTurnPrompt(
     voiceCall && !callEndRun ? voiceCallInstruction(disabledBuiltinTools) : undefined,
     // Per-turn, not in the system prompt: the timestamp changes every call and would break the cacheable prefix.
     // Tagged so it is never read as part of what the user asked for, such as text to save.
-    `<current_time>\n${formatCurrentTimeInstruction(
-      deps.now?.() ?? new Date(),
-      userTimeZone,
-      previousMessageAt(historyMessages, currentTurnMessage?.id),
-    )}\n</current_time>`,
+    `<current_time>\n${[
+      formatCurrentTimeInstruction(
+        deps.now?.() ?? new Date(),
+        userTimeZone,
+        previousMessageAt(historyMessages, currentTurnMessage?.id),
+      ),
+      ownerStartedRun && run.trigger !== "routine" && run.trigger !== "helper"
+        ? unknownTimeZoneInstruction(userTimeZone)
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ")}\n</current_time>`,
     // Per-turn for the same reason: a desktop connecting must not change the cacheable prefix.
     userComputerConnected === undefined
       ? undefined
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
+    parts.ctx.tools.routineItems
+      ? routineItemsPrompt(
+          (await bestEffort(
+            "load routine item preview",
+            readRoutineItems(deps.prisma, parts.ctx.tools.routineItems, deps.now?.() ?? new Date()),
+          )) ?? [],
+        )
+      : undefined,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -470,8 +516,19 @@ export async function buildTurnPrompt(
   }
   // Recall changes with each run's request, so it goes after the kept history: placed before
   // it, the history would no longer be a prefix the provider's prompt cache can reuse.
-  const recalledContext: AgentRunRequest["history"] = recalledMemory
-    ? [{ role: "user", content: redactSecrets(recalledMemory, runSecrets) }]
+  const recalledContext: AgentRunRequest["history"] = recalledMemories.length
+    ? [
+        {
+          role: "user",
+          // Each memory is hidden whole before it is cut; the rest covers ids and entities.
+          content: redactSecrets(
+            formatRecalledMemory(
+              recalledMemories.map((recalled) => shownRecalledMemory(recalled, runSecrets)),
+            ),
+            runSecrets,
+          ),
+        },
+      ]
     : [];
   const resumeHistory = turnCheckpoint
     ? await checkpointAnswerHistory(
@@ -522,8 +579,6 @@ export async function buildTurnPrompt(
     turnCheckpoint,
   };
 }
-
-export type TurnPrompt = Awaited<ReturnType<typeof buildTurnPrompt>>;
 
 /** When the newest message other than this turn's was sent, read before compaction drops it. */
 export function previousMessageAt(

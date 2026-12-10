@@ -30,7 +30,8 @@ import { COMPANY_PROFILE_PATH, findRole, parseRoleId, ROLE_SKILLS } from "@rakaz
 import type { PrismaClient } from "@rakazo/db";
 import { availableInSpace, Prisma } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
-import { requestDigest, savedTimeZone, writeImportedBot } from "./agent-import.js";
+import { savedTimeZone, writeImportedBot } from "./agent-import.js";
+import { requestDigest } from "./agent-import-digest.js";
 import { roleTemplateFirstPrompt } from "./hidden-turns.prompt.js";
 
 /** Whether a new bot can take its opening turn here, and how to start it once committed. */
@@ -132,6 +133,7 @@ export function templatePlan(
     routines,
     apiKeys: [],
     leftovers: [],
+    workspaceFiles: [],
     skipped: [],
   };
   return {
@@ -206,6 +208,7 @@ export async function createBotFromTemplate<PreparedKey>(
       routines: template.routines.map((_, index) => `routine-${index}`),
       apiKeys: [],
       leftovers: [],
+      workspaceFiles: [],
     },
     build: async () => {
       if (template.version !== input.version) {

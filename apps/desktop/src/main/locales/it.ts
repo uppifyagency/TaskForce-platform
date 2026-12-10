@@ -1,19 +1,23 @@
 export const IT_MESSAGES: Record<string, string> = {
+  // Menus
   "About {name}": "Informazioni su {name}",
   "Check for Updates…": "Cerca aggiornamenti…",
-  "Checking for Updates…": "Ricerca aggiornamenti…",
-  "Downloading Update…": "Download dell'aggiornamento…",
-  "Restart to Update…": "Riavvia per aggiornare…",
-  "Downloading Rakazo {version}…": "Download di Rakazo {version}…",
-  "Copy Link Address": "Copia indirizzo del link",
   "Computer Access…": "Accesso al computer…",
   "Revoke Local Computer Access": "Revoca accesso al computer locale",
   "Change Rakazo Server…": "Cambia server Rakazo…",
-  "Quit and Stop Bots": "Esci e ferma i bot",
+  "Switch Server": "Cambia server",
+  "Add Server…": "Aggiungi server…",
   "Hide {name}": "Nascondi {name}",
   "Hide Others": "Nascondi altre",
   "Show All": "Mostra tutte",
+  "Quick Ask": "Richiesta rapida",
+  "Open Rakazo": "Apri Rakazo",
+  "Recent Bots": "Bot recenti",
+  "{name}, unread": "{name}, non letta",
+  "1 unread chat": "1 chat non letta",
+  "{count} unread chats": "{count} chat non lette",
   "Quit {name}": "Esci da {name}",
+  "Quit and Stop Bots": "Esci e ferma i bot",
   File: "File",
   Exit: "Esci",
   Quit: "Esci",
@@ -22,6 +26,7 @@ export const IT_MESSAGES: Record<string, string> = {
   Redo: "Ripeti",
   Cut: "Taglia",
   Copy: "Copia",
+  "Copy Link Address": "Copia indirizzo del link",
   Paste: "Incolla",
   "Paste and Match Style": "Incolla e adatta lo stile",
   Delete: "Elimina",
@@ -40,6 +45,12 @@ export const IT_MESSAGES: Record<string, string> = {
   Close: "Chiudi",
   "Close Window": "Chiudi finestra",
   "Bring All to Front": "Porta tutte in primo piano",
+
+  // Updates
+  "Checking for Updates…": "Ricerca aggiornamenti…",
+  "Downloading Update…": "Download dell'aggiornamento…",
+  "Restart to Update…": "Riavvia per aggiornare…",
+  "Downloading Rakazo {version}…": "Download di Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} è pronto per l'installazione.",
   Restart: "Riavvia",
   Later: "Più tardi",
@@ -62,17 +73,24 @@ export const IT_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Impossibile completare l'aggiornamento. Riprova più tardi.",
   "Could not reach the update server.": "Impossibile raggiungere il server degli aggiornamenti.",
+
+  // Computer access
   "Allow local computer access?": "Consentire l'accesso al computer locale?",
   "Allow bots to use this computer?": "Consentire ai bot di usare questo computer?",
+  "Let a bot browse through this computer?":
+    "Consentire a un bot di navigare sul web tramite questo computer?",
+  "Approved sites": "Siti autorizzati",
   Cancel: "Annulla",
   Allow: "Consenti",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "I bot su {host} possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso nelle Impostazioni.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso dal menu dell'app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi disattivarlo nelle Impostazioni.",
   "Local computer access requires an app-managed local instance.":
     "L'accesso al computer locale richiede un'istanza locale gestita dall'app.",
   "Local server is unavailable": "Il server locale non è disponibile",
+
+  // Browser sign-in
   "A sign-in attempt is already active. Cancel it and retry.":
     "È già in corso un tentativo di accesso. Annullalo e riprova.",
   "Could not open browser sign-in. Close other sign-in attempts and retry.":
@@ -80,6 +98,8 @@ export const IT_MESSAGES: Record<string, string> = {
   "Sign-in callback rejected. Return to Rakazo to retry.":
     "Risposta di accesso rifiutata. Torna a Rakazo per riprovare.",
   "You can close this tab and return to Rakazo.": "Puoi chiudere questa scheda e tornare a Rakazo.",
+
+  // Setup window
   "Set up Rakazo": "Configura Rakazo",
   "Quit Rakazo": "Esci da Rakazo",
   "Welcome to Rakazo": "Benvenuto in Rakazo",
@@ -101,6 +121,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Almost ready…": "Quasi pronto…",
   "Rakazo is ready.": "Rakazo è pronto.",
   "{size} downloaded": "{size} scaricati",
+  "{done} of {total}": "{done} di {total}",
   "Connecting…": "Connessione…",
   "Checking…": "Verifica…",
   "Rakazo answered at {url}.": "Rakazo ha risposto su {url}.",
@@ -114,6 +135,8 @@ export const IT_MESSAGES: Record<string, string> = {
   "Setup bridge unavailable.": "Il collegamento di configurazione non è disponibile.",
   "Setup could not start. Quit Rakazo and try again.":
     "Impossibile avviare la configurazione. Chiudi Rakazo e riprova.",
+
+  // Connecting to a server
   "Enter a server address.": "Inserisci l'indirizzo di un server.",
   "Enter a valid http:// or https:// address.": "Inserisci un indirizzo http:// o https:// valido.",
   "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.":
@@ -151,6 +174,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "Connessione riuscita, ma impossibile salvare la configurazione per il prossimo avvio. Premi di nuovo Continua.",
   "The app-managed Rakazo services are not ready. Retry setup.":
     "I servizi Rakazo gestiti dall'app non sono pronti. Riprova la configurazione.",
+
+  // Docker
   "Docker is installed, but Docker Compose is missing. Install Docker Desktop or the docker-compose-plugin.":
     "Docker è installato, ma manca Docker Compose. Installa Docker Desktop o docker-compose-plugin.",
   "Could not check Docker Compose. Check the output below, then retry.":
@@ -239,14 +264,14 @@ export const IT_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Riavvia Rakazo",
   "Not Now": "Non ora",
   "Restart Rakazo to finish setup": "Riavvia Rakazo per completare la configurazione",
+  // Page apps
+  "Keep on Top": "Mantieni in primo piano",
+  "Open in Rakazo": "Apri in Rakazo",
+  "Uninstall…": "Disinstalla…",
+  "Uninstall {name}?": "Disinstallare {name}?",
+  Uninstall: "Disinstalla",
   "Allow {name} to ask its bot?": "Consentire a {name} di fare domande al suo bot?",
   "Allow {name} to show notifications?": "Consentire a {name} di mostrare notifiche?",
-  "Keep on Top": "Mantieni in primo piano",
-  "Move to Trash": "Sposta nel Cestino",
-  "Open in Rakazo": "Apri in Rakazo",
-  Uninstall: "Disinstalla",
-  "Uninstall {name}?": "Disinstallare {name}?",
-  "Uninstall…": "Disinstalla…",
-  "{done} of {total}": "{done} di {total}",
   "{name} was removed.": "{name} è stato rimosso.",
+  "Move to Trash": "Sposta nel Cestino",
 };

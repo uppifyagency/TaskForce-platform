@@ -13,6 +13,7 @@ export const daytonaComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    remoteDiskMount: "in-guest",
   },
   env: {
     daytonaApiKey: { name: "DAYTONA_API_KEY", read: raw, required: true },
