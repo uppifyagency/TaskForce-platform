@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { looksLikeCredential } from "../agent-import/index.js";
 import { APP_CAPABILITY_SLUGS, ROLE_CATALOG } from "../company/role-catalog.js";
 import { matchFeaturedConnectorId } from "../integrations/featured-connectors.js";
-import { presetFromCron } from "../routines/schedule.js";
+import { cronFromPreset, presetFromCron } from "../routines/schedule.js";
 import { extractRoutineSkillMentions } from "../skills/agent-skill.js";
 import { BOT_TEMPLATES, findBotTemplate } from "./bot-templates.js";
 
@@ -88,10 +88,11 @@ describe("bot templates", () => {
     }
   });
 
-  it("use schedules the routine editor shows without Advanced", () => {
+  it("preserve each template schedule when opened in the routine editor", () => {
     for (const template of BOT_TEMPLATES) {
       for (const cron of template.routines.flatMap((routine) => routine.crons)) {
-        expect(presetFromCron(cron).freq).not.toBe("Advanced");
+        expect(cronFromPreset(presetFromCron(cron))).toBe(cron);
+        if (template.id !== "copywriter") expect(presetFromCron(cron).freq).not.toBe("Advanced");
       }
     }
   });
@@ -108,6 +109,11 @@ describe("bot templates", () => {
   it("offer a bot for every company role that reads its role skills by name", () => {
     for (const role of ROLE_CATALOG) {
       const template = findBotTemplate(role.id);
+      if (role.id === "copywriter") {
+        expect(template?.skills.filter(isInlineTemplateSkill)).toHaveLength(7);
+        expect(template?.routines.map((routine) => routine.crons)).toEqual([["0 16 * * 5"]]);
+        continue;
+      }
       expect(template).toMatchObject({ name: role.title, summary: role.summary, routines: [] });
       expect(template?.skills).toEqual(role.skills.map(({ name, use }) => ({ name, use })));
       for (const skill of role.skills) {

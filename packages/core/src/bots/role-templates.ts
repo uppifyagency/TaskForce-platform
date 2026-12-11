@@ -7,6 +7,8 @@ import {
 } from "../company/role-catalog.js";
 import { roleBotInstructions } from "../company/role-catalog.prompt.js";
 
+import { copywriterPackage } from "./copywriter.prompt.js";
+
 const ROLE_SAMPLES: Record<RoleId, string> = {
   "social-media": [
     "**LinkedIn**",
@@ -111,6 +113,7 @@ function roleTemplate(role: RoleDefinition): BotTemplate {
     skills: role.skills.map((skill) => ({ name: skill.name, use: skill.use })),
     routines: [],
     apps: roleApps(role),
+    ...(role.id === "copywriter" ? copywriterPackage : {}),
   };
   return { ...content, version: contentVersion(content) };
 }

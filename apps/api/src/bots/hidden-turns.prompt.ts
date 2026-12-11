@@ -1,3 +1,4 @@
+import type { RoleDefinition } from "@rakazo/core/company";
 import { COMPANY_PROFILE_PATH } from "@rakazo/core/company";
 
 type BotIntroSignupSurvey = {
@@ -64,10 +65,19 @@ export function botIntroPrompt(input: {
 
 export function roleTemplateFirstPrompt(input: {
   userName: string;
-  role: { title: string; summary: string };
+  role: Pick<RoleDefinition, "id" | "title" | "summary">;
   hasCompanyProfile: boolean;
 }): string {
   const byName = input.userName ? " by first name" : "";
+  if (input.role.id === "copywriter") {
+    return [
+      "Use any brief or draft already supplied and deliver the work now.",
+      input.hasCompanyProfile ? "Use the existing company profile for context." : undefined,
+      "If there is no assignment yet, ask what to write or invite the person to paste a draft.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const greeting = `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and says in one line what you do`;
   return [
     [
