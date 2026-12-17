@@ -1,4 +1,4 @@
-# Rakazo
+# TaskForce Platform
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
@@ -7,7 +7,12 @@
 [![App Store で iPhone 版をダウンロード](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/rakazo/id6801531099)
 [![Google Play で Android 版をダウンロード](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.rakazo.app)
 
-![Rakazo：本当に自分のものにできる AI チームメイト](./docs/readme-hero.png)
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/hero-dark.svg">
+<img src="./docs/readme/hero-light.svg" alt="TaskForce Platform：本当に自分のものにできる AI チームメイト" width="100%">
+</picture>
+
+TaskForce Platform は [Rakazo](https://github.com/elie222/rakazo) をベースにしています。
 
 Rakazo は、Grok Bot のオープンソースかつセルフホスト可能な代替ツールです。
 
@@ -44,7 +49,10 @@ Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の�
 
 ブラウザー、ターミナル、ファイル、フルデスクトップ。作業を見守り、サインインが必要なときは操作を代わり、また任せられます。
 
-<img src="./docs/screenshots/readme/computer.png" alt="ブラウザーを開いたボットのチームコンピューター" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/computer-dark.svg">
+<img src="./docs/readme/computer-light.svg" alt="ボットが自分のブラウザーで列車を選び、ターミナルが運賃を保存する様子" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -53,7 +61,10 @@ Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の�
 
 ボットをグループに入れて @ メンション。作業を分担し、互いに確認して、結果を報告します。
 
-<img src="./docs/screenshots/readme/groups.png" alt="3 つのボットが一緒に依頼に応えるグループチャット" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/groups-dark.svg">
+<img src="./docs/readme/groups-light.svg" alt="3 つのボットがグループチャットで仕事を引き継ぐ様子" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -64,7 +75,10 @@ Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の�
 
 スケジュール、メール、Webhook でボットを実行し、すべての実行履歴を確認できます。
 
-<img src="./docs/screenshots/readme/routines.png" alt="平日のルーティンと実行履歴、横にボットとのチャット" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/routines-dark.svg">
+<img src="./docs/readme/routines-light.svg" alt="平日のルーティンとトリガー、実行履歴" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -73,7 +87,10 @@ Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の�
 
 ボットがライブのダッシュボードやドキュメントを作成。全画面で開き、共有し、内容について質問できます。
 
-<img src="./docs/screenshots/readme/pages.png" alt="ボットが作成した全画面のグロースダッシュボード" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/pages-dark.svg">
+<img src="./docs/readme/pages-light.svg" alt="最新の数値とグラフが並ぶショップ概要ページ" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -84,7 +101,10 @@ Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の�
 
 Gmail、Slack、GitHub、Notion、Linear など数千のアプリに加え、自分の MCP サーバーや OpenAPI ツールも使えます。
 
-<img src="./docs/screenshots/readme/integrations.png" alt="アプリ連携のカタログ" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/integrations-dark.svg">
+<img src="./docs/readme/integrations-light.svg" alt="Gmail、Slack、GitHub、Notion、Linear、MCP サーバー、OpenAPI、GraphQL につながったボット" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -93,7 +113,10 @@ Gmail、Slack、GitHub、Notion、Linear など数千のアプリに加え、自
 
 Web、デスクトップ、iPhone、iPad、Android が同じサーバーにつながります。
 
-<img src="./docs/screenshots/readme/mobile.png" alt="iPhone のボット一覧とチャット" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/devices-dark.svg">
+<img src="./docs/readme/devices-light.svg" alt="ノート PC、タブレット、スマートフォン、腕時計に表示された同じチャット" width="100%">
+</picture>
 
 </td>
 </tr>
