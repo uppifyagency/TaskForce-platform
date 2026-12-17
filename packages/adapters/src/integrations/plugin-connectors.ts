@@ -6,16 +6,16 @@ import {
   buildSkillMd,
   deadlineSignal,
   findSkillByName,
-  isAbortError,
   isRecord,
-  isTimeoutError,
   parseSkillMd,
   retry,
 } from "@rakazo/core";
 import { z } from "zod";
 import { BUILTIN_AGENT_SKILLS } from "../tools/builtin-skills.prompt.js";
+import { resolveBundledSkillPack } from "../tools/curated-skills.prompt.js";
 import { fetchSafeWebText } from "../web/web-ssrf.js";
 import { assertNoSensitiveQuery } from "./connector-http.js";
+import { isTransientFetchError } from "./plugin-preview.js";
 import {
   isAgentSkillResourcePath,
   isSkillDocumentPath,
@@ -24,15 +24,20 @@ import {
   referencedSkillResources,
   skillFolder,
 } from "./plugin-skill-resources.js";
-import { parsePluginSource, safePath } from "./plugin-source.js";
+import { parsePluginSource, pluginSourceErrorMessage, safePath } from "./plugin-source.js";
 
-export { parsePluginSource };
+export { parsePluginSource, pluginSourceErrorMessage };
 
 export type PluginSourceRef = { gitUrl: string; ref?: string; subdir?: string };
-export type PluginRepoFile = { path: string; content: string };
+export type PluginRepoFile = { path: string; content: string; blobSha?: string };
+type PluginRepoFetchOptions = {
+  /** Skip downloading skill companion file bodies; validate and digest them from git tree metadata. */
+  previewOnly?: boolean;
+};
 export type PluginRepoFetcher = (
   ref: PluginSourceRef,
   signal?: AbortSignal,
+  options?: PluginRepoFetchOptions,
 ) => Promise<{ files: PluginRepoFile[]; resolvedSha: string }>;
 export type PluginSkillEntry = {
   name: string;
@@ -70,6 +75,8 @@ export type ParsedPlugin = {
   keywords: string[];
   resolvedSha: string;
   digest: string;
+  /** Body-based digest for existing installs recorded before blob-SHA companion digests. */
+  legacyDigest?: string;
   skills: PluginSkillEntry[];
   mcpServers: PluginMcpServerEntry[];
   skipped: PluginSkippedEntry[];
@@ -83,7 +90,7 @@ const MAX_FILES = 350;
 const MAX_CATALOG_FILES = 4000;
 const MAX_CATALOG_SKILLS = 500;
 const MAX_TREE_ENTRIES = 5000;
-const FETCH_CONCURRENCY = 8;
+const FETCH_CONCURRENCY = 20;
 const MAX_CATALOG_FETCH_CONCURRENCY = 16;
 const CATALOG_FETCH_TIMEOUT_MS = 60_000;
 const MAX_BYTES = 8_000_000;
@@ -118,6 +125,8 @@ const OVERSIZED_FILE = "\u0000";
 const UNREADABLE_FILE = "\u0001";
 /** A listed Agent Skills file that was outside the bounded catalog preview. */
 const UNFETCHED_FILE = "\u0002";
+/** A skill companion file validated from git tree metadata during preview; downloaded on install. */
+const PREVIEW_COMPANION_FILE = "\u0003";
 /** A whole component (skill folder, agent, command, MCP config or manifest) that is a link. */
 const UNREADABLE_COMPONENT =
   /^(skills\/[^/]+|agents\/[^/]+|commands\/[^/]+|\.?mcp\.json|plugin\.json|\.[a-z-]+-plugin(\/plugin\.json)?)$/;
@@ -170,11 +179,12 @@ export const readPublicPluginText: PluginTextReader = async (url, maxBytes, sign
   (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
 
 /** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
-export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal) =>
+export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal, options) =>
   fetchGitHubRepo(
     ref,
     signal,
     async (url, maxBytes, signal) => (await fetchSafeWebText(url, { maxBytes, signal })).body,
+    options,
   );
 
 const READ_ATTEMPTS = 3;
@@ -182,8 +192,11 @@ const READ_ATTEMPTS = 3;
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,
   signal?: AbortSignal,
-  readOnce: PluginTextReader = readPublicPluginText,
+  readOrOptions?: PluginTextReader | PluginRepoFetchOptions,
+  maybeOptions?: PluginRepoFetchOptions,
 ): ReturnType<PluginRepoFetcher> {
+  const readOnce = typeof readOrOptions === "function" ? readOrOptions : readPublicPluginText;
+  const options = typeof readOrOptions === "function" ? maybeOptions : readOrOptions;
   const read: PluginTextReader = (url, maxBytes, readSignal) =>
     retry(() => readOnce(url, maxBytes, readSignal), {
       attempts: READ_ATTEMPTS,
@@ -214,7 +227,7 @@ export async function fetchGitHubRepo(
     ),
   ) as {
     truncated?: boolean;
-    tree?: Array<{ path: string; type: string; mode: string; size?: number }>;
+    tree?: Array<{ path: string; type: string; mode: string; size?: number; sha?: string }>;
   };
   if (tree.truncated || !Array.isArray(tree.tree))
     throw new Error("Plugin repository tree is incomplete");
@@ -257,6 +270,7 @@ export async function fetchGitHubRepo(
   const contentDeadline = catalogMode ? deadlineSignal(CATALOG_FETCH_TIMEOUT_MS, signal) : deadline;
 
   const contents = new Map<string, string>();
+  const companionBlobShas = new Map<string, string>();
   const entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
   for (const entry of selected) {
     const path = entry.path.slice(prefix.length);
@@ -324,6 +338,15 @@ export async function fetchGitHubRepo(
             fileByteLimit(relativePath),
             contentDeadline,
           );
+          const expected = companionBlobShas.get(path);
+          if (expected && FULL_SHA.test(expected)) {
+            const actual = createHash("sha1")
+              .update(`blob ${Buffer.byteLength(body)}\0`)
+              .update(body)
+              .digest("hex");
+            if (actual !== expected)
+              throw new Error("Plugin companion file did not match the repository tree");
+          }
           total += Buffer.byteLength(body);
           if (total > (catalogMode ? MAX_CATALOG_BYTES : MAX_BYTES))
             throw new Error("Plugin content is too large");
@@ -383,17 +406,25 @@ export async function fetchGitHubRepo(
       }
       for (const entry of fetchableCandidates) {
         fetched++;
-        resourceWanted.push(entry.absolutePath);
+        if (entry.sha) companionBlobShas.set(entry.absolutePath, entry.sha);
+        if (options?.previewOnly && entry.sha && typeof entry.size === "number") {
+          contents.set(entry.absolutePath, PREVIEW_COMPANION_FILE);
+        } else {
+          resourceWanted.push(entry.absolutePath);
+        }
         scheduled.add(entry.absolutePath);
       }
       catalogBytes += candidateBytes;
     }
-    await download(resourceWanted);
+    if (resourceWanted.length) await download(resourceWanted);
   }
 
   // Parallel downloads finish in any order; parsing must not depend on it.
   const files = [...contents]
-    .map(([path, content]) => ({ path, content }))
+    .map(([path, content]) => {
+      const blobSha = companionBlobShas.get(path);
+      return blobSha ? { path, content, blobSha } : { path, content };
+    })
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { files, resolvedSha: sha };
 }
@@ -681,16 +712,23 @@ export function parsePluginDirectory(input: {
     ? MAX_BYTES
     : MAX_CATALOG_BYTES;
   const files = new Map<string, string>();
+  const blobShas = new Map<string, string>();
   let bytes = 0;
   for (const file of input.files) {
     const path = safePath(file.path);
-    const marker = [OVERSIZED_FILE, UNREADABLE_FILE, UNFETCHED_FILE].includes(file.content);
+    const marker = [
+      OVERSIZED_FILE,
+      UNREADABLE_FILE,
+      UNFETCHED_FILE,
+      PREVIEW_COMPANION_FILE,
+    ].includes(file.content);
     const fileBytes = marker ? 0 : Buffer.byteLength(file.content);
     bytes += fileBytes;
     if (fileBytes > fileByteLimit(path) || bytes > maxBytes)
       throw new Error("Plugin content is too large");
     if (files.has(path)) throw new Error("Plugin contains duplicate file paths");
     files.set(path, file.content);
+    if (file.blobSha) blobShas.set(path, file.blobSha);
   }
   const manifestPath = MANIFESTS.find((path) => files.has(path));
   let format: ParsedPlugin["format"];
@@ -770,7 +808,14 @@ export function parsePluginDirectory(input: {
     else skills.push(skill);
   }
   skills.sort((a, b) => a.name.localeCompare(b.name));
-  const canonical = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const sorted = [...files.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const canonical = sorted.map(([p, c]) => [p, blobShas.has(p) ? `blob:${blobShas.get(p)}` : c]);
+  const sha256 = (value: unknown) =>
+    `sha256:${createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
+  const legacyDigest =
+    blobShas.size > 0 && sorted.every(([, c]) => c !== PREVIEW_COMPANION_FILE)
+      ? sha256(sorted)
+      : undefined;
   return {
     format,
     name: manifest.name,
@@ -782,7 +827,8 @@ export function parsePluginDirectory(input: {
     license: manifest.license ?? null,
     keywords: manifest.keywords ?? [],
     resolvedSha: input.resolvedSha,
-    digest: `sha256:${createHash("sha256").update(JSON.stringify(canonical)).digest("hex")}`,
+    digest: sha256(canonical),
+    ...(legacyDigest ? { legacyDigest } : {}),
     skills,
     mcpServers: agentSkillBundle
       ? []
@@ -911,9 +957,15 @@ export async function previewPluginInstall(options: {
   source: string;
   signal?: AbortSignal;
   fetcher?: PluginRepoFetcher;
+  previewOnly?: boolean;
 }): Promise<ParsedPlugin & { source: PluginSourceRef }> {
+  const bundled = resolveBundledSkillPack(options.source);
+  if (bundled) return { ...parsePluginDirectory(bundled), source: bundled.source };
   const source = parsePluginSource(options.source);
-  const repo = await (options.fetcher ?? fetchGitHubRepo)(source, options.signal);
+  const fetcher = options.fetcher ?? fetchGitHubRepo;
+  const repo = options.previewOnly
+    ? await fetcher(source, options.signal, { previewOnly: true })
+    : await fetcher(source, options.signal);
   if (source.ref && FULL_SHA.test(source.ref) && source.ref !== repo.resolvedSha) {
     throw new Error("Plugin commit SHA did not match the requested pin");
   }
@@ -923,34 +975,17 @@ export async function previewPluginInstall(options: {
     .map((file) => ({
       path: file.path.slice(prefix.length),
       content: file.content,
+      ...(file.blobSha ? { blobSha: file.blobSha } : {}),
     }));
   if (source.subdir && !files.length)
     throw new Error(`Plugin subdirectory "${source.subdir}" not found`);
-  const repositoryName = new URL(source.gitUrl).pathname.split("/").filter(Boolean).at(-1);
-  const fallbackName = source.subdir?.split("/").at(-1) ?? repositoryName;
+  const fallbackName =
+    source.subdir?.split("/").at(-1) ??
+    new URL(source.gitUrl).pathname.split("/").filter(Boolean).at(-1);
   return {
     ...parsePluginDirectory({ files, resolvedSha: repo.resolvedSha, fallbackName }),
     source,
   };
 }
 
-/** Timeouts, aborts, rate limits and server errors say nothing about the plugin itself. */
-export function isTransientFetchError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (isAbortError(error) || isTimeoutError(error)) return true;
-  return /HTTP (408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
-    error.message,
-  );
-}
-
-/**
- * Whether a failed plugin load is a fault in our own code. Loading parses the address, fetches
- * it and parses what came back, and reads no store, so any other failure is about the source.
- * The fetch client reports a network failure as a TypeError too, with the cause attached.
- */
-export function isPluginLoadFault(error: unknown): boolean {
-  if (error instanceof TypeError) return error.cause === undefined;
-  return error instanceof ReferenceError || error instanceof RangeError;
-}
-
-export { pluginPreviewDto } from "./plugin-preview.js";
+export { isPluginLoadFault, isTransientFetchError, pluginPreviewDto } from "./plugin-preview.js";

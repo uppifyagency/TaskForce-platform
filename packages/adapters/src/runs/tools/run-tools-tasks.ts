@@ -3,7 +3,12 @@ import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
-import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import {
+  isKnownSandboxKind,
+  sandboxKindCapabilities,
+  supportedDevSandboxProviders,
+} from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { mcpEventToolError } from "../../mcp/events/event-client.js";
 import {
@@ -332,7 +337,7 @@ export const taskTools: ToolHandlers = {
     const { deps, run } = ctx;
     const { args } = call;
     const placeFiles = skillFilesPlacer(ctx, call.name);
-    return skillReadFromTool(
+    const skill = await skillReadFromTool(
       deps.prisma,
       {
         spaceId: run.spaceId,
@@ -346,6 +351,16 @@ export const taskTools: ToolHandlers = {
       (input) => readRoleSkill(deps, input, ctx.context.signal, placeFiles),
       placeFiles,
     );
+    if (skill.source !== "builtin" || skill.name !== "Delera") return skill;
+    const kind = ctx.computer.kind;
+    return {
+      ...skill,
+      currentRun: {
+        computerProvider: ctx.computer.available && isKnownSandboxKind(kind) ? kind : undefined,
+        supportedDevSandboxProviders,
+        sandboxToolAvailable: ctx.tools.builtins.some((tool) => tool.name === DEV_SANDBOX_TOOL),
+      },
+    };
   },
   async skill_create(ctx, call) {
     const { deps, run } = ctx;

@@ -21,7 +21,15 @@ import {
   updateMember,
   updateProfile,
 } from "@rakazo/core/company";
-import { Button, Disclosure, Input, OptionSelect, Textarea } from "@rakazo/ui-web";
+import {
+  Button,
+  Disclosure,
+  Field,
+  FieldLabel,
+  Input,
+  OptionSelect,
+  Textarea,
+} from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useState } from "react";
@@ -125,38 +133,34 @@ export function CompanyForm(props: {
       <h1 className="text-display font-medium text-foreground">
         <Trans>Your company</Trans>
       </h1>
-      <label
-        htmlFor={`${fieldId}-website`}
-        className="mt-8 block text-body font-medium text-foreground"
-      >
-        <Trans>Website</Trans>
-      </label>
-      <Input
-        id={`${fieldId}-website`}
-        value={websiteUrl}
-        onChange={(event) => setWebsiteUrl(event.target.value)}
-        inputMode="url"
-        autoComplete="url"
-        required
-        maxLength={COMPANY_WEBSITE_MAX}
-        className="mt-2"
-      />
-      <label
-        htmlFor={`${fieldId}-description`}
-        className="mt-6 block text-body font-medium text-foreground"
-      >
-        <Trans>What does it do?</Trans>
-      </label>
-      <Textarea
-        id={`${fieldId}-description`}
-        value={description}
-        onChange={(event) => setDescription(event.target.value)}
-        required
-        minLength={COMPANY_DESCRIPTION_MIN}
-        maxLength={COMPANY_DESCRIPTION_MAX}
-        rows={4}
-        className="mt-2"
-      />
+      <Field className="mt-8">
+        <FieldLabel htmlFor={`${fieldId}-website`}>
+          <Trans>Website</Trans>
+        </FieldLabel>
+        <Input
+          id={`${fieldId}-website`}
+          value={websiteUrl}
+          onChange={(event) => setWebsiteUrl(event.target.value)}
+          inputMode="url"
+          autoComplete="url"
+          required
+          maxLength={COMPANY_WEBSITE_MAX}
+        />
+      </Field>
+      <Field className="mt-6">
+        <FieldLabel htmlFor={`${fieldId}-description`}>
+          <Trans>What does it do?</Trans>
+        </FieldLabel>
+        <Textarea
+          id={`${fieldId}-description`}
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          required
+          minLength={COMPANY_DESCRIPTION_MIN}
+          maxLength={COMPANY_DESCRIPTION_MAX}
+          rows={4}
+        />
+      </Field>
       {props.failed || props.error ? (
         <p role="alert" className="mt-4 text-body-sm text-destructive">
           {props.error ? (

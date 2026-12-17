@@ -1,4 +1,5 @@
 import type { BotTemplate, ConnectionCatalogItem } from "@rakazo/contracts";
+import { isInlineTemplateSkill } from "@rakazo/contracts";
 import { matchConnectedAppCatalog } from "../integrations/app-connect.js";
 import { ROLE_TEMPLATES } from "./role-templates.js";
 
@@ -238,4 +239,17 @@ export function botTemplateApps(
     const entry = matchConnectedAppCatalog(catalog, app);
     return entry ? [entry] : [];
   });
+}
+
+/** The text shown for the bot a template makes: its description, then its instructions. */
+export function botTemplateInstructionsText(
+  template: Pick<BotTemplate, "description" | "instructions">,
+): string {
+  return [template.description, template.instructions].filter(Boolean).join("\n\n");
+}
+
+/** The text shown for a skill a template adds: its description, then its body. */
+export function botTemplateSkillText(skill: BotTemplate["skills"][number]): string {
+  if (!isInlineTemplateSkill(skill)) return skill.use;
+  return `${skill.description}\n\n${skill.body}`;
 }

@@ -1,4 +1,4 @@
-# Rakazo
+# TaskForce Platform
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
@@ -7,9 +7,14 @@
 [![Download on the App Store](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/rakazo/id6801531099)
 [![Get Android on Google Play](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.rakazo.app)
 
-![Rakazo — AI teammates you actually own](./docs/readme-hero.png)
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/hero-dark.svg">
+<img src="./docs/readme/hero-light.svg" alt="TaskForce Platform: AI teammates you actually own" width="100%">
+</picture>
 
-Rakazo is an open source, self-hosted alternative to Grok Bot.
+TaskForce Platform is an open source, self-hosted alternative to Grok Bot, built on
+[Rakazo](https://github.com/elie222/rakazo). The hosted service, store apps and installer linked
+below are Rakazo's.
 
 Give each AI bot a job. Each one has its own memory, routines, apps, and computer. Run it on your
 own machine, with the model you choose.
@@ -44,7 +49,10 @@ Learn more at [rakazo.com](https://rakazo.com).
 
 A browser, terminal, files, and a full desktop. Watch it work, take control to sign in, and hand it back.
 
-<img src="./docs/screenshots/readme/computer.png" alt="A bot's Team Computer with a browser open" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/computer-dark.svg">
+<img src="./docs/readme/computer-light.svg" alt="A bot picks a train in its own browser while a terminal saves the fares" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -53,7 +61,10 @@ A browser, terminal, files, and a full desktop. Watch it work, take control to s
 
 Put bots in a group and @mention them. They split the work, check each other, and report back.
 
-<img src="./docs/screenshots/readme/groups.png" alt="A group chat where three bots answer a request together" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/groups-dark.svg">
+<img src="./docs/readme/groups-light.svg" alt="Three bots in a group chat hand work to each other" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -64,7 +75,10 @@ Put bots in a group and @mention them. They split the work, check each other, an
 
 Run a bot on a schedule, from an email, or from a webhook, and see every run.
 
-<img src="./docs/screenshots/readme/routines.png" alt="An active weekday routine with its run history beside the bot's chat" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/routines-dark.svg">
+<img src="./docs/readme/routines-light.svg" alt="A weekday routine with its triggers and run history" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -73,7 +87,10 @@ Run a bot on a schedule, from an email, or from a webhook, and see every run.
 
 Bots build live dashboards and documents you can open full screen, share, and ask about.
 
-<img src="./docs/screenshots/readme/pages.png" alt="A full-screen growth dashboard a bot built" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/pages-dark.svg">
+<img src="./docs/readme/pages-light.svg" alt="A shop overview page with live figures and a chart" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -84,20 +101,244 @@ Bots build live dashboards and documents you can open full screen, share, and as
 
 Gmail, Slack, GitHub, Notion, Linear and thousands more, plus your own MCP servers and OpenAPI tools.
 
-<img src="./docs/screenshots/readme/integrations.png" alt="The integrations catalog" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/integrations-dark.svg">
+<img src="./docs/readme/integrations-light.svg" alt="A bot connected to Gmail, Slack, GitHub, Notion, Linear, an MCP server, OpenAPI and GraphQL" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
 
 ### On every device
 
-Web, desktop, iPhone, iPad, and Android, all talking to the same server.
+Web, desktop, iPhone, iPad, Apple Watch, and Android, all talking to the same server.
 
-<img src="./docs/screenshots/readme/mobile.png" alt="The bot list and a chat on iPhone" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/devices-dark.svg">
+<img src="./docs/readme/devices-light.svg" alt="The same chat on a laptop, tablet, phone and watch" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Memory
+
+Bots keep short notes between chats. Read, edit or delete any of them, and share some across a space.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/memory-dark.svg">
+<img src="./docs/readme/memory-light.svg" alt="A bot's memory as three short notes with edit and delete buttons" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Skills
+
+Save a way of working once and call it with `/`. Show a bot a task and it drafts the skill for you.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/skills-dark.svg">
+<img src="./docs/readme/skills-light.svg" alt="The slash menu of saved skills above a draft skill with Test and Save" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Approvals
+
+Choose when bots ask first, always allow or block a tool, and set a spending limit.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/approvals-dark.svg">
+<img src="./docs/readme/approvals-light.svg" alt="A bot asks before sending an email: Deny, Always allow this tool or Allow once" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Vault
+
+API keys, website logins, cards and contacts, encrypted, with a record of each use.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/vault-dark.svg">
+<img src="./docs/readme/vault-light.svg" alt="The vault with an API key, a login, a card and a contact" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Voice and calls
+
+Talk to a bot live, let it call you, or have it phone a business once you approve.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/voice-dark.svg">
+<img src="./docs/readme/voice-light.svg" alt="A voice call with a bot, with Mute, Transcript and Hang up" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Meetings
+
+Send a bot to Zoom, Google Meet or Teams, or record in person, and get a transcript by speaker.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/meetings-dark.svg">
+<img src="./docs/readme/meetings-light.svg" alt="A meeting being recorded, with each speaker labelled in the transcript" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### In your chat apps
+
+Message the same bots from Slack, Teams, Telegram, WhatsApp, iMessage, SMS or Feishu/Lark.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/chat-apps-dark.svg">
+<img src="./docs/readme/chat-apps-light.svg" alt="A list of chat apps beside a chat where a bot moves a meeting" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Any model
+
+Sign in with ChatGPT, add your own keys, or run a local model. Set fallbacks and how hard it thinks.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/models-dark.svg">
+<img src="./docs/readme/models-light.svg" alt="A main model, two fallbacks and the thinking level" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Templates and import
+
+Start from a ready-made bot, share your own, or move one over from another assistant.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/templates-dark.svg">
+<img src="./docs/readme/templates-light.svg" alt="Four bot templates above the assistants you can import from" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Bots that manage bots
+
+A bot can create others, write their instructions, set up routines and keep the list tidy.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/bots-manage-bots-dark.svg">
+<img src="./docs/readme/bots-manage-bots-light.svg" alt="A lead bot above three others, with a request to update instructions" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Your own computer
+
+With the desktop app, bots can run commands and, on Mac and Windows, use the apps on your screen.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/your-computer-dark.svg">
+<img src="./docs/readme/your-computer-light.svg" alt="A laptop with bot access on, showing Calendar, Reminders, Messages, Notes and a terminal" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Built-in tools
+
+Web search, images and video, charts, tables, products and files, right in the chat.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/tools-dark.svg">
+<img src="./docs/readme/tools-light.svg" alt="Six tools: web search, images and video, charts, tables, shopping and files" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Tasks (Labs)
+
+A shared board of work for people and bots, with owners, priorities and comments.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/tasks-dark.svg">
+<img src="./docs/readme/tasks-light.svg" alt="A board with To do, In progress and In review, each task owned by a bot" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### Activity and artifacts
+
+Every run with its status, and every file your bots made, in one place.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/activity-dark.svg">
+<img src="./docs/readme/activity-light.svg" alt="Three runs, one waiting for you, above a PDF, a CSV and a slide deck" width="100%">
+</picture>
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Spaces and organizations
+
+Keep bots, chats, memory and computers apart, invite people, and set rules for everyone.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/spaces-dark.svg">
+<img src="./docs/readme/spaces-light.svg" alt="Two spaces with their own bots above the organization policies" width="100%">
+</picture>
+
+</td>
+<td width="50%" valign="top">
+
+### API, MCP and command line
+
+Call your bots like a model, give them tasks from other agents, or use them in a terminal.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/api-dark.svg">
+<img src="./docs/readme/api-light.svg" alt="A chat completions request above the MCP tools and the command line commands" width="100%">
+</picture>
 
 </td>
 </tr>
 </table>
+
+### Runs on your own server
+
+One server for every device, with bot computers where you want them. See the
+[self-hosting guide](./docs/self-host.md).
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/self-hosting-dark.svg">
+<img src="./docs/readme/self-hosting-light.svg" alt="Devices connect to your server (API, worker, Postgres, files), which runs the bots' computers on Docker, Kubernetes, Incus, cloud sandboxes or this computer" width="100%">
+</picture>
 
 ## Quick start (published images)
 
@@ -151,7 +392,7 @@ the `https://` address.
 
 ## Local development (source checkout)
 
-You need Node.js 24.15.0 or newer in the 24.x line, or Node.js 26+; pnpm 12;
+You need Node.js 24.24.0 or newer in the 24.x line, or Node.js 26.15.0 or newer; pnpm 12;
 and Docker. Node.js 25.x is not supported.
 
 ```bash

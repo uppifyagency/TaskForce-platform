@@ -4,6 +4,7 @@ import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
+  containsMeetingTranscript,
   HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   isCallClientNonce,
@@ -24,6 +25,7 @@ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
+import { cloudAgentAccess } from "../../cloud-agents/cloud-agent-service.js";
 import { companyPagesOffered } from "../../company-onboarding/company-pages-tool.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
@@ -39,6 +41,7 @@ import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-ca
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { teamChatRunCapabilities } from "../../messaging/team-chat/team-chat-tools.js";
 import { approvedModelCreditOffering } from "../../model-credits/offerings.js";
 import { resolveDeploymentModel } from "../../models/deployment-model.js";
 import {
@@ -53,10 +56,16 @@ import {
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
+import { macAppsAvailable } from "../../personal-calendar/native-calendar.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
-import { ROUTINE_MCP_EVENT_NOTE_START } from "../../routines/routine-watch.prompt.js";
+import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
+import {
+  ROUTINE_APP_DATA_NOTE,
+  ROUTINE_MCP_EVENT_NOTE_START,
+  ROUTINE_RESTOCK_NOTE_START,
+} from "../../routines/routine-watch.prompt.js";
 import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
@@ -72,12 +81,14 @@ import {
 } from "../../storage/thread-artifacts.prompt.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
-import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  devSandboxAvailability,
+  dispatchToolName,
   offersAgentConnectionTools,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
@@ -100,6 +111,7 @@ import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import { loadRunSourceMessage } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
 import { lazyRunComputer } from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
@@ -565,19 +577,7 @@ export async function resolveRunCapabilities(
           { userId: run.userId, spaceId: run.spaceId },
           mainRunModel,
         ));
-  const sourceMessage =
-    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
-      ? await deps.prisma.message.findUnique({
-          where: { id: run.sourceMessageId },
-          select: {
-            id: true,
-            clientNonce: true,
-            role: true,
-            blocks: true,
-            threadId: true,
-          },
-        })
-      : null;
+  const sourceMessage = await loadRunSourceMessage(hold);
   // Calls carry no schema flag: the sending client encodes them in the clientNonce.
   const sourceClientNonce = isAppConnectionFollowUp(run)
     ? null
@@ -621,7 +621,11 @@ export async function resolveRunCapabilities(
     messagingChannelRun: nonOwnerChatRun,
     runUserId: run.userId,
     botUserId: bot.userId,
-    ownerComputerRoutine: parts.records.ownerComputerRoutine,
+    // Keep the approved run isolated from new skill text even when that match
+    // turns the device switch off. The settings view checks the same fingerprint.
+    ownerComputerRoutine:
+      parts.records.ownerComputerRoutine &&
+      routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
   });
   let userComputer: UserComputerState;
   let userComputerShell = false;
@@ -659,10 +663,10 @@ export async function resolveRunCapabilities(
         )
       )?.length,
   );
-  const cloudAgent = await cloudAgentPromise;
+  const access = cloudAgentAccess(await cloudAgentPromise);
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
   const cloudAgentCleanupEnabled = Boolean(
-    !cloudAgent &&
+    !access.cloudAgent &&
       deps.userCloudAgents &&
       (await deps.prisma.cloudAgent
         .findFirst({
@@ -691,6 +695,7 @@ export async function resolveRunCapabilities(
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
+    computerKind: parts.computer.computerKind,
     computerAvailable,
     graphicalToolsAllowed,
     computerScreenshotAllowed: graphical && !heldForTakeover,
@@ -706,7 +711,7 @@ export async function resolveRunCapabilities(
     userComputerScreen,
     userComputerConnected,
     phoneAppUsage,
-    cloudAgent,
+    ...access,
     cloudAgentCleanupEnabled,
   };
 }
@@ -747,7 +752,7 @@ export async function selectRunTools(
   const { connectedPlugins, semanticMemory } = parts.connected;
   const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
   const {
-    cloudAgent,
+    cloudAgentEnabled,
     cloudAgentCleanupEnabled,
     computerAvailable,
     computerScreenshotAllowed,
@@ -775,8 +780,7 @@ export async function selectRunTools(
           (sourceMessage && mayBeChannelMessage(sourceMessage)),
       ),
   );
-  // In a group the members are the room's; a bot elsewhere messages the Space's other bots. A
-  // routine with its owner's computer messages none, nor reads their names and descriptions.
+  // Groups use their own roster. Owner-computer routines cannot read or message other bots.
   const teammates =
     conversationThread.groupId || ownerComputerRoutine
       ? []
@@ -803,9 +807,13 @@ export async function selectRunTools(
     select: { id: true },
     take: 1,
   });
+  const sandbox = computerAvailable
+    ? await devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
+    : undefined;
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
+      macApps: await macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
       calendarEnabled,
       collectionsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
@@ -814,8 +822,10 @@ export async function selectRunTools(
       ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
+      teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
       memoryArchiveAvailable: parts.turnContext.memoryArchiveAvailable,
       computerAvailable,
+      devSandboxesAvailable: sandbox?.available,
       graphicalToolsAllowed,
       computerScreenshotAllowed:
         computerScreenshotAllowed &&
@@ -833,7 +843,7 @@ export async function selectRunTools(
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
       credentialProxy: credentialProxy?.displayName,
-      cloudAgentEnabled: Boolean(cloudAgent),
+      cloudAgentEnabled,
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
@@ -845,6 +855,9 @@ export async function selectRunTools(
       fleetManagement: bot.fleetManagement,
       createBotsAllowed: await mayCreateBots(deps.prisma, run),
       hasTeammates: teammates.length > 0,
+      onlyRequester:
+        teammates.length === 1 && teammates[0]?.id === parts.records.peerMessage?.fromBotId,
+      peerIntent: parts.records.peerMessage?.intent,
       hasGroups: otherGroups.length > 0,
       privateChat: Boolean(privateMemberUserId),
       followUpFromUser: sourceMessage?.role === "user",
@@ -880,7 +893,10 @@ export async function selectRunTools(
   // never reads (see selectBuiltinToolsForRun's ownPromptOnly).
   const exposedConnectorTools = ownerComputerRoutine
     ? []
-    : discovered.filter((tool) => !builtinAgentTools.some((builtin) => builtin.name === tool.name));
+    : discovered.flatMap((tool) => {
+        const name = dispatchToolName(tool);
+        return name ? [{ ...tool, name }] : [];
+      });
   const strategicConnectorTools = filterStrategicInitiativeTools(exposedConnectorTools, {
     trigger: run.trigger,
     clientNonce: run.clientNonce,
@@ -900,21 +916,34 @@ export async function selectRunTools(
   // Outbound destinations this run may reach without asking. See outboundSiteGate and
   // connectorReadRequiresApproval; approvals from earlier attempts are read back from effects.
   const searchResultUrls = new Set<string>();
-  // The task keeps the event note from when the run fired, even if the routine changes later.
-  const hasMcpEventInput =
-    run.trigger === "routine" && task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START);
+  // The task keeps the event, restock or app note from when the run fired, even if the routine
+  // changes later. Each carries text from outside: an event's payload, a product page's fields,
+  // what an app returned.
+  const hasWatchedOutsideInput =
+    run.trigger === "routine" &&
+    (task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START) ||
+      task.prompt.includes(ROUTINE_RESTOCK_NOTE_START) ||
+      task.prompt.includes(ROUTINE_APP_DATA_NOTE));
+  const recordedHistory = history.flatMap((entry) =>
+    entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
+  );
   const initiallyTainted =
+    recordedHistory.length > 0 ||
+    containsMeetingTranscript(task.prompt) ||
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
     !ownerStartedRun ||
-    hasMcpEventInput ||
+    hasWatchedOutsideInput ||
     Boolean(turnCheckpoint) ||
     Boolean(checkpointLoadError) ||
     historyReplaysOutsideContent(history);
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
-    ...(taskPromptIsOutside(run, ownerStartedRun) ? [task.prompt] : []),
+    ...recordedHistory,
+    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
+      ? [parts.turnContext.routinePrompt ?? task.prompt]
+      : []),
     ...historyToolResults(history),
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
@@ -930,6 +959,8 @@ export async function selectRunTools(
       trigger: run.trigger,
       disabledBuiltinTools: bot.disabledBuiltinTools,
       computerAvailable,
+      sandboxProviderWithoutConnection:
+        ownerStartedRun && !nonOwnerChatRun ? sandbox?.missingProvider : undefined,
     },
     tools,
   );

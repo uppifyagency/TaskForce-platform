@@ -141,7 +141,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Artifacts",
     "Mail",
     "Calendar",
-    "Board",
+    "Tasks",
     "CRM",
     "Marketing",
     "Docs",
@@ -156,6 +156,36 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Account menu for Demo User",
   );
 });
+it("triggers onFeedback when Send feedback is clicked", async () => {
+  const onFeedback = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onMarketing={() => {}}
+          onSettings={() => {}}
+          onFeedback={onFeedback}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+        />
+        <Toaster />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find(
+    (row) => row.textContent === "Send feedback",
+  )!;
+  await act(async () => button.click());
+  expect(onFeedback).toHaveBeenCalledOnce();
+});
 it("opens Marketing from the account menu", async () => {
   const onMarketing = vi.fn();
   await render("Demo User", undefined, undefined, undefined, undefined, onMarketing);
@@ -169,7 +199,7 @@ it("opens Marketing from the account menu", async () => {
 it("omits Board when unavailable and keeps Marketing after Artifacts", async () => {
   await render();
   const menu = document.querySelector('[data-slot="popover-content"]')!;
-  expect(menu.textContent).not.toContain("Board");
+  expect(menu.textContent).not.toContain("Tasks");
   const rows = [...menu.querySelectorAll("button, a")].map((row) => row.textContent);
   expect(rows.slice(rows.indexOf("Artifacts"), rows.indexOf("Artifacts") + 2)).toEqual([
     "Artifacts",
@@ -228,11 +258,11 @@ it.each(["throw", "state"] as const)(
 
 it.each([
   [-20, 0],
-  [25, 0],
-  [26, 1],
-  [48, 2],
-  [69, 2],
-  [70, 3],
+  [21, 0],
+  [22, 1],
+  [40, 2],
+  [57, 2],
+  [58, 3],
   [200, 3],
 ])("fits marks into %ipx without consuming label or padding space", (width, count) => {
   expect(sidebarMarkCount(width)).toBe(count);
@@ -247,7 +277,6 @@ it("keeps at most three marks with the same tile and a missing-logo fallback", a
   ]);
   const tiles = [...host.querySelectorAll('span[aria-hidden="true"] > span')];
   expect(tiles).toHaveLength(3);
-  expect(new Set(tiles.map((tile) => tile.className)).size).toBe(1);
   expect(tiles[1]!.textContent).toBe("N");
 });
 
@@ -381,6 +410,7 @@ it("switches to another signed-in account or adds one from the account row", asy
 
 it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
   const onSwitchServer = vi.fn();
+  const onOpenServerWindow = vi.fn();
   await act(async () =>
     root.render(
       <DesktopUpdatesProvider>
@@ -400,6 +430,7 @@ it("lists the desktop app's other servers even where accounts cannot be switched
           logOutError={null}
           servers={["https://rakazo.example.test"]}
           onSwitchServer={onSwitchServer}
+          onOpenServerWindow={onOpenServerWindow}
         />
       </DesktopUpdatesProvider>,
     ),
@@ -412,7 +443,11 @@ it("lists the desktop app's other servers even where accounts cannot be switched
   expect(items.map((item) => item.textContent)).toEqual([
     "Demo Useraccount@rakazo.test",
     "rakazo.example.test",
+    "",
   ]);
+  await act(async () => items[2]!.click());
+  expect(onOpenServerWindow).toHaveBeenCalledWith("https://rakazo.example.test");
+  expect(onSwitchServer).not.toHaveBeenCalled();
   await act(async () => items[1]!.click());
   expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
 });

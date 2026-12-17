@@ -383,10 +383,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         if (slot) await takeSlot(tx, ctx, page.id, slot);
         await tx.page.update({
           where: { id: page.id },
-          data: {
-            ...appIcon,
-            ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
-          },
+          data: appIcon,
         });
         if (pin === true) {
           const existingPin = await tx.sidebarPin.findUnique({
@@ -552,7 +549,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
-            ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
                 version: 1,
@@ -593,7 +589,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           currentVersion: version,
           title,
           ...appIcon,
-          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
           updatedAt: new Date(),
         },
       });

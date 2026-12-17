@@ -147,6 +147,9 @@ describe.skipIf(!enabled)("plugin servers reach the bots chosen at install (Post
           createdAt: new Date(),
         },
       });
+      await prisma.member.create({
+        data: { id: randomUUID(), organizationId, userId, role: "owner", createdAt: new Date() },
+      });
       for (const [id, isDefault] of [
         [spaceId, true],
         [otherSpaceId, false],

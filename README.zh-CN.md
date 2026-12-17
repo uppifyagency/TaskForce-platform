@@ -1,4 +1,4 @@
-# Rakazo
+# TaskForce Platform
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
@@ -7,7 +7,12 @@
 [![在 App Store 下载 iPhone 版](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/rakazo/id6801531099)
 [![在 Google Play 下载 Android 版](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.rakazo.app)
 
-![Rakazo：由你掌控的 AI 队友](./docs/readme-hero.png)
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/hero-dark.svg">
+<img src="./docs/readme/hero-light.svg" alt="TaskForce Platform：由你掌控的 AI 队友" width="100%">
+</picture>
+
+TaskForce Platform 基于 [Rakazo](https://github.com/elie222/rakazo) 构建。
 
 Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
@@ -44,7 +49,10 @@ Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
 浏览器、终端、文件和完整桌面。看着它工作，需要登录时接管，再交还给它。
 
-<img src="./docs/screenshots/readme/computer.png" alt="机器人的团队计算机，打开着浏览器" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/computer-dark.svg">
+<img src="./docs/readme/computer-light.svg" alt="机器人在自己的浏览器里挑选车次，终端保存票价" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -53,7 +61,10 @@ Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
 把机器人拉进群聊并 @ 它们。它们分工合作、互相检查，再向你汇报。
 
-<img src="./docs/screenshots/readme/groups.png" alt="三个机器人在群聊中一起回应请求" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/groups-dark.svg">
+<img src="./docs/readme/groups-light.svg" alt="三个机器人在群聊中互相交接工作" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -64,7 +75,10 @@ Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
 按计划、收到邮件或 Webhook 时运行机器人，并查看每一次运行。
 
-<img src="./docs/screenshots/readme/routines.png" alt="工作日例行任务及其运行记录，旁边是机器人的聊天" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/routines-dark.svg">
+<img src="./docs/readme/routines-light.svg" alt="工作日例行任务及其触发方式和运行记录" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -73,7 +87,10 @@ Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
 机器人构建实时仪表盘和文档，可全屏打开、分享，并就其提问。
 
-<img src="./docs/screenshots/readme/pages.png" alt="机器人构建的全屏增长仪表盘" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/pages-dark.svg">
+<img src="./docs/readme/pages-light.svg" alt="带实时数据和图表的店铺概览页面" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -84,7 +101,10 @@ Rakazo 是 Grok Bot 的开源、自托管替代方案。
 
 Gmail、Slack、GitHub、Notion、Linear 等数千个应用，以及你自己的 MCP 服务器和 OpenAPI 工具。
 
-<img src="./docs/screenshots/readme/integrations.png" alt="应用集成目录" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/integrations-dark.svg">
+<img src="./docs/readme/integrations-light.svg" alt="机器人连接 Gmail、Slack、GitHub、Notion、Linear、MCP 服务器、OpenAPI 和 GraphQL" width="100%">
+</picture>
 
 </td>
 <td width="50%" valign="top">
@@ -93,7 +113,10 @@ Gmail、Slack、GitHub、Notion、Linear 等数千个应用，以及你自己的
 
 网页、桌面端、iPhone、iPad 和 Android，连接同一台服务器。
 
-<img src="./docs/screenshots/readme/mobile.png" alt="iPhone 上的机器人列表和聊天" width="100%">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./docs/readme/devices-dark.svg">
+<img src="./docs/readme/devices-light.svg" alt="笔记本电脑、平板、手机和手表上的同一段聊天" width="100%">
+</picture>
 
 </td>
 </tr>
@@ -146,7 +169,7 @@ bash install-images.sh
 
 ## 本地开发（从源码运行）
 
-需要 Node.js 24.x（至少 24.15.0）或 Node.js 26 及以上版本，以及 pnpm 12 和 Docker。
+需要 Node.js 24.x（至少 24.24.0）或 Node.js 26.15.0 及以上版本，以及 pnpm 12 和 Docker。
 不支持 Node.js 25.x。
 
 ```bash

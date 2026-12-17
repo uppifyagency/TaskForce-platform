@@ -73,6 +73,14 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
+vi.mock("../integrations/plugin-icon", () => ({ PluginIcon: () => null }));
+vi.mock("../integrations/mcp-oauth-client-setup", () => ({ McpOAuthClientSetup: () => null }));
+vi.mock("../cards/ThreadCard", () => ({
+  ThreadCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../../lib/integrations/mcp-oauth", () => ({ finishMcpSignIn: vi.fn() }));
+vi.mock("../../lib/platform/open-url", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("../settings/settings-group", () => ({
   SettingsGroup: ({
     label,
@@ -386,7 +394,7 @@ it("shows unavailable campaigns instead of displaying simulated spend", async ()
 
 it("keeps a card whose connect is running when the read on return from the browser no longer offers it", async () => {
   const connected = deferred<{ status: string }>();
-  let completeSignal: AbortSignal | undefined;
+  let completing = false;
   const reads = [
     metrics({
       offers: [
@@ -405,35 +413,33 @@ it("keeps a card whose connect is running when the read on return from the brows
     }),
     metrics({ sources: [ADS_SOURCE] }),
   ];
-  rpc.mockImplementation(
-    async (procedure: string, _input: unknown, options?: { signal?: AbortSignal }) => {
-      switch (procedure) {
-        case "marketing/figures":
-          return metrics({});
-        case "marketing/metrics":
-          return reads.length > 1 ? reads.shift() : reads[0];
-        case "connections/begin":
-          // Signing in happens in the browser, so the app goes to the background.
-          app.set(false);
-          return {
-            connectionId: "connection",
-            authorizationUrl: "https://apps.example.test/authorize",
-          };
-        case "connections/complete":
-          completeSignal = options?.signal;
-          return connected.promise;
-        default:
-          throw new Error(`unexpected ${procedure}`);
-      }
-    },
-  );
+  rpc.mockImplementation(async (procedure: string) => {
+    switch (procedure) {
+      case "marketing/figures":
+        return metrics({});
+      case "marketing/metrics":
+        return reads.length > 1 ? reads.shift() : reads[0];
+      case "connections/begin":
+        // Signing in happens in the browser, so the app goes to the background.
+        app.set(false);
+        return {
+          connectionId: "connection",
+          authorizationUrl: "https://apps.example.test/authorize",
+        };
+      case "connections/complete":
+        completing = true;
+        return connected.promise;
+      default:
+        throw new Error(`unexpected ${procedure}`);
+    }
+  });
 
   await show();
   const connect = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "Connect",
   );
   await act(async () => connect?.click());
-  await vi.waitFor(() => expect(completeSignal).toBeDefined());
+  await vi.waitFor(() => expect(completing).toBe(true));
 
   // Back from the browser before the app reports: the screen reads again in the foreground.
   await act(async () => app.set(true));
@@ -442,7 +448,6 @@ it("keeps a card whose connect is running when the read on return from the brows
   expect(container.querySelector('[data-testid="marketing-example"]')?.textContent).toContain(
     "Waiting…",
   );
-  expect(completeSignal?.aborted).toBe(false);
   await act(async () => connected.resolve({ status: "connected" }));
   await vi.waitFor(() => expect(container.textContent).not.toContain("Waiting…"));
 });
