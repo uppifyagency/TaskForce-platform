@@ -31,6 +31,7 @@ vi.mock("../../../lib/query/rpc", () => {
     marketing: { figures: calls.figures, summary: calls.summary, metrics: calls.metrics },
     connections: { begin: calls.begin, complete: calls.complete, list: async () => [] },
     onboarding: { appConnected: calls.appConnected },
+    mcp: { servers: { list: async () => [] } },
   };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });

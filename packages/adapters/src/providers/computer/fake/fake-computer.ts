@@ -12,6 +12,7 @@ export const fakeComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: false,
     sandboxed: true,
+    devSandboxes: true,
   },
   async create() {
     const { FakeSandboxProvider } = await import("./fake-sandbox.js");

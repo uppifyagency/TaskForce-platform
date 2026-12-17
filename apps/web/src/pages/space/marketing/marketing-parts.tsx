@@ -1,6 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import type { MarketingApp } from "@rakazo/contracts";
-import { Badge, cn, SectionHeading } from "@rakazo/ui-web";
+import { Badge, cn, SectionHeading, Table } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 
 /** The mark every block carries while its figures are an example. */
@@ -97,10 +97,10 @@ export function AppName({ app, apps }: { app: string | null; apps: MarketingApp[
 /** A table that scrolls sideways inside itself on a narrow screen, never the page. */
 export function FigureTable({ children, label }: { children: ReactNode; label: string }) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table aria-label={label} className="w-full min-w-[34rem] text-body tabular-nums">
+    <div className="rounded-lg border">
+      <Table aria-label={label} className="min-w-[34rem] tabular-nums">
         {children}
-      </table>
+      </Table>
     </div>
   );
 }

@@ -117,7 +117,7 @@
     "flow": "flows/workspace.yaml",
     "screens": [
       "board",
-      "marketing",
+      "marketing/index",
       "approvals",
       "approval-rule-add",
       "vault",
@@ -168,7 +168,8 @@
       "index",
       "organization/index",
       "organization/members",
-      "organization/models"
+      "organization/models",
+      "organization/integrations"
     ]
   }
 ]

@@ -1,2 +1,10 @@
 "NSMicrophoneUsageDescription" = "Rakazo usa il microfono per la dettatura e le chiamate vocali con i tuoi bot.";
 "NSSpeechRecognitionUsageDescription" = "Rakazo converte la voce in testo per la dettatura e le chiamate vocali con i tuoi bot.";
+"NSCalendarsFullAccessUsageDescription" = "Consenti a Rakazo di leggere e aggiungere eventi nei calendari che scegli per i tuoi bot.";
+"NSCalendarsUsageDescription" = "Consenti a Rakazo di leggere e aggiungere eventi nei calendari che scegli per i tuoi bot.";
+"NSRemindersFullAccessUsageDescription" = "Consenti a Rakazo di leggere, aggiungere e completare promemoria negli elenchi che scegli per i tuoi bot.";
+"NSRemindersUsageDescription" = "Consenti a Rakazo di leggere, aggiungere e completare promemoria negli elenchi che scegli per i tuoi bot.";
+"NSContactsUsageDescription" = "Consenti a Rakazo di cercare persone nei tuoi contatti per i tuoi bot.";
+"NSAppleEventsUsageDescription" = "Consenti a Rakazo di usare le app del tuo Mac per i tuoi bot quando confermi ogni richiesta.";
+"NSLocationUsageDescription" = "Consenti a Rakazo di condividere la tua posizione con i tuoi bot quando lo approvi.";
+"NSLocationWhenInUseUsageDescription" = "Consenti a Rakazo di condividere la tua posizione con i tuoi bot quando lo approvi.";

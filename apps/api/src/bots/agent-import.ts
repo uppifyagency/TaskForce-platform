@@ -19,6 +19,7 @@ import type {
   AgentImportWarning,
   Bot,
   BotAvatarSet,
+  ConnectionCatalogItem,
   CreateRoutineInput as CreateRoutineInputType,
   Group,
   McpServerConfigInput,
@@ -37,6 +38,7 @@ import {
   agentImportLeftoverMessages,
   agentImportSelection,
   agentImportUncheckedByDefault,
+  appConnectCard,
   ClientError,
   importedInstructions,
   isCredentialWorkspacePath,
@@ -47,6 +49,7 @@ import {
   parseAgentImport,
   readAgentImportFolder,
   renameRoutineSkillMentions,
+  renameRoutineSkills,
   resolveAgentImportNames,
 } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
@@ -60,12 +63,19 @@ import {
   isUniqueViolation,
   mayCreateBots,
   mcpServerToolKeys,
+  organizationPolicyForSpace,
   recordFirstTurn,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import {
+  importedServerNeedsOAuth,
+  isManagedPresetCandidate,
+  partitionManagedImportApps,
+} from "./agent-import-apps.js";
 import { requestDigest } from "./agent-import-digest.js";
 import { conflict, keyCheckFailure, refused } from "./agent-import-errors.js";
 import type { ImportRecord } from "./agent-import-setup.js";
+import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
 
 export { agentImportSetupState } from "./agent-import-setup.js";
 
@@ -150,6 +160,8 @@ export type AgentImportServices<PreparedKey = unknown> = {
   createGroup?: (actor: Actor, input: { name: string; botIds: string[] }) => Promise<Group>;
   /** Lists active groups in the actor's space so retried restores avoid duplicating groups. */
   listGroups?: (actor: Actor) => Promise<Group[]>;
+  /** Managed connector catalog, so known MCP endpoints route through it instead. */
+  managedAppCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
 };
 
 const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
@@ -191,11 +203,16 @@ export type Built = {
   settings: (AgentImportSettings & { keyValues: Map<string, string> }) | null;
   /** Leftovers as read, before the preview's skill names; absent when a plan has none. */
   leftoverInputs?: Map<string, AgentImportLeftover>;
-  /** Template skills already available, including role references and unchanged Space skills. */
-  referencedSkillNames?: Map<string, string>;
   routineInputs: Map<string, CreateRoutineInputType>;
   mcpConfigs: Map<string, ImportedMcpServer & { slug: string }>;
   connectedKeyIds: Set<string>;
+  /**
+   * Skills left out of the plan because they are already available (the user has the same one, or
+   * a role template refers to it), by the name theirs has.
+   */
+  reusedSkills?: ReadonlyMap<string, string>;
+  /** Whether the organization policy permits personal MCP servers in this space. */
+  allowPersonalMcp?: boolean;
 };
 
 /** Key values stay in `settings.keyValues` and never enter the plan. */
@@ -259,18 +276,26 @@ async function buildPlan(
   }
 
   const slugs = new Set(taken.mcpSlugs);
-  const mcpServers = settings.mcpServers.map((server) => {
+  const allowServers =
+    !settings.mcpServers.length ||
+    (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
+  const mcpServers: AgentImportPlan["mcpServers"] = [];
+  for (const server of settings.mcpServers) {
+    if (!allowServers && !(services.managedAppCatalog && isManagedPresetCandidate(server.config))) {
+      skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
+      continue;
+    }
     const slug = freeSlug(server.config.slug, slugs);
     mcpConfigs.set(server.id, { ...server, slug });
-    return {
+    mcpServers.push({
       id: server.id,
       title: server.title,
       name: slug,
       content: server.content,
       warnings: server.warnings,
       status: server.status,
-    };
-  });
+    });
+  }
 
   const originalSkillNames = new Map(base.skills.map((skill) => [skill.id, skill.name]));
   const previewSkillNames = new Map<string, string>([
@@ -312,7 +337,7 @@ async function buildPlan(
       {
         id: routine.id,
         title: routine.title,
-        content: `${schedule}${renameRoutineSkillMentions(routine.prompt, previewSkillNames)}`,
+        content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
         warnings: routine.warnings,
         status: { kind: "needs_setup" as const, needs },
       },
@@ -347,6 +372,7 @@ async function buildPlan(
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
+    allowPersonalMcp: allowServers,
   };
 }
 
@@ -519,15 +545,9 @@ export async function writeImportedBot<PreparedKey>(
   };
   const retried = await already();
   if (retried) return { bot: retried, created: false };
-  const {
-    plan,
-    settings,
-    leftoverInputs,
-    referencedSkillNames,
-    routineInputs,
-    mcpConfigs,
-    connectedKeyIds,
-  } = await input.build();
+  const built = await input.build();
+  const { plan, settings, leftoverInputs, routineInputs, mcpConfigs, connectedKeyIds } = built;
+  const { reusedSkills } = built;
   const chosen = selected(plan.instructions, input.selection.instructions);
   const instructions = importedInstructions(plan.source, chosen);
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
@@ -545,9 +565,25 @@ export async function writeImportedBot<PreparedKey>(
     input.selection.memory.map((choice) => choice.id),
   ).map((item) => item.id);
   const skillIds = selected(plan.skills, input.selection.skills).map((item) => item.id);
-  const servers = selected(plan.mcpServers, input.selection.mcpServers).map(
+  const selectedServers = selected(plan.mcpServers, input.selection.mcpServers).map(
     (item) => mcpConfigs.get(item.id)!,
   );
+  const { managedApps, remainingServers } = await partitionManagedImportApps(
+    selectedServers,
+    services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
+  );
+  // Enforce the personal-MCP policy only on the raw-server route; managed connectors stay allowed.
+  // Any selected preset that couldn't match a managed connector (e.g. during an outage) is handed
+  // to the bot's chat as a reconnect note instead of being silently dropped.
+  const blockedPresetLeftovers =
+    built.allowPersonalMcp === false
+      ? remainingServers.map((server, index) => ({
+          id: `leftover:managed-app:${index}`,
+          title: server.title.replace(/\s+/g, " ").slice(0, 80),
+          content: "A connected app. Connect it again.",
+        }))
+      : [];
+  const servers = built.allowPersonalMcp === false ? [] : remainingServers;
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
   );
@@ -555,11 +591,17 @@ export async function writeImportedBot<PreparedKey>(
     (item) => leftoverInputs?.get(item.id) ?? item,
   );
   const workspaceFiles = selected(plan.workspaceFiles ?? [], input.selection.workspaceFiles ?? []);
+  // A file cannot also be a parent directory. Reject the batch before creating the bot.
+  const targets = new Set(workspaceFiles.map((file) => file.path.trim().toLowerCase()));
   // Defense-in-depth: never import unsafe paths or credentials as workspace files.
   for (const file of workspaceFiles) {
     const safePath = isSafeWorkspaceImportPath(file.path);
     if (
       !safePath ||
+      safePath
+        .toLowerCase()
+        .split("/")
+        .some((_, i, parts) => i > 0 && targets.has(parts.slice(0, i).join("/"))) ||
       isCredentialWorkspacePath(safePath) ||
       looksLikeCredential(file.content) ||
       file.content.includes("\0")
@@ -755,7 +797,7 @@ export async function writeImportedBot<PreparedKey>(
           serverId: row.id,
           transport: config.transport,
           endpoint: row.endpoint,
-          needsOAuth: false,
+          needsOAuth: importedServerNeedsOAuth(config, row.endpoint),
           status: "pending",
         },
       ];
@@ -782,22 +824,18 @@ export async function writeImportedBot<PreparedKey>(
         setup.push({ kind: "mcp", serverId: row.id, name: row.slug, needs: status.needs });
       }
     }
-    // A skill renamed on a clash keeps its routines: `@garden` follows it to `garden-2`.
-    // Every known name is matched, so `@garden tools` is never read as `@garden`.
-    const originalNames = new Map(plan.skills.map((item) => [item.id, item.title]));
-    const renamed = new Map<string, string>([
-      ...taken.skillNames.map((name): [string, string] => [name, name]),
-      ...(referencedSkillNames ?? []),
-      ...resolved.skills.flatMap((item): [string, string][] => {
-        const from = originalNames.get(item.id);
-        return from ? [[from, skillIds.includes(item.id) ? item.name : from]] : [];
-      }),
-    ]);
+    const renamed = importedSkillNames(taken.skillNames, plan, resolved, skillIds, reusedSkills);
+    const rewritten = instructions ? renameRoutineSkillMentions(instructions, renamed) : "";
+    // The editor sends the saved instructions back, so any past the limit could not be edited.
+    if (rewritten.length > BOT_INSTRUCTIONS_MAX_LENGTH)
+      throw refused("BAD_REQUEST", "instructions_too_long", RENAMED_INSTRUCTIONS_TOO_LONG);
+    if (rewritten && rewritten !== instructions)
+      await tx.bot.update({ where: { id: botId }, data: { instructions: rewritten } });
     for (const routine of routines) {
       const routineInput = {
         ...routine,
         botId,
-        prompt: renameRoutineSkillMentions(routine.prompt, renamed),
+        prompt: renameRoutineSkills(routine.prompt, renamed),
       };
       const row = await tx.routine.create({
         data: services.routineRowData(actor, routineInput, services.routineNextRunAt(routineInput)),
@@ -813,13 +851,15 @@ export async function writeImportedBot<PreparedKey>(
         providerName: plan.model.providerName,
       });
     }
-    if (input.cards?.length) {
+    const managedCards = managedApps.filter((entry) => !entry.connected).map(appConnectCard);
+    const cards = [...(input.cards ?? []), ...managedCards];
+    if (cards.length) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: thread.id,
         role: "bot",
-        blocks: input.cards,
+        blocks: cards,
       });
-      await announceAdded(tx, botId, message, thread.id, input.cards);
+      await announceAdded(tx, botId, message, thread.id, cards);
     }
     if (setup.length) {
       const checklist: MessageBlock[] = [{ kind: "import_setup", items: setup }];
@@ -831,10 +871,13 @@ export async function writeImportedBot<PreparedKey>(
       await announceAdded(tx, botId, message, thread.id, checklist);
     }
     // A leftover names a renamed skill as its created routines do.
-    const handedOver = leftovers.map((item) => ({
-      ...item,
-      content: renameRoutineSkillMentions(item.content, renamed),
-    }));
+    const handedOver = [
+      ...leftovers.map((item) => ({
+        ...item,
+        content: renameRoutineSkillMentions(item.content, renamed),
+      })),
+      ...blockedPresetLeftovers,
+    ];
     for (const text of handedOver.length ? agentImportLeftoverMessages(handedOver) : []) {
       const blocks: MessageBlock[] = [{ kind: "text", text }];
       const message = await createThreadMessageInTransaction(tx, {

@@ -14,6 +14,7 @@ import {
   BotTemplateSchema,
   CreateRoutineInput,
   isInlineTemplateSkill,
+  SHARED_BOT_TEMPLATE_PREFIX,
 } from "@rakazo/contracts";
 import {
   appConnectCard,
@@ -28,7 +29,7 @@ import {
 import type { RoleDefinition } from "@rakazo/core/company";
 import { COMPANY_PROFILE_PATH, findRole, parseRoleId, ROLE_SKILLS } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
-import { availableInSpace, Prisma } from "@rakazo/db";
+import { availableInSpace, Prisma, runAsSystemInTransaction } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
 import { savedTimeZone, writeImportedBot } from "./agent-import.js";
 import { requestDigest } from "./agent-import-digest.js";
@@ -40,6 +41,8 @@ export interface FirstTurnStarter {
   wake: (runId: string) => Promise<void>;
 }
 
+import { approvedBotTemplates, findApprovedBotTemplate } from "./bot-template-shares.js";
+
 /** One bot per template: creating it again returns the bot it made, until that bot is archived or deleted. */
 function importKey(templateId: string): string {
   return `${BOT_TEMPLATE_IMPORT_KEY_PREFIX}${templateId}`;
@@ -49,20 +52,24 @@ export async function listBotTemplates(
   services: Pick<AgentImportServices, "prisma">,
   actor: Actor,
 ): Promise<BotTemplateListing[]> {
+  const shared = await approvedBotTemplates(services.prisma);
+  const templates = [...BOT_TEMPLATES, ...shared];
   const made = await services.prisma.agentImport.findMany({
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
-      importKey: { in: BOT_TEMPLATES.map((template) => importKey(template.id)) },
+      importKey: { in: templates.map((template) => importKey(template.id)) },
       source: "template",
       bot: { archivedAt: null },
     },
     select: { importKey: true, botId: true },
   });
   const bots = new Map(made.map((row) => [row.importKey, row.botId]));
-  return BOT_TEMPLATES.map((template) => ({
+  const community = new Set(shared.map((template) => template.id));
+  return templates.map((template) => ({
     ...template,
     botId: bots.get(importKey(template.id)) ?? null,
+    community: community.has(template.id),
   }));
 }
 
@@ -70,13 +77,13 @@ export async function listBotTemplates(
 export function templatePlan(
   template: BotTemplate,
   timezone: string,
-): Built & { referencedSkillNames: Map<string, string> } {
-  const referencedSkillNames = new Map<string, string>();
+): Built & { reusedSkills: Map<string, string> } {
+  const reusedSkills = new Map<string, string>();
   for (const skill of template.skills) {
     if (isInlineTemplateSkill(skill)) continue;
     const roleSkill = findSkillByName(ROLE_SKILLS, skill.name);
     if (!roleSkill) throw new Error(`Unknown role skill in bot template: ${skill.name}`);
-    referencedSkillNames.set(skill.name, roleSkill.name);
+    reusedSkills.set(skill.name, roleSkill.name);
   }
   const routineInputs = new Map<string, CreateRoutineInputType>();
   const routines = template.routines.map((routine, index) => {
@@ -140,7 +147,7 @@ export function templatePlan(
     plan,
     settings: null,
     routineInputs,
-    referencedSkillNames,
+    reusedSkills,
     mcpConfigs: new Map(),
     connectedKeyIds: new Set(),
   };
@@ -184,7 +191,9 @@ export async function createBotFromTemplate<PreparedKey>(
   input: { templateId: string; version: number; name?: string },
   signal?: AbortSignal,
 ) {
-  const entry = findBotTemplate(input.templateId);
+  const entry =
+    findBotTemplate(input.templateId) ??
+    (await findApprovedBotTemplate(services.prisma, input.templateId));
   if (!entry) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
   const template = BotTemplateSchema.parse(entry);
   const skills = template.skills.filter(isInlineTemplateSkill);
@@ -228,6 +237,8 @@ export async function createBotFromTemplate<PreparedKey>(
       // is reused rather than added again; the routines' mentions are pointed at it.
       const kept = await services.prisma.agentSkill.findMany({
         where: {
+          // A plugin can be disabled or uninstalled independently of this bot.
+          source: "user",
           AND: [
             availableInSpace(actor),
             {
@@ -240,7 +251,7 @@ export async function createBotFromTemplate<PreparedKey>(
         select: { id: true, name: true, content: true },
         orderBy: { createdAt: "asc" },
       });
-      const referenced = built.referencedSkillNames;
+      const reused = built.reusedSkills;
       const claimed = new Set<string>();
       reusedRows = [];
       for (const skill of skills) {
@@ -253,17 +264,49 @@ export async function createBotFromTemplate<PreparedKey>(
         );
         if (row) {
           claimed.add(row.id);
-          referenced.set(skill.name, row.name);
+          reused.set(skill.name, row.name);
           reusedRows.push(row);
         }
       }
-      built.plan.skills = built.plan.skills.filter((skill) => !referenced.has(skill.id));
+      built.plan.skills = built.plan.skills.filter((skill) => !reused.has(skill.id));
       request.selection.skills = built.plan.skills.map((skill) => skill.id);
+      // Renamed in the write, in one pass with every other name, so `@garden tools` is never
+      // read as a reused `@garden`.
       return built;
     },
     // An archived bot no longer counts as the template's bot: its record makes way for the new
     // one, in the same transaction, so a failed create leaves the archived bot's record in place.
     beforeWrite: async (tx) => {
+      if (template.id.startsWith(SHARED_BOT_TEMPLATE_PREFIX)) {
+        const stillListed = await runAsSystemInTransaction(
+          tx,
+          "verify shared bot template before creating bot",
+          async () => {
+            // The bot first, then the request, as reviewing and withdrawing take them, so none wait on each other.
+            await tx.$executeRaw`
+              SELECT b.id FROM bots b
+              WHERE b."archivedAt" IS NULL
+                AND b.id IN (
+                  SELECT s."botId" FROM bot_template_shares s
+                  WHERE s."templateId" = ${template.id} AND s.status = 'approved'
+                )
+              FOR SHARE OF b`;
+            return tx.$queryRaw<Array<{ version: number | null }>>`
+              SELECT s.version FROM bot_template_shares s
+              JOIN bots b ON b.id = s."botId"
+              WHERE s."templateId" = ${template.id}
+                AND s.status = 'approved'
+                AND b."archivedAt" IS NULL
+              FOR SHARE OF s`;
+          },
+        );
+        if (stillListed[0]?.version !== input.version) {
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "This template changed. Look at it again before creating the bot.",
+            data: { reason: BOT_TEMPLATE_CHANGED },
+          });
+        }
+      }
       // A reused skill stays as planned until the bot is written: deleting or editing it waits.
       if (reusedRows.length) {
         const locked = await tx.$queryRaw<{ id: string; name: string; content: string }[]>`

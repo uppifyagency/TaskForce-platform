@@ -2,6 +2,7 @@ import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/con
 import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
+  NATIVE_DEVICE_WRITES,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
 
@@ -26,6 +27,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "search_history",
   "write_file",
   "shell",
+  "sandbox",
   "open_path",
   "launch_app",
   "remember",
@@ -57,6 +59,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "cloud_agent_status",
   "company_pages",
   "computer_observe",
+  "get_team_chat_message_link",
   "list_files",
   "user_computer_list",
   "list_fleet",
@@ -81,10 +84,8 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "web_search",
 ]);
 
-const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
-  "create_calendar_event",
-  "create_reminder",
-  "complete_reminder",
+const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
+  ...NATIVE_DEVICE_WRITES,
   "generate_image",
   "generate_video",
   "service_call",
@@ -108,6 +109,8 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "create_space",
   "set_child_bot_model",
 ]);
+// Speaks as the owner to someone else, so no mode or rule sends it without them.
+const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
@@ -115,6 +118,8 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "place_call",
   "respond_agent_connection",
   "set_child_instructions",
+  "suggest_approval_rule",
+  ...ASKS_IN_EVERY_MODE_BUILTIN_TOOLS,
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -247,6 +252,11 @@ export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
 }
 
+/** Asks even in Never ask: the call speaks as the owner (see toolRequiresExplicitApproval). */
+export function toolAsksInEveryMode(toolName: string): boolean {
+  return ASKS_IN_EVERY_MODE_BUILTIN_TOOLS.has(toolName);
+}
+
 const MCP_CONTINUATION_RULE_NAME =
   /^(?:resume|installed\.resume(?:\.\d+)?|(?:installed\.)?installed__[^.]+__resume(?:\.\d+)?|(?:mcp\.)?mcp__[^.]+__resume(?:\.\d+)?)$/;
 
@@ -316,6 +326,7 @@ export function approvalCardExpires(trigger: string): boolean {
  */
 const OWN_STATE_RESULT_TOOLS = new Set([
   "ask_user",
+  "get_current_location",
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",
@@ -469,6 +480,8 @@ function whatCouldSend(
   switch (toolName) {
     case "shell":
       return "other";
+    case "sandbox":
+      return args.action === "exec" ? "other" : undefined;
     case "browser_navigate":
       return "page";
     case "open_path":
@@ -872,6 +885,8 @@ export function planActionGate(input: {
   mandatory?: boolean;
   /** Never ask refuses it: the owner did not start this run, or outside content entered it. */
   steerable?: boolean;
+  /** Asks in Never ask too (see toolAsksInEveryMode). */
+  everyMode?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -886,6 +901,7 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
+  if (input.everyMode) return "ask";
   if (input.mode === "never")
     return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
