@@ -1,17 +1,17 @@
 import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
+import { shellQuote } from "../primitives/shell-quote.js";
 
+export { shellQuote } from "../primitives/shell-quote.js";
 export { optionalBrowserCache } from "./browser-launch.js";
-export { shellQuote } from "./shell-quote.js";
 
 import { assignedBrowserProfiles, browserExecLines } from "./browser-launch.js";
+import { browserRunningFunction } from "./browser-process.js";
 import { browserReadyCommand } from "./browser-ready.js";
-import { browserRunningFunction } from "./browser-running.js";
-import { shellQuote } from "./shell-quote.js";
+import { controlX11vncLines } from "./control-x11vnc.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
-// Each live Chrome needs a private debugger port. This is the TCP address-space
-// boundary, not a product limit on bots or saved browser profiles.
+// The TCP port limit on live debugger ports, not a product limit on bots or browser profiles.
 export const MAX_DESKTOP_DISPLAY = 65535 - 9221;
 export const BROWSER_APPLICATIONS = new Set([
   "brave",
@@ -112,6 +112,7 @@ function quoteLayout(value: string) {
     .map((part) => (/^\$\{desktop_[a-z_]+\}$/.test(part) ? `"${part}"` : shellQuote(part)))
     .join("");
 }
+
 function browserKeyForScreen(screenId: string) {
   return createHash("sha256").update(screenId).digest("hex").slice(0, 32);
 }
@@ -285,7 +286,7 @@ function renderStartScreenSessionCommand(index: number | undefined, env: Desktop
     '  screen_stop_recorded "$screen_dbus_pid_file" dbus-daemon',
     '  rm -f "$screen_bus_file"',
     "    if command -v dbus-launch >/dev/null 2>&1; then",
-    `      eval "$(DISPLAY=${layout.display} dbus-launch --sh-syntax)"`,
+    `      eval "$(DISPLAY=${layout.display} dbus-launch --sh-syntax 8>&- 9>&-)"`,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     '      if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -z "${DBUS_SESSION_BUS_PID:-}" ]; then echo \'screen session bus did not start\' >&2; exit 1; fi',
     '      printf \'export DBUS_SESSION_BUS_ADDRESS=%q\\nexport DBUS_SESSION_BUS_PID=%q\\n\' "$DBUS_SESSION_BUS_ADDRESS" "$DBUS_SESSION_BUS_PID" >"$screen_bus_file"',
@@ -865,8 +866,7 @@ export function interactiveScreenCommand(
     `if ! { [ -f ${tokenFile} ] && [ "$(cat ${tokenFile})" = ${shellQuote(controlToken)} ] && [ -S ${socket} ] && pgrep -f ${process} >/dev/null; }; then`,
     stopProcesses,
     `mkdir -p ${TARGETS} /tmp/rakazo/sockets`,
-    // A person is typing here: shorter polling and batching show input sooner.
-    `nohup x11vnc -display ${layout.display} -forever -shared -nopw -rfbport 0 -unixsock ${socket} -xkb -ncache 0 -wait 5 -defer 5 8>&- 9>&- </dev/null >/tmp/rakazo/x11vnc-control-${layout.displayNumber}.log 2>&1 &`,
+    ...controlX11vncLines(layout, socket),
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,

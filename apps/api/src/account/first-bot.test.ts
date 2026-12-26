@@ -44,7 +44,7 @@ function fixture(
     promptFocus: vi.fn(async () => undefined),
     companyStepOpen: vi.fn(async () => false),
   };
-  return { deps, run: () => ensureFirstBot(deps as unknown as FirstBotDeps, actor) };
+  return { deps, run: (owner = actor) => ensureFirstBot(deps as unknown as FirstBotDeps, owner) };
 }
 
 describe("ensureFirstBot", () => {
@@ -61,6 +61,12 @@ describe("ensureFirstBot", () => {
     expect(deps.introduce.mock.invocationCallOrder[0]).toBeLessThan(
       deps.promptFocus.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("leaves the first bot's reply mode to the account default", async () => {
+    const { deps, run } = fixture();
+    await run();
+    expect(deps.createBot.mock.calls[0]?.[1]).not.toHaveProperty("replyMode");
   });
 
   it("reuses the bot with the first-run key before a legacy Chief", async () => {

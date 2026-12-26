@@ -6,6 +6,7 @@ export const createosComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -13,6 +14,7 @@ export const createosComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    refNamesLatestDisk: true,
     remoteDiskMount: "in-guest",
   },
   env: {

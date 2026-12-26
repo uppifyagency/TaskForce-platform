@@ -35,6 +35,6 @@ Each feature file starts with an H1 and one paragraph on the user-visible behavi
 - [Chat with a bot](./chat.md) covers the composer, a real reply from Chief, and the failed-run state.
 - [Create bots, groups, and spaces](./create.md) covers the Create menu.
 - [Settings](./settings.md) covers the settings dialog, its sections, and the Models page.
-- [Board, artifacts, and pages](./board-artifacts-pages.md) covers the ticket board, the Artifacts list, and a bot's Pages tab.
+- [Lists, artifacts, and pages](./board-artifacts-pages.md) covers Lists, the Artifacts list, and a bot's Pages tab.
 - [Integrations](./integrations.md) covers the "Connect apps" catalog up to, not through, a third-party sign-in.
 - [Theme and Delera branding](./theme-branding.md) covers light and dark, the Appearance setting, logo, name, fonts, and gradients.

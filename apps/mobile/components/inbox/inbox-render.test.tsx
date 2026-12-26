@@ -22,8 +22,9 @@ import { scheduleFocusPrompt } from "../../lib/notifications/focus-prompt";
 import type { SaveSend } from "../../lib/query/query";
 import { searchSheetRows } from "../../lib/search/search-sheet";
 import type { NativeRowMenu } from "../native/native-row";
+import { AccountChatRow, AccountHeading, AccountPinnedRow } from "./account-inboxes";
 import { useInboxRenderItem } from "./inbox-render-item";
-import { BotRow } from "./inbox-rows";
+import { BotRow, SelectedChatContext } from "./inbox-rows";
 
 type MenuProps = {
   actions: { id: string; title: string; attributes?: { disabled?: boolean } }[];
@@ -159,6 +160,10 @@ vi.mock("expo-router", () => {
 });
 // The real server client reads React Native's __DEV__ global, which tests do not define.
 vi.mock("../../lib/api/api-server", () => ({}));
+vi.mock("./account-switching", () => ({
+  accountServer: () => ({ apiBase: "", headers: {} }),
+  useAccountSwitching: () => ({ canAct: () => true, switchToAccount: vi.fn() }),
+}));
 vi.mock("../../lib/api/api", () => ({
   rpc: ui.rpc,
   captureApiRequestContext: async (spaceId: string | null = "space-selected") => ({
@@ -218,15 +223,24 @@ vi.mock("../../lib/notifications/focus-prompt", () => ({
 vi.mock("../bots/bot-avatar", () => ({
   BotAvatar: ({
     identity,
+    activity,
     muted,
     motion,
   }: {
     identity: string;
+    activity?: string;
     muted?: boolean;
     motion?: string;
   }) => {
     ui.avatars.push(identity);
-    return <b data-identity={identity} data-muted={String(Boolean(muted))} data-motion={motion} />;
+    return (
+      <b
+        data-identity={identity}
+        data-activity={activity ?? ""}
+        data-muted={String(Boolean(muted))}
+        data-motion={motion}
+      />
+    );
   },
 }));
 vi.mock("../bots/group-avatar", () => ({ GroupAvatar: () => null }));
@@ -234,14 +248,18 @@ vi.mock("../bots/group-avatar", () => ({ GroupAvatar: () => null }));
 vi.mock("./inbox-swipe-row", () => ({
   InboxSwipeRow: ({
     rowKey,
-    sections,
+    sections = [],
+    pinOnly,
     children,
   }: {
     rowKey: string;
-    sections: { id: string }[];
+    sections?: { id: string }[];
+    pinOnly?: boolean;
     children: ReactElement;
   }) => {
-    ui.swipeRows.push([rowKey, ...sections.map((section) => section.id)].join(" "));
+    ui.swipeRows.push(
+      [rowKey, ...(pinOnly ? ["pin-only"] : sections.map((section) => section.id))].join(" "),
+    );
     return children;
   },
 }));
@@ -444,6 +462,13 @@ it("updates a mounted inbox row when the phone clock changes", () => {
   } finally {
     act(() => resetI18nForTests());
   }
+});
+
+it("keeps a parked bot’s avatar identity separate from its viewport key", () => {
+  const bot = { id: "bot-a", name: "Alpha", preview: "" } as MobileBot;
+  render(<BotRow bot={bot} parkedRowKey="other:bot-a" day={0} now={0} onPress={action} />);
+  expect(ui.avatars).toContain(bot.id);
+  expect(container.querySelector("i[data-row]")?.getAttribute("data-row")).toBe("other:bot-a");
 });
 
 it("renders saved bot rows without a notification setting", () => {
@@ -1354,4 +1379,141 @@ it("reads a Space with guests as shared with guests", () => {
     container.querySelector('button[aria-label="Clients, Shared with guests"]'),
   ).not.toBeNull();
   expect(container.querySelector('button[aria-label="Work"]')).not.toBeNull();
+});
+
+it("collapses and reorders an account from its heading and long-press menu", () => {
+  const onToggle = vi.fn();
+  const onMoveUp = vi.fn();
+  const onMoveDown = vi.fn();
+  render(
+    <AccountHeading
+      title={{ server: "home.example.com", email: undefined }}
+      collapsed={false}
+      canMoveUp
+      canMoveDown={false}
+      onToggle={onToggle}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      appearance="light"
+    />,
+  );
+  const heading = container.querySelector<HTMLElement>("button")!;
+  expect(heading.getAttribute("aria-label")).toBe("Collapse home.example.com");
+  expect(heading.getAttribute("aria-expanded")).toBe("true");
+  expect(heading.dataset.minHeight).toBe("44");
+  expect(heading.dataset.longPress).toBe("true");
+  expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-up"]);
+
+  act(() => heading.click());
+  expect(onToggle).toHaveBeenCalledTimes(1);
+
+  act(() => ui.rowMenus.at(-1)?.onAction("move-up"));
+  expect(onMoveUp).toHaveBeenCalledTimes(1);
+  expect(onMoveDown).not.toHaveBeenCalled();
+
+  render(
+    <AccountHeading
+      title={{ server: "Rakazo", email: "me@example.com" }}
+      collapsed
+      count={4}
+      canMoveUp={false}
+      canMoveDown
+      onToggle={onToggle}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      appearance="light"
+    />,
+  );
+  const collapsedHeading = container.querySelector<HTMLElement>("button")!;
+  expect(collapsedHeading.getAttribute("aria-label")).toBe("Expand Rakazo me@example.com");
+  expect(collapsedHeading.getAttribute("aria-expanded")).toBe("false");
+  expect(collapsedHeading.dataset.value).toBe("4");
+  expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-down"]);
+
+  act(() => ui.rowMenus.at(-1)?.onAction("toggle"));
+  expect(onToggle).toHaveBeenCalledTimes(2);
+  act(() => ui.rowMenus.at(-1)?.onAction("move-down"));
+  expect(onMoveDown).toHaveBeenCalledTimes(1);
+});
+
+it("renders parked pinned avatars and rows with isolated avatar activity, no active selection leak, and pin-only actions", () => {
+  const parkedAccount = {
+    apiBase: "https://server-b.example.com",
+    userId: "user-b",
+    email: "bob@example.com",
+    headers: {},
+    leftAt: 1000,
+  };
+  const pinnedBot = {
+    id: "shared-id",
+    name: "Parked Pinned",
+    preview: "",
+    pinned: true,
+    status: "running",
+    unread: false,
+  } as MobileBot;
+  const recentBot = {
+    id: "shared-id",
+    name: "Parked Recent",
+    preview: "",
+    pinned: false,
+    status: "idle",
+    unread: false,
+  } as MobileBot;
+  const onPinAction = vi.fn();
+
+  render(
+    <SelectedChatContext.Provider value="shared-id">
+      <AccountPinnedRow
+        item={{
+          type: "accountPinned",
+          key: 'accountPinned:["https://server-b.example.com","user-b"]',
+          account: parkedAccount,
+          chats: [{ kind: "bot", bot: pinnedBot }],
+          spaceId: "space-b",
+        }}
+        onOpenBot={action}
+        onOpenGroup={action}
+        onPinAction={onPinAction}
+      />
+      <AccountChatRow
+        item={{
+          type: "accountChat",
+          key: '["https://server-b.example.com","user-b"]:shared-id',
+          account: parkedAccount,
+          chat: { type: "bot", bot: recentBot },
+          spaceId: "space-b",
+        }}
+        day={0}
+        now={0}
+        onPress={action}
+        onPinAction={onPinAction}
+      />
+    </SelectedChatContext.Provider>,
+  );
+
+  // Parked pinned and row avatars get explicit status-derived activity instead of active account live activity.
+  const avatars = Array.from(container.querySelectorAll<HTMLElement>("b[data-identity]"));
+  expect(avatars.map((el) => [el.dataset.identity, el.dataset.activity])).toEqual([
+    ["shared-id", "working"],
+    ["shared-id", "idle"],
+  ]);
+  // Parked row uses a collision-free rowKey and pin-only swipe host.
+  expect(ui.swipeRows).toEqual(['["https://server-b.example.com","user-b"]:shared-id pin-only']);
+  // Screen-reader actions expose unpin on the parked tile and pin on the parked row.
+  const pinnedButton = container.querySelector<HTMLElement>('button[aria-label="Parked Pinned"]')!;
+  expect(pinnedButton.dataset.actions).toBe("unpin");
+  const recentButton = container.querySelector<HTMLElement>(
+    'button[aria-label="Parked Recent, No messages yet"]',
+  )!;
+  expect(recentButton.dataset.actions).toBe("pin");
+
+  act(() => ui.a11yActions.get("Parked Pinned")?.({ nativeEvent: { actionName: "unpin" } }));
+  act(() =>
+    ui.a11yActions.get("Parked Recent, No messages yet")?.({
+      nativeEvent: { actionName: "pin" },
+    }),
+  );
+  expect(onPinAction).toHaveBeenNthCalledWith(1, "bot", pinnedBot, false);
+  expect(onPinAction).toHaveBeenNthCalledWith(2, "bot", recentBot, true);
 });

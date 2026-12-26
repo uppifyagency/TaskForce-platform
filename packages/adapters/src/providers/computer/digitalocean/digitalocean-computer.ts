@@ -7,6 +7,7 @@ export const digitaloceanComputer: ComputerProviderDefinition = {
     browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -14,6 +15,7 @@ export const digitaloceanComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    refNamesLatestDisk: true,
   },
   env: { digitaloceanToken: { name: "DIGITALOCEAN_TOKEN", required: true } },
   settings: {

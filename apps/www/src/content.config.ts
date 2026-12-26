@@ -1,6 +1,7 @@
 import { defineCollection } from "astro:content";
 import { readFile } from "node:fs/promises";
 import { brandText } from "@rakazo/contracts/brand";
+import { plainTextFromMarkdown } from "@rakazo/core";
 import { z } from "astro/zod";
 import type { collections as marketingCollections } from "marketing-content";
 import { filterPublishedChangelog, parseChangelog, prefixHeadingIds } from "./changelog";
@@ -20,10 +21,7 @@ function leadParagraph(markdown: string): string | undefined {
   const heading = blocks.findIndex((block) => block.startsWith("# "));
   const lead = heading < 0 ? undefined : blocks[heading + 1];
   if (!lead || /^[#>!<|`*\-\d]/.test(lead)) return undefined;
-  return lead
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*|`/g, "")
-    .replace(/\s+/g, " ");
+  return plainTextFromMarkdown(lead) || undefined;
 }
 
 const docs = defineCollection({
