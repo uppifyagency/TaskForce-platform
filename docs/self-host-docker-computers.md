@@ -224,9 +224,8 @@ then creates no per-bot network, and screens and control go through ports publis
 `auto` runs open. The `internal` and `isolated` screen modes are not available. Isolation between
 computers depends on the engine's network mode.
 
-When the host lets only certain groups open sockets, `SANDBOX_COMPUTER_GROUP_ADD` adds numeric
-supplementary groups to every computer, for example `SANDBOX_COMPUTER_GROUP_ADD=3003`. Changing
-either setting replaces each computer on its next start; its home is kept.
+Changing the mode replaces each computer on its next start; its home is kept. When the host lets
+only certain groups open sockets, also set [supplementary groups](#supplementary-groups).
 
 ## Shared host folders
 

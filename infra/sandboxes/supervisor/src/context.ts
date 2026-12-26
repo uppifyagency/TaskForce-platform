@@ -9,15 +9,17 @@ import Docker from "dockerode";
 import { resolveComputerGpu, resolveComputerGroupAdd } from "./computer-gpu.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
+  computerEgressForNetworkPlan,
+  resolveComputerNetworkPlan,
+} from "./computer-network-plan.js";
+import {
   assertComputerMountSources,
   COMPUTER_IMAGE,
-  computerEgressForNetworkPlan,
   resolveComputerBrowserProxyPacUrl,
   resolveComputerComputeGpus,
   resolveComputerDns,
   resolveComputerEgressMode,
   resolveComputerMounts,
-  resolveComputerNetworkPlan,
   resolveScreenNetworkMode,
   resolveTeamScreenLimit,
 } from "./computer-spec.js";

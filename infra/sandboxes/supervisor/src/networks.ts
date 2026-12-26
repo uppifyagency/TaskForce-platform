@@ -69,6 +69,22 @@ export function computerNetworkName(botId: string, info: Docker.ContainerInspect
   return computerNetworkNameFor(botId);
 }
 
+/** Whether an existing computer can resume on the network it would be created with now. */
+export function computerNetworkMatches(
+  info: Docker.ContainerInspectInfo,
+  networkMode: string | undefined,
+  reconnect: boolean,
+) {
+  if (!networkMode) return true;
+  if (containerNetworkName(info) !== networkMode) return false;
+  // A runtime network mode is not a Docker network, so it lists no endpoint.
+  if (computerNetworkPlan.kind === "runtime_mode") return true;
+  // A named-network container must also still be attached: a network
+  // deleted mid-recreate leaves HostConfig.NetworkMode set while
+  // NetworkSettings is empty, and resuming that yields no connectivity.
+  return reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode]);
+}
+
 function composeWebLabels(info: Docker.ContainerInspectInfo) {
   const project = info.Config.Labels?.["com.docker.compose.project"];
   return project

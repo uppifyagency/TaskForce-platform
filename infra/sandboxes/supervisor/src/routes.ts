@@ -31,7 +31,6 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
-  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -47,7 +46,6 @@ import {
   computerGpu,
   computerGroupAdd,
   computerMounts,
-  computerNetworkPlan,
   controlViaLoopback,
   dataDir,
   docker,
@@ -75,6 +73,7 @@ import {
 } from "./identity.js";
 import { withBotLifecycleLock, withSpaceComputerLock } from "./locks.js";
 import {
+  computerNetworkMatches,
   computerNetworkName,
   ensureBotNetwork,
   inspectNetworkIfPresent,
@@ -262,15 +261,7 @@ app.post("/computers", async (c) => {
             computerBridgeNameFor(body.botId);
         if (
           info.Image === desired.Id &&
-          // A named-network container must also still be attached: a network
-          // deleted mid-recreate leaves HostConfig.NetworkMode set while
-          // NetworkSettings is empty, and resuming that yields no connectivity.
-          // A runtime network mode is not a Docker network, so it lists no endpoint.
-          (!networkMode ||
-            (containerNetworkName(info) === networkMode &&
-              (computerNetworkPlan.kind === "runtime_mode" ||
-                reconnect ||
-                Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
+          computerNetworkMatches(info, networkMode, reconnect) &&
           restrictedBridgeOk &&
           info.Config.User === computerUser &&
           // DNS is fixed when a container is created, so a changed setting replaces it.

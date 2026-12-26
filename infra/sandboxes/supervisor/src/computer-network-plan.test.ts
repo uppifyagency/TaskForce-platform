@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   computerEgressForNetworkPlan,
-  containerCreateOptions,
   resolveComputerNetworkPlan,
-} from "./computer-spec.js";
+} from "./computer-network-plan.js";
+import { containerCreateOptions } from "./computer-spec.js";
 
 describe("computer network plan", () => {
   it("keeps per-bot bridges when no mode is set", () => {
