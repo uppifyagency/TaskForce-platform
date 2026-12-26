@@ -39,7 +39,7 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
   mkdir: vi.fn(),
 }));
 
-const MODE = "slirp4netns:allow_host_loopback=false";
+const MODE = "slirp4netns";
 const labels = { "rakazo.managed": "true", "rakazo.botId": "bot", "rakazo.spaceId": "space" };
 const headers = {
   authorization: `Bearer ${resolveSupervisorToken(process.env)}`,
@@ -87,6 +87,7 @@ function existingComputer(hostConfig: Record<string, unknown> = {}, running = tr
       NetworkSettings: { Networks: {} },
     }),
     start: vi.fn().mockResolvedValue(undefined),
+    stop: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(undefined),
   };
   mocks.docker.getContainer.mockReturnValue(container);
@@ -94,11 +95,16 @@ function existingComputer(hostConfig: Record<string, unknown> = {}, running = tr
   return container;
 }
 
-async function request(route: string, method: string, body?: unknown) {
+async function request(
+  route: string,
+  method: string,
+  body?: unknown,
+  extraHeaders: Record<string, string> = {},
+) {
   const { supervisorApp } = await import("./index.js");
   return supervisorApp.request(route, {
     method,
-    headers,
+    headers: { ...headers, ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -154,6 +160,17 @@ describe("computers on a runtime network mode", () => {
     existingComputer({}, false);
     expect((await request("/computers/computer/stop", "POST")).status).toBe(200);
     expect((await request("/computers/computer", "DELETE")).status).toBe(200);
+    expect(mocks.docker.getNetwork).not.toHaveBeenCalled();
+    expect(mocks.docker.listNetworks).not.toHaveBeenCalled();
+  });
+
+  it("discards a running computer without touching networks", async () => {
+    const container = existingComputer();
+    const response = await request("/computers/computer/stop", "POST", undefined, {
+      "x-rakazo-discard-unsaved": "1",
+    });
+    expect(response.status).toBe(200);
+    expect(container.stop).toHaveBeenCalledOnce();
     expect(mocks.docker.getNetwork).not.toHaveBeenCalled();
     expect(mocks.docker.listNetworks).not.toHaveBeenCalled();
   });

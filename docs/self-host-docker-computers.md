@@ -216,13 +216,15 @@ SANDBOX_SCREEN_NETWORK=published
 SANDBOX_CONTROL_VIA_LOOPBACK=true
 ```
 
-`SANDBOX_COMPUTER_NETWORK_MODE` is handed to the engine as each computer's network mode, options
-included. `host`, `none`, `bridge`, `default` and `container:` modes are refused. The supervisor
-then creates no per-bot network, and screens and control go through ports published on
-`127.0.0.1`, so the supervisor refuses to start without the two companion settings.
-`SANDBOX_COMPUTER_EGRESS=restricted` is refused because it is enforced on the per-bot bridge;
-`auto` runs open. The `internal` and `isolated` screen modes are not available. Isolation between
-computers depends on the engine's network mode.
+This works only with a supervisor that runs on the host: the Compose stacks do not pass these
+settings on. `SANDBOX_COMPUTER_NETWORK_MODE` is `slirp4netns` or `pasta`, without options. Other
+modes, named networks and options are refused, because they could put computers on a shared
+network or open the host's loopback to them. The supervisor then creates no per-bot network, and
+screens and control go through ports published on `127.0.0.1`, so the supervisor refuses to start
+without the two companion settings. `SANDBOX_COMPUTER_EGRESS=restricted` is refused because it is
+enforced on the per-bot bridge; `auto` runs open. The `internal` and `isolated` screen modes are
+not available. Isolation between computers depends on the engine's user-mode network and its
+defaults, so do not configure the engine to open the host's loopback to containers.
 
 Changing the mode replaces each computer on its next start; its home is kept. When the host lets
 only certain groups open sockets, also set [supplementary groups](#supplementary-groups).

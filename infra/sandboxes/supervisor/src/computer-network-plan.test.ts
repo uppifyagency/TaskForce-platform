@@ -11,9 +11,8 @@ describe("computer network plan", () => {
       expect(resolveComputerNetworkPlan(value)).toEqual({ kind: "per_bot_bridge" });
   });
 
-  it("hands a user-mode network to the engine as is", () => {
-    for (const mode of ["slirp4netns", "slirp4netns:allow_host_loopback=true,mtu=1500", "pasta"])
-      expect(resolveComputerNetworkPlan(mode)).toEqual({ kind: "runtime_mode", mode });
+  it.each(["slirp4netns", "pasta"])("hands the user-mode network %s to the engine", (mode) => {
+    expect(resolveComputerNetworkPlan(` ${mode} `)).toEqual({ kind: "runtime_mode", mode });
   });
 
   it.each([
@@ -22,18 +21,16 @@ describe("computer network plan", () => {
     "none",
     "bridge",
     "default",
+    "private",
     "container:other-computer",
-    "bridge:opt=1",
-  ])("refuses the reserved mode %s", (value) => {
+    "ns:/proc/1/ns/net",
+    "pod",
+    "a-named-network",
+    "slirp4netns:allow_host_loopback=true",
+    "pasta:--map-gw",
+  ])("refuses %s", (value) => {
     expect(() => resolveComputerNetworkPlan(value)).toThrow(/SANDBOX_COMPUTER_NETWORK_MODE/);
   });
-
-  it.each(["ns:/proc/1/ns/net", "slirp4netns opt", "mode;rm", "a/b"])(
-    "refuses the malformed mode %s",
-    (value) => {
-      expect(() => resolveComputerNetworkPlan(value)).toThrow(/SANDBOX_COMPUTER_NETWORK_MODE/);
-    },
-  );
 });
 
 describe("computer create options", () => {

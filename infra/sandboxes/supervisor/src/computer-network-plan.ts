@@ -1,29 +1,29 @@
 import type { ComputerEgressSetting, ScreenNetworkMode } from "./computer-spec.js";
 
+// The user-mode networks that give each computer a namespace of its own. Any other value could be
+// the host's network, another container's, or a named network every bot would share. Options are
+// refused too: some open the host's loopback, where other computers' screens are published, and an
+// engine may not report them back, so the supervisor could not tell when they changed.
+const USER_NETWORK_MODES = ["slirp4netns", "pasta"] as const;
+
 /**
  * How computers get their network, from SANDBOX_COMPUTER_NETWORK_MODE. Unset gives each bot its
- * own bridge network. A value is a network mode the container engine provides as is, for a host
- * whose kernel has no bridge driver: a user-mode network gives each computer its own namespace.
+ * own bridge network. A value is a user-mode network from the container engine, for a host whose
+ * kernel has no bridge driver.
  */
 export type ComputerNetworkPlan =
   | { kind: "per_bot_bridge" }
-  | { kind: "runtime_mode"; mode: string };
-
-// host shares the host's ports, container: another computer's namespace, none has no network,
-// and bridge or default is the bridge this option exists to avoid.
-const RESERVED_NETWORK_MODES = new Set(["host", "none", "bridge", "default", "container"]);
+  | { kind: "runtime_mode"; mode: (typeof USER_NETWORK_MODES)[number] };
 
 export function resolveComputerNetworkPlan(
   value = process.env.SANDBOX_COMPUTER_NETWORK_MODE,
 ): ComputerNetworkPlan {
-  const mode = (value ?? "").trim();
-  if (!mode) return { kind: "per_bot_bridge" };
-  if (!/^[A-Za-z0-9_.:=,-]+$/.test(mode))
-    throw new Error(`Unsupported SANDBOX_COMPUTER_NETWORK_MODE value: ${mode}`);
-  const name = mode.split(":")[0]!.toLowerCase();
-  if (RESERVED_NETWORK_MODES.has(name))
+  const name = (value ?? "").trim();
+  if (!name) return { kind: "per_bot_bridge" };
+  const mode = USER_NETWORK_MODES.find((candidate) => candidate === name);
+  if (!mode)
     throw new Error(
-      `SANDBOX_COMPUTER_NETWORK_MODE cannot be ${name}: use a user-mode network such as slirp4netns, or unset it for per-bot networks`,
+      `Unsupported SANDBOX_COMPUTER_NETWORK_MODE value: ${name}. Use ${USER_NETWORK_MODES.join(" or ")} without options, or unset it for per-bot networks`,
     );
   return { kind: "runtime_mode", mode };
 }
