@@ -62,6 +62,8 @@ What counts:
 | Tickets done | A ticket assigned to a bot is **Done**, in the month it last changed       | Everyone in the Space |
 | Runs         | A run you started finishes without failing, as Activity lists it           | You                   |
 
+The board keeps a bot by its name, so tickets assigned under an older name are not counted.
+
 Months follow the timezone in your account settings.
 
 If a bot built you a marketing page (a page saved for Marketing), the section links to it at the

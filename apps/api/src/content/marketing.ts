@@ -102,6 +102,7 @@ async function doneTickets(
       where: {
         collectionId: board.id,
         spaceId: actor.spaceId,
+        archivedAt: null,
         updatedAt: { gte: previousStart, lt: end },
       },
       select: { id: true, values: true, updatedAt: true },

@@ -4,7 +4,6 @@ import path from "node:path";
 import { shellQuote } from "../primitives/shell-quote.js";
 
 export { shellQuote } from "../primitives/shell-quote.js";
-
 export { optionalBrowserCache } from "./browser-launch.js";
 
 import { assignedBrowserProfiles, browserExecLines } from "./browser-launch.js";
@@ -12,8 +11,7 @@ import { browserRunningFunction } from "./browser-process.js";
 import { browserReadyCommand } from "./browser-ready.js";
 import { controlX11vncLines } from "./control-x11vnc.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
-// Each live Chrome needs a private debugger port. This is the TCP address-space
-// boundary, not a product limit on bots or saved browser profiles.
+// The TCP port limit on live debugger ports, not a product limit on bots or browser profiles.
 export const MAX_DESKTOP_DISPLAY = 65535 - 9221;
 export const BROWSER_APPLICATIONS = new Set([
   "brave",

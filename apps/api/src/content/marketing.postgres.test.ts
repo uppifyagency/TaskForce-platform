@@ -296,16 +296,18 @@ describePostgres("marketing summary (PostgreSQL)", () => {
         views: [],
       },
     });
-    const boardTicket = (title: string, status: string, assignee: string) =>
+    const boardTicket = (title: string, status: string, assignee: string, archivedAt?: Date) =>
       system.collectionRecord.create({
         data: {
           collectionId: board.id,
           spaceId,
           values: { title, status, assignee },
           updatedAt: IN_MONTH,
+          archivedAt,
         },
       });
     const ticket = await boardTicket("Write the launch post", "done", "Writer");
+    await boardTicket("Deleted", "done", "Writer", IN_MONTH);
     await boardTicket("Dropped", "closed", "Writer");
     await boardTicket("Done by a person", "done", "Somebody");
 
