@@ -204,6 +204,31 @@ network could not be removed (another user keeps it); IPv4 keeps working, and IP
 once that network is gone — for example after `docker network rm` of the computer's
 `rakazo-computer-*` network while it is stopped.
 
+## Hosts without a bridge network
+
+By default each bot's computer gets its own bridge network. On a host whose kernel has no bridge
+driver, no computer can start that way. A container engine that offers a user-mode network
+through the Docker-compatible API can run computers instead:
+
+```bash
+SANDBOX_COMPUTER_NETWORK_MODE=slirp4netns
+SANDBOX_SCREEN_NETWORK=published
+SANDBOX_CONTROL_VIA_LOOPBACK=true
+```
+
+This works only with a supervisor that runs on the host: the Compose stacks do not pass these
+settings on. `SANDBOX_COMPUTER_NETWORK_MODE` is `slirp4netns` or `pasta`, without options. Other
+modes, named networks and options are refused, because they could put computers on a shared
+network or open the host's loopback to them. The supervisor then creates no per-bot network, and
+screens and control go through ports published on `127.0.0.1`, so the supervisor refuses to start
+without the two companion settings. `SANDBOX_COMPUTER_EGRESS=restricted` is refused because it is
+enforced on the per-bot bridge; `auto` runs open. The `internal` and `isolated` screen modes are
+not available. Isolation between computers depends on the engine's user-mode network and its
+defaults, so do not configure the engine to open the host's loopback to containers.
+
+Changing the mode replaces each computer on its next start; its home is kept. When the host lets
+only certain groups open sockets, also set [supplementary groups](#supplementary-groups).
+
 ## Shared host folders
 
 `SANDBOX_COMPUTER_MOUNTS` mounts host directories into every bot computer (Docker sandboxes

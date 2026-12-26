@@ -31,7 +31,6 @@ import {
   computerNetworkOwnerFor,
   containerCreateOptions,
   containerNameFor,
-  containerNetworkName,
   controlPortPublicationMatches,
   homeVolumeMatches,
   hostComputerUser,
@@ -52,7 +51,6 @@ import {
   docker,
   inspectSupervisorContainer,
   maxUploadSizeBytes,
-  screenNetworkMode,
   supervisorToken,
 } from "./context.js";
 import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "./egress.js";
@@ -75,6 +73,7 @@ import {
 } from "./identity.js";
 import { withBotLifecycleLock, withSpaceComputerLock } from "./locks.js";
 import {
+  computerNetworkMatches,
   computerNetworkName,
   ensureBotNetwork,
   inspectNetworkIfPresent,
@@ -82,6 +81,7 @@ import {
   reconnectBotComputer,
   removeBotNetwork,
   removeUnusedComputerNetwork,
+  usesBotNetworks,
 } from "./networks.js";
 import { pageBrowserRequestSchema, pageBrowserTimeoutMs } from "./page-browser-schema.js";
 import { publishedScreenUrl } from "./readiness.js";
@@ -261,12 +261,7 @@ app.post("/computers", async (c) => {
             computerBridgeNameFor(body.botId);
         if (
           info.Image === desired.Id &&
-          // A named-network container must also still be attached: a network
-          // deleted mid-recreate leaves HostConfig.NetworkMode set while
-          // NetworkSettings is empty, and resuming that yields no connectivity.
-          (!networkMode ||
-            (containerNetworkName(info) === networkMode &&
-              (reconnect || Boolean(info.NetworkSettings?.Networks?.[networkMode])))) &&
+          computerNetworkMatches(info, networkMode, reconnect) &&
           restrictedBridgeOk &&
           info.Config.User === computerUser &&
           // DNS is fixed when a container is created, so a changed setting replaces it.
@@ -328,10 +323,9 @@ app.post("/computers", async (c) => {
             : hostGid;
         await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
         const name = containerNameFor(body.botId);
-        const createdNetwork =
-          screenNetworkMode === "internal"
-            ? undefined
-            : await ensureBotNetwork(body.botId, networkOwner);
+        const createdNetwork = usesBotNetworks()
+          ? await ensureBotNetwork(body.botId, networkOwner)
+          : undefined;
         const options = containerCreateOptions({
           name,
           image: COMPUTER_IMAGE,
@@ -1095,7 +1089,7 @@ app.post("/computers/:id/stop", async (c) => {
           clearComputerScreenRegistry(computerScreens, computerScreenBoots, id);
         }
       });
-    if (botId && screenNetworkMode !== "internal") {
+    if (botId && usesBotNetworks()) {
       const reclaim = () => reclaimComputerNetwork(container, botId);
       await (discard ? reclaim() : withBotLifecycleLock(botId, reclaim)).catch((error) => {
         getLogger().error("computer network reclaim failed", error);
@@ -1128,7 +1122,7 @@ app.delete("/computers/:id", async (c) => {
         if ((error as { statusCode?: number })?.statusCode !== 404) throw error;
       });
       forgetRemovedComputerScreens(id);
-      if (screenNetworkMode !== "internal") {
+      if (usesBotNetworks()) {
         await removeBotNetwork(botId);
       }
       return c.json({ ok: true });
