@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
+import { screenProbeStatus, sliceWellFormed } from "@rakazo/core";
 import { errorText } from "../query/user-error";
 
 export interface ComputerScreenResult {
@@ -47,18 +48,24 @@ export function embeddableScreenUrl(url: string | null): string | null {
     if (parsed.pathname.startsWith("/novnc/")) {
       return `${page.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
+    // Any other URL on this page's own origin would be framed same-origin. Only the proxy and the
+    // embedded screen page are documents this app frames from itself; anything else is refused
+    // rather than trusted because a provider named a path.
+    if (parsed.origin === page.origin) return null;
     const local = isLocalhostOrLoopbackIp(parsed.hostname);
     const pagePort = page.port || (page.protocol === "https:" ? "443" : "80");
-    if (local && parsed.port && parsed.port !== pagePort) {
+    const parsedPort = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    if (local && parsedPort !== pagePort) {
       return null;
     }
     return parsed.toString();
   } catch {
-    return url;
+    return null;
   }
 }
 
-export function screenIframeSandbox(url: string | null) {
+/** The sandbox a proxied screen page needs, or undefined when the URL is not one of ours. */
+function proxiedScreenSandbox(url: string | null) {
   if (!url) return undefined;
   try {
     const pathname = new URL(url, window.location.href).pathname;
@@ -68,6 +75,15 @@ export function screenIframeSandbox(url: string | null) {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Every framed screen is sandboxed. Our own pages run with an opaque origin; a provider's page on
+ * another origin keeps its own (embeddableScreenUrl never frames one on this origin).
+ */
+export function screenIframeSandbox(url: string | null) {
+  if (!url) return undefined;
+  return proxiedScreenSandbox(url) ?? "allow-scripts allow-same-origin allow-pointer-lock";
 }
 
 /** Deduplicate only the boot request; callers can still take over and refresh. */
@@ -109,7 +125,7 @@ export function screenFrames(
 
 /** Only pages the web proxy serves carry the shim that reports their state to the app. */
 export function isProxiedScreenUrl(url: string | null): url is string {
-  return screenIframeSandbox(url) !== undefined;
+  return proxiedScreenSandbox(url) !== undefined;
 }
 
 /** How long a framed screen may stay silent before the app treats it as not loaded. */
@@ -135,7 +151,7 @@ export function screenFrameMessage(data: unknown): ScreenFrameMessage | null {
   if (!data || typeof data !== "object") return null;
   const { rakazoScreen, detail } = data as Record<string, unknown>;
   if (typeof rakazoScreen !== "string" || !SCREEN_FRAME_STATES.has(rakazoScreen)) return null;
-  const text = typeof detail === "string" ? detail.trim().slice(0, 200) : "";
+  const text = typeof detail === "string" ? sliceWellFormed(detail.trim(), 200) : "";
   return { rakazoScreen: rakazoScreen as ScreenFrameState, ...(text ? { detail: text } : {}) };
 }
 
@@ -157,7 +173,7 @@ export function screenFrameError(message: ScreenFrameMessage, fallback: string):
  * and `redirect: "manual"` hides that as an opaque redirect the probe would treat as a failed
  * screen. Other schemes, such as an embedded screen ticket, stay cookie-less.
  */
-function screenProbeCredentials(url: string): RequestCredentials {
+function screenProbeCredentials(url: string): "omit" | "same-origin" {
   const pageHref = pageLocationHref();
   if (!pageHref) return "omit";
   try {
@@ -208,23 +224,12 @@ export async function probeScreen(
  * The screen page's status through the proxy's access check, or null if it couldn't be asked.
  * Only the status is read; the body is dropped unread.
  */
-export async function probeScreenStatus(
+export function probeScreenStatus(
   url: string,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
 ): Promise<number | null> {
-  try {
-    const response = await fetchImpl(url, {
-      credentials: screenProbeCredentials(url),
-      cache: "no-store",
-      redirect: "manual",
-      signal,
-    });
-    void response.body?.cancel().catch(() => undefined);
-    return response.type === "opaqueredirect" ? 0 : response.status;
-  } catch {
-    return null;
-  }
+  return screenProbeStatus(url, { fetchImpl, signal, credentials: screenProbeCredentials(url) });
 }
 
 /**

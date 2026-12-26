@@ -19,6 +19,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
+import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
 import { cloudAgentLaunchSchema, cloudAgentPromptSchema } from "./cloud-agent-tools.js";
@@ -72,19 +73,19 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
       }),
     ]);
     const abandoned = !card || !member || !bot;
-    if ((abandoned || agent.cancelRequested) && !agent.remoteId && !agent.launchDispatched) {
-      await finishPoll(
-        deps,
-        agent,
-        { status: "cancelled", cancelRequested: false, launchRequest: {} },
-        abandoned,
-      );
-      return;
-    }
     if (!agent.remoteId) {
       // A refused launch created nothing remote, so a later cancel has nothing to stop.
       if (agent.status !== "running") {
         await finishPoll(deps, agent, {}, abandoned);
+        return;
+      }
+      if ((abandoned || agent.cancelRequested) && !agent.launchDispatched) {
+        await finishPoll(
+          deps,
+          agent,
+          { status: "cancelled", cancelRequested: false, launchRequest: {} },
+          abandoned,
+        );
         return;
       }
       // Write dispatch intent before I/O; a crash replays the same idempotent create.
@@ -105,6 +106,22 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           abandoned,
         );
       } catch (error) {
+        if (error instanceof CloudAgentPermissionDenied) {
+          // A blocked replay cannot tell us whether the first dispatch was accepted.
+          // A cleared chat still needs the remote id to cancel the accepted launch.
+          if (agent.launchDispatched && member && bot)
+            await retryPoll(deps, agent, undefined, {
+              cancelRequested: abandoned || agent.cancelRequested,
+            });
+          else
+            await finishPoll(
+              deps,
+              agent,
+              { status: "failed", launchRequest: {}, launchDispatched: agent.launchDispatched },
+              abandoned,
+            );
+          return;
+        }
         if (!(error instanceof CloudAgentRequestRejected)) throw error;
         await finishPoll(
           deps,
@@ -169,7 +186,11 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           followupDispatchedAt: null,
         });
       } else {
-        const marked = await fenced(deps, agent, { followupDispatchedAt: new Date() });
+        // The card stops polling once it finishes, so a run started since then, as by a person in
+        // the provider, is newer than the run it knows. Recovery compares against the newest run
+        // at send time, or it would take that run for this follow-up and drop the follow-up.
+        const { latestRunId = agent.latestRunId } = await provider.get(agent.remoteId, context);
+        const marked = await fenced(deps, agent, { followupDispatchedAt: new Date(), latestRunId });
         if (!marked.count) return;
         try {
           const snapshot = await provider.reply(
@@ -177,7 +198,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
             cloudAgentPromptSchema.parse(agent.followup),
             context,
           );
-          if (!snapshot.latestRunId || snapshot.latestRunId === agent.latestRunId)
+          if (!snapshot.latestRunId || snapshot.latestRunId === latestRunId)
             throw new Error("Cloud agent follow-up did not identify a new run");
           await finishPoll(deps, agent, {
             ...snapshotData(snapshot),
@@ -185,9 +206,17 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
             followupDispatchedAt: null,
           });
         } catch (error) {
-          if (error instanceof CloudAgentRetryLater) {
-            // A refused request was never accepted, so the next poll resends it.
-            await retryPoll(deps, agent, error.retryAfterMs, { followupDispatchedAt: null });
+          if (
+            error instanceof CloudAgentRetryLater ||
+            error instanceof CloudAgentPermissionDenied
+          ) {
+            // The reply was not sent. Keep it cancellable and recheck access before each retry.
+            await retryPoll(
+              deps,
+              agent,
+              error instanceof CloudAgentRetryLater ? error.retryAfterMs : undefined,
+              { followupDispatchedAt: null },
+            );
             return;
           }
           if (!(error instanceof CloudAgentRequestRejected)) throw error;
@@ -241,7 +270,15 @@ function fenced(
 ) {
   return deps.prisma.$transaction(async (tx) => {
     await assertLeaseHeld(tx, agent.lease);
-    return tx.cloudAgent.updateMany({ where: fence(agent), data });
+    const updated = await tx.cloudAgent.updateMany({ where: fence(agent), data });
+    // Cancellation can advance the version while this lease holder is refused a send.
+    // Clear only the unsent reply marker, leaving the cancellation scheduled.
+    if (!updated.count && data.followupDispatchedAt === null && !agent.followupDispatchedAt)
+      await tx.cloudAgent.updateMany({
+        where: { id: agent.id, cancelRequested: true, remoteId: agent.remoteId },
+        data: { followupDispatchedAt: null },
+      });
+    return updated;
   });
 }
 
@@ -329,7 +366,16 @@ async function finishPoll(
         version: { increment: 1 },
       },
     });
-    if (!updated.count) return null;
+    if (!updated.count) {
+      // A cancellation can advance the version during a locally refused launch.
+      // Under this lease only the first attempt can prove nothing was sent.
+      if (data.launchDispatched === false && !agent.launchDispatched)
+        await tx.cloudAgent.updateMany({
+          where: { id: agent.id, remoteId: null, cancelRequested: true },
+          data: { launchDispatched: false },
+        });
+      return null;
+    }
     const saved = await tx.cloudAgent.findUniqueOrThrow({ where: { id: agent.id } });
     let seq: number | undefined;
     let wakeRunId: string | undefined;
@@ -387,8 +433,7 @@ async function finishPoll(
     return { seq, wakeRunId, nextPollAt };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
-  if (committed.seq !== undefined)
-    await deps.events.notify(agent.threadId, committed.seq).catch(() => undefined);
+  if (committed.seq !== undefined) await deps.events.notify(agent.threadId, committed.seq);
   if (committed.wakeRunId) await wakeRun(deps.jobs, committed.wakeRunId);
   if (committed.nextPollAt) await enqueueCloudAgent(deps, agent.id, committed.nextPollAt);
 }

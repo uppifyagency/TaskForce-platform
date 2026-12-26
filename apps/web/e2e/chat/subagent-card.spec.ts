@@ -7,21 +7,22 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("a completed subagent card folds, opens from its header, and fills its width", async ({
-  page,
-}, testInfo) => {
+test("a completed helper opens read-only details beside the chat", async ({ page }, testInfo) => {
   await signup(page, `subagent-card-${Date.now()}@rakazo.test`, "password12", "Subagent Card");
   await completeOnboarding(page);
 
   const composer = page.getByPlaceholder(/Message/);
-  await composer.fill("delegate to a helper: list three venue ideas");
+  await composer.fill(
+    `delegate to a helper: list three venue ideas, then run python3 -c "import hashlib,pathlib;p=pathlib.Path('notes/venues.md');print(p.name,hashlib.sha256(p.read_bytes()).hexdigest())"`,
+  );
   await page.keyboard.press("Enter");
 
   const card = page.getByTestId("subagent-card");
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card).toContainText("Completed", { timeout: 30_000 });
   const header = card.getByRole("button");
-  const body = card.getByTestId("subagent-body");
+  const panel = page.getByTestId("helper-panel");
+  const body = panel.getByTestId("subagent-body");
   await expect(header).toHaveAttribute("aria-expanded", "false");
   await expect(body).toBeHidden();
   await page.mouse.move(1, 1);
@@ -30,10 +31,15 @@ test("a completed subagent card folds, opens from its header, and fills its widt
 
   await header.click();
   await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(body).toContainText("helper result:");
+  await expect(body.getByTestId("message-bot-bubble")).toContainText("helper result:");
+  await expect(panel.getByTestId("message-user-bubble")).toBeVisible();
+  await expect(panel.getByRole("textbox")).toHaveCount(0);
+  const task = panel.getByTestId("subagent-task");
+  // The panel is still sliding open when its text first shows.
+  await expect.poll(() => task.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "subagent-card-open");
-  await header.click();
+  await page.keyboard.press("Escape");
   await expect(body).toBeHidden();
 
   await page.setViewportSize({ width: 375, height: 812 });

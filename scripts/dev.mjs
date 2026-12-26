@@ -9,7 +9,9 @@
 // The database is `.env`'s DATABASE_URL when it is set: it must accept a
 // connection, or startup fails rather than falling back to a different one.
 // With no DATABASE_URL, a local Postgres container (`rakazo-dev-postgres`) is
-// started and reused by every checkout.
+// started and reused by every checkout. Without Docker, a Postgres cluster run
+// with locally installed Postgres (on PATH or from Homebrew) takes its place,
+// kept in the user's data directory and likewise shared by every checkout.
 // Setting WEB_PORT or API_PORT, in the shell or `.env`, turns off port selection. A relative
 // DATA_DIR resolves in the main checkout, so checkouts sharing the database share its files.
 // Branch databases, and their copied files, are dropped once the branch is deleted or merged.
@@ -18,17 +20,24 @@
 // https://<this machine>.<tailnet>.ts.net:<web port>. Everything still listens on loopback; the
 // Tailscale daemon forwards to it, so only devices signed in to your tailnet can reach it.
 import { execFileSync, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import {
+  appendFileSync,
   constants,
   cpSync,
   existsSync,
+  mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,7 +45,8 @@ import {
   branchDatabaseName,
   branchDatabaseOwner,
 } from "./dev-branch-databases.ts";
-import { runPnpm, spawnPnpm } from "./pnpm.mjs";
+import { runPnpm } from "./pnpm.mjs";
+import { copyPrismaClientFromMain, copyViteCacheFromMain } from "./worktree-cache.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dbPackage = path.join(root, "packages/db");
@@ -50,12 +60,44 @@ const MANAGED = {
   container: "rakazo-dev-postgres",
   image: "postgres:18",
   port: 54318,
+  // Apart from the container's, so starting Docker later never collides with a running cluster.
+  localPort: 54319,
   owner: "rakazo",
   runtime: "rakazo_dev",
   database: "rakazo",
 };
 const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
-const SERVICES = ["@rakazo/api", "@rakazo/worker", "@rakazo/web", "@rakazo/sandbox-supervisor"];
+const DEV_WATCH = path.join(root, "scripts/dev-watch.mjs");
+
+function devServices() {
+  const viteBin = path.join(
+    path.dirname(
+      createRequire(path.join(root, "apps/web/package.json")).resolve("vite/package.json"),
+    ),
+    "bin/vite.js",
+  );
+  return [
+    {
+      name: "api",
+      color: "\x1b[36m",
+      cwd: path.join(root, "apps/api"),
+      args: [DEV_WATCH, "src/index.ts"],
+    },
+    {
+      name: "worker",
+      color: "\x1b[35m",
+      cwd: path.join(root, "apps/worker"),
+      args: [DEV_WATCH, "src/index.ts"],
+    },
+    { name: "web", color: "\x1b[32m", cwd: path.join(root, "apps/web"), args: [viteBin] },
+    {
+      name: "supervisor",
+      color: "\x1b[33m",
+      cwd: path.join(root, "infra/sandboxes/supervisor"),
+      args: [DEV_WATCH, "src/index.ts"],
+    },
+  ];
+}
 
 const fileEnv = existsSync(path.join(root, ".env"))
   ? dotenv.parse(readFileSync(path.join(root, ".env")))
@@ -142,12 +184,137 @@ function withDatabase(url, database) {
   return parsed.toString();
 }
 
-async function startManagedPostgres() {
+function managedConnection(port) {
+  const server = `127.0.0.1:${port}`;
+  return {
+    url: `postgres://${MANAGED.runtime}:${MANAGED.runtime}@${server}/${MANAGED.database}`,
+    migrationUrl: `postgres://${MANAGED.owner}:${MANAGED.owner}@${server}/${MANAGED.database}`,
+  };
+}
+
+function dockerRunning() {
   try {
     run("docker", ["version", "--format", "{{.Server.Version}}"]);
+    return true;
   } catch {
-    throw new Error("No DATABASE_URL in .env and Docker is not running to start a local Postgres.");
+    return false;
   }
+}
+
+/** A directory with Postgres's server programs; libpq alone puts `initdb` on PATH without them. */
+function localPostgresBin() {
+  const onPath = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  const homebrew = ["/opt/homebrew/opt", "/usr/local/opt"].flatMap((prefix) =>
+    ["postgresql@18", "postgresql@17"].map((name) => path.join(prefix, name, "bin")),
+  );
+  return [...onPath, ...homebrew].find((dir) =>
+    ["postgres", "initdb", "pg_ctl"].every((program) => existsSync(path.join(dir, program))),
+  );
+}
+
+/** Outside every checkout, so all of them share one cluster as they share the container. */
+function localPostgresHome() {
+  const base =
+    process.platform === "darwin"
+      ? path.join(os.homedir(), "Library", "Application Support")
+      : path.join(os.homedir(), ".local", "share");
+  return path.join(base, MANAGED.container);
+}
+
+/** Builds the cluster beside `dataDir` and moves it in whole, so checkouts starting together never see half of one. */
+function initLocalCluster(bin, dataDir) {
+  log(`Creating a shared local Postgres cluster in ${dataDir}`);
+  mkdirSync(path.dirname(dataDir), { recursive: true });
+  const building = mkdtempSync(`${dataDir}.init-`);
+  try {
+    const passwordFile = path.join(building, "password");
+    const cluster = path.join(building, "data");
+    // Development only: the cluster listens on loopback and holds throwaway data.
+    writeFileSync(passwordFile, MANAGED.owner, { mode: 0o600 });
+    run(path.join(bin, "initdb"), [
+      "-D",
+      cluster,
+      "-U",
+      MANAGED.owner,
+      "--auth=scram-sha-256",
+      `--pwfile=${passwordFile}`,
+      "--encoding=UTF8",
+    ]);
+    appendFileSync(
+      path.join(cluster, "postgresql.conf"),
+      `\nlisten_addresses = '127.0.0.1'\nport = ${MANAGED.localPort}\nunix_socket_directories = ''\n`,
+    );
+    try {
+      renameSync(cluster, dataDir);
+    } catch (error) {
+      // Another checkout finished first; use its cluster.
+      if (!existsSync(path.join(dataDir, "PG_VERSION"))) throw error;
+    }
+  } finally {
+    rmSync(building, { recursive: true, force: true });
+  }
+}
+
+async function startLocalPostgres() {
+  const connection = managedConnection(MANAGED.localPort);
+  const adminUrl = withDatabase(connection.migrationUrl, "postgres");
+  if (!(await connects(adminUrl))) {
+    const bin = localPostgresBin();
+    if (!bin) {
+      throw new Error(
+        "No DATABASE_URL in .env, and neither Docker nor a local Postgres install (postgres, initdb and pg_ctl) is available. Start Docker or install Postgres.",
+      );
+    }
+    const major = run(path.join(bin, "postgres"), ["--version"]).match(/(\d+)\.\d+/)?.[1];
+    // A cluster starts only under the major version that created it.
+    const dataDir = path.join(localPostgresHome(), major ?? "unknown");
+    if (!existsSync(path.join(dataDir, "PG_VERSION"))) initLocalCluster(bin, dataDir);
+    log(`Starting the shared local Postgres (${dataDir})`);
+    try {
+      run(path.join(bin, "pg_ctl"), [
+        "-D",
+        dataDir,
+        "-l",
+        path.join(dataDir, "server.log"),
+        "-w",
+        "start",
+      ]);
+    } catch (error) {
+      // Another checkout may be starting it at the same moment.
+      let started = false;
+      for (let attempt = 0; attempt < 60 && !started; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        started = await connects(adminUrl);
+      }
+      if (!started) throw error;
+    }
+  }
+  const admin = new Client({ connectionString: adminUrl });
+  await admin.connect();
+  try {
+    const { rowCount } = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [
+      MANAGED.database,
+    ]);
+    if (!rowCount) {
+      await admin
+        .query(`CREATE DATABASE ${admin.escapeIdentifier(MANAGED.database)}`)
+        .catch((error) => {
+          // Another checkout created it first.
+          if (error.code !== "42P04") throw error;
+        });
+    }
+  } finally {
+    await admin.end();
+  }
+  return connection;
+}
+
+async function startManagedPostgres() {
+  // Fast path: if the shared Docker Postgres container is already accepting connections, skip
+  // shelling out to `docker version`, `docker inspect`, and `docker exec pg_isready`.
+  const dockerConnection = managedConnection(MANAGED.port);
+  if (await connects(dockerConnection.migrationUrl)) return dockerConnection;
+  if (!dockerRunning()) return startLocalPostgres();
   const state = (() => {
     try {
       return run("docker", ["inspect", "--format", "{{.State.Running}}", MANAGED.container]);
@@ -188,11 +355,7 @@ async function startManagedPostgres() {
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
-  const server = `127.0.0.1:${MANAGED.port}`;
-  return {
-    url: `postgres://${MANAGED.runtime}:${MANAGED.runtime}@${server}/${MANAGED.database}`,
-    migrationUrl: `postgres://${MANAGED.owner}:${MANAGED.owner}@${server}/${MANAGED.database}`,
-  };
+  return dockerConnection;
 }
 
 async function sharedDatabase() {
@@ -202,7 +365,7 @@ async function sharedDatabase() {
     if (await connects(migrationUrl)) return { url, migrationUrl };
     // A fallback would silently give this checkout different data than configured.
     throw new Error(
-      "The configured database does not accept a connection. Check DATABASE_MIGRATION_URL or DATABASE_URL, or remove DATABASE_URL to use the local container.",
+      "The configured database does not accept a connection. Check DATABASE_MIGRATION_URL or DATABASE_URL, or remove DATABASE_URL to use a local Postgres.",
     );
   }
   return startManagedPostgres();
@@ -231,11 +394,6 @@ function checkoutMigrations(checkout) {
   const dir = path.join(checkout, "packages/db/prisma/migrations");
   if (!existsSync(dir)) return new Set();
   return new Set(readdirSync(dir).filter((name) => statSync(path.join(dir, name)).isDirectory()));
-}
-
-/** Migrations in this checkout that origin/main does not have. */
-function branchOnlyMigrations(onMain) {
-  return [...checkoutMigrations(root)].filter((name) => !onMain.has(name));
 }
 
 /** A branch's migrations: its worktree's files when it is checked out, else its commits. */
@@ -403,10 +561,125 @@ function shareOnTailnet(webPort) {
   };
 }
 
-function generateClientIfStale(env) {
+function nodeCompileCacheDir() {
+  if (process.platform === "darwin")
+    return path.join(os.homedir(), "Library", "Caches", "rakazo-dev", "node-compile-cache");
+  if (process.platform === "win32")
+    return path.join(process.env.LOCALAPPDATA || os.tmpdir(), "rakazo-dev", "node-compile-cache");
+  return path.join(
+    process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
+    "rakazo-dev",
+    "node-compile-cache",
+  );
+}
+
+function expectedGraphileMigrationId() {
+  try {
+    const adaptersRequire = createRequire(path.join(root, "packages/adapters/package.json"));
+    const sqlDir = path.resolve(path.dirname(adaptersRequire.resolve("graphile-worker")), "../sql");
+    let maxId = 0;
+    for (const file of readdirSync(sqlDir)) {
+      const match = /^(\d+)\.sql$/.exec(file);
+      if (match) maxId = Math.max(maxId, Number(match[1]));
+    }
+    return maxId || null;
+  } catch {
+    return null;
+  }
+}
+
+function connectionCredentials(url) {
+  let normalized = url ?? "";
+  if (/ |%[^a-f0-9]|%[a-f0-9][^a-f0-9]/i.test(normalized))
+    normalized = encodeURI(normalized).replace(/%25(\d\d)/g, "%$1");
+  const parsed = new URL(normalized);
+  return {
+    user: parsed.searchParams.get("user") || decodeURIComponent(parsed.username),
+    password: parsed.searchParams.get("password") || decodeURIComponent(parsed.password),
+  };
+}
+
+/**
+ * Fast check for whether the database already has every Prisma migration, the latest
+ * graphile-worker schema + RLS policies, and the provisioned runtime login + bypass key.
+ * When true, `pnpm dev` skips spawning `pnpm db:migrate` (~3-7s saved per startup).
+ */
+async function databaseReady(database, localMigrations) {
+  const expectedGwId = expectedGraphileMigrationId();
+  if (!expectedGwId) return false;
+  const owner = new Client({
+    connectionString: database.migrationUrl,
+    connectionTimeoutMillis: 2000,
+  });
+  try {
+    await owner.connect();
+    const { rows: tables } = await owner.query(`
+      SELECT
+        to_regclass('_prisma_migrations') IS NOT NULL AS has_prisma,
+        to_regclass('graphile_worker.migrations') IS NOT NULL AS has_gw,
+        to_regclass('rakazo_private.rls_bypass_keys') IS NOT NULL AS has_rls_keys
+    `);
+    const t = tables[0];
+    if (!t?.has_prisma || !t.has_gw || !t.has_rls_keys) return false;
+
+    const ownerCreds = connectionCredentials(database.migrationUrl);
+    const runtimeCreds = connectionCredentials(database.url);
+    const separate = ownerCreds.user !== runtimeCreds.user;
+    const bypassKey =
+      separate && runtimeCreds.password
+        ? createHmac("sha256", runtimeCreds.password).update("rakazo rls bypass").digest("hex")
+        : "";
+
+    const { rows } = await owner.query(
+      `SELECT
+        (SELECT count(*)::int FROM _prisma_migrations
+          WHERE finished_at IS NULL AND rolled_back_at IS NULL) AS failed_prisma,
+        (SELECT array_agg(migration_name) FROM _prisma_migrations
+          WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS applied_prisma,
+        (SELECT max(id)::int FROM graphile_worker.migrations) AS gw_max_id,
+        (SELECT count(*)::int FROM pg_class c
+          WHERE c.relnamespace = 'graphile_worker'::regnamespace
+            AND c.relkind IN ('r', 'p') AND c.relrowsecurity
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_policy p
+              WHERE p.polrelid = c.oid AND p.polname = 'rakazo_app_queue'
+            )) AS missing_gw_policies,
+        CASE WHEN $1 THEN
+          EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $2)
+          AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rakazo_app')
+          AND pg_has_role($2, 'rakazo_app', 'USAGE')
+        ELSE true END AS role_ok,
+        CASE WHEN NOT $1 THEN true
+          WHEN $3 = '' THEN (SELECT count(*)::int FROM rakazo_private.rls_bypass_keys) = 0
+          ELSE (SELECT count(*)::int FROM rakazo_private.rls_bypass_keys) = 1
+            AND EXISTS (
+              SELECT 1 FROM rakazo_private.rls_bypass_keys
+              WHERE digest = sha256(convert_to($3, 'UTF8'))
+            )
+        END AS bypass_ok`,
+      [separate, runtimeCreds.user, bypassKey],
+    );
+    const row = rows[0];
+    if (!row || row.failed_prisma !== 0 || (row.gw_max_id ?? 0) < expectedGwId) return false;
+    if (row.missing_gw_policies !== 0 || !row.role_ok || !row.bypass_ok) return false;
+    const applied = new Set(row.applied_prisma ?? []);
+    for (const name of localMigrations) {
+      if (!applied.has(name)) return false;
+    }
+    if (separate && !(await connects(database.url))) return false;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await owner.end().catch(() => {});
+  }
+}
+
+function generateClientIfStale(env, mainCheckout) {
   const client = path.join(dbPackage, "src/generated/prisma/client.ts");
   const schema = path.join(dbPackage, "prisma/schema.prisma");
   if (existsSync(client) && statSync(client).mtimeMs >= statSync(schema).mtimeMs) return;
+  if (copyPrismaClientFromMain(mainCheckout, root)) return;
   log("Generating the Prisma client");
   runPnpm(["--filter", "@rakazo/db", "generate"], {
     cwd: root,
@@ -415,7 +688,25 @@ function generateClientIfStale(env) {
   });
 }
 
-const env = { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" };
+function pipePrefixed(stream, target, prefix) {
+  let buffer = "";
+  stream.setEncoding("utf8");
+  stream.on("data", (chunk) => {
+    buffer += chunk;
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) target.write(`${prefix}${line}\n`);
+  });
+  stream.on("end", () => {
+    if (buffer) target.write(`${prefix}${buffer}\n`);
+  });
+}
+
+const env = {
+  ...process.env,
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || nodeCompileCacheDir(),
+};
 
 let ports = null;
 if (!setting("WEB_PORT") && !setting("API_PORT")) {
@@ -433,26 +724,40 @@ const sharedDataDir = path.resolve(mainCheckout, setting("DATA_DIR") || "./data"
 const shared = { ...(await sharedDatabase()), dataDir: sharedDataDir };
 let database = shared;
 const onMain = mainMigrations();
-const pending = branchOnlyMigrations(onMain);
-await pruneBranchDatabases(shared, sharedDataDir, onMain, pending.length ? currentBranch() : null);
+const localMigrations = checkoutMigrations(root);
+const pending = [...localMigrations].filter((name) => !onMain.has(name));
 if (pending.length) {
   log(`This branch adds ${pending.length} migration(s), so it gets its own database`);
   database = await branchDatabase(shared, sharedDataDir);
 }
+// Prune stale branch databases after any branch template copy finishes, so cleanup's connection to
+// `shared.migrationUrl` never blocks `CREATE DATABASE ... TEMPLATE`.
+void pruneBranchDatabases(
+  shared,
+  sharedDataDir,
+  onMain,
+  pending.length ? currentBranch() : null,
+).catch(() => {});
 env.DATABASE_URL = database.url;
 env.DATABASE_MIGRATION_URL = database.migrationUrl;
 env.DATA_DIR = database.dataDir;
 
-generateClientIfStale(env);
-// Checkouts starting together would otherwise grant the server-wide runtime role at the same
-// moment and fail. Advisory locks are per database, so every checkout locks the shared one.
-const migrationLock = new Client({ connectionString: shared.migrationUrl });
-await migrationLock.connect();
-try {
-  await migrationLock.query("SELECT pg_advisory_lock(hashtext('rakazo dev migrate'))");
-  runPnpm(["db:migrate"], { cwd: root, env, stdio: "inherit" });
-} finally {
-  await migrationLock.end();
+generateClientIfStale(env, mainCheckout);
+copyViteCacheFromMain(mainCheckout, root);
+
+if (!(await databaseReady(database, localMigrations))) {
+  // Checkouts starting together would otherwise grant the server-wide runtime role at the same
+  // moment and fail. Advisory locks are per database, so every checkout locks the shared one.
+  const migrationLock = new Client({ connectionString: shared.migrationUrl });
+  await migrationLock.connect();
+  try {
+    await migrationLock.query("SELECT pg_advisory_lock(hashtext('rakazo dev migrate'))");
+    if (!(await databaseReady(database, localMigrations))) {
+      runPnpm(["db:migrate"], { cwd: root, env, stdio: "inherit" });
+    }
+  } finally {
+    await migrationLock.end();
+  }
 }
 
 let tailnet = null;
@@ -475,12 +780,48 @@ if (/^(1|true)$/i.test(setting("RAKAZO_DEV_TAILNET") ?? "")) {
 
 if (tailnet) log(`Open ${tailnet.origin} from any device on your tailnet`);
 else if (ports) log(`Open http://127.0.0.1:${ports.web}`);
-const turbo = spawnPnpm(
-  ["exec", "turbo", "dev", "--env-mode=loose", ...SERVICES.map((name) => `--filter=${name}`)],
-  { cwd: root, env, stdio: "inherit" },
-);
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => turbo.kill(signal));
-turbo.on("exit", (code, signal) => {
-  if (signal) process.kill(process.pid, signal);
-  else process.exit(code ?? 0);
-});
+
+const useColor = Boolean(process.stdout.isTTY);
+const childEnv = useColor ? { ...env, FORCE_COLOR: env.FORCE_COLOR ?? "1" } : env;
+const children = [];
+let shuttingDown = false;
+let exitCode = 0;
+
+function stopAll(signal = "SIGTERM") {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const child of children) {
+    if (child.exitCode === null && child.signalCode === null) {
+      try {
+        child.kill(signal);
+      } catch {}
+    }
+  }
+}
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => stopAll(signal));
+}
+
+const services = devServices();
+let remaining = services.length;
+for (const service of services) {
+  const child = spawn(process.execPath, service.args, {
+    cwd: service.cwd,
+    env: childEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  children.push(child);
+  const label = useColor ? `${service.color}[${service.name}]\x1b[0m ` : `[${service.name}] `;
+  pipePrefixed(child.stdout, process.stdout, label);
+  pipePrefixed(child.stderr, process.stderr, label);
+  child.on("exit", (code, signal) => {
+    remaining -= 1;
+    if (!shuttingDown) {
+      if (code && code !== 0) exitCode = code;
+      else if (signal) exitCode = 1;
+      stopAll("SIGTERM");
+    }
+    if (remaining === 0) process.exit(exitCode);
+  });
+}

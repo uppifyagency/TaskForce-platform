@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -38,11 +39,34 @@ export function isInlineTemplateSkill(skill: BotTemplateSkill): skill is InlineT
   return "body" in skill;
 }
 
-/**
- * A reviewed, ready-made bot: instructions, skills and routines that install paused, plus the
- * apps it works best with. Strict, and with no field for keys, memory, history, models or
- * servers, so a template cannot carry anything personal or secret.
- */
+// Names and descriptions are present every turn. Skill bodies are read on demand.
+const TEMPLATE_SKILL_SUMMARY_BYTES = 4096;
+// A small part of the 32 KiB durable memory prompt, leaving room for the recipient's notes.
+const TEMPLATE_KNOWLEDGE_BYTES = 4096;
+
+const PublicKnowledgeSchema = z
+  .array(
+    z.strictObject({
+      slug,
+      content: z
+        .string()
+        .max(TEMPLATE_KNOWLEDGE_BYTES, { abort: true })
+        .refine((text) => text.trim().length > 0, "Knowledge content cannot be blank."),
+    }),
+  )
+  .max(28, { abort: true })
+  .refine(
+    (entries) => new Set(entries.map((entry) => entry.slug)).size === entries.length,
+    "Knowledge entries need distinct slugs.",
+  )
+  .refine(
+    (entries) =>
+      new TextEncoder().encode(entries.map((entry) => entry.content).join("")).byteLength <=
+      TEMPLATE_KNOWLEDGE_BYTES,
+    `Public knowledge must fit within ${TEMPLATE_KNOWLEDGE_BYTES} UTF-8 bytes combined.`,
+  );
+
+/** Reviewed public content only. Bot and Space documents are never copied into a template. */
 export const BotTemplateSchema = z.strictObject({
   id: slug,
   /** Bumped on any content change, so a create from an older preview is refused. */
@@ -50,11 +74,31 @@ export const BotTemplateSchema = z.strictObject({
   name: z.string().min(1).max(BOT_NAME_MAX_LENGTH),
   /** One line. */
   summary: z.string().min(1).max(120),
-  /** Markdown: an example of what the bot sends, shown before anything is created. */
-  sample: z.string().min(1).max(2000),
+  /** Markdown: an example of what the bot sends, shown before anything is created. Built-in only. */
+  sample: z.string().min(1).max(2000).optional(),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH),
   instructions: z.string().min(1).max(BOT_INSTRUCTIONS_MAX_LENGTH),
-  skills: z.array(z.union([InlineTemplateSkillSchema, RoleTemplateSkillSchema])).max(5),
+  /** Notes authored for publication. The installer assigns their bot scope and paths. */
+  publicKnowledge: PublicKnowledgeSchema.optional(),
+  skills: z
+    .array(z.union([InlineTemplateSkillSchema, RoleTemplateSkillSchema]))
+    .max(20, { abort: true })
+    .refine(
+      (skills) => new Set(skills.map((skill) => skill.name.toLowerCase())).size === skills.length,
+      "Template skill names must be distinct.",
+    )
+    .refine(
+      (skills) =>
+        new TextEncoder().encode(
+          skills
+            .map(
+              (skill) =>
+                `- ${skill.name}: ${isInlineTemplateSkill(skill) ? skill.description : skill.use}`,
+            )
+            .join("\n"),
+        ).byteLength <= TEMPLATE_SKILL_SUMMARY_BYTES,
+      `Template skill summaries must fit within ${TEMPLATE_SKILL_SUMMARY_BYTES} UTF-8 bytes combined.`,
+    ),
   routines: z
     .array(
       z.strictObject({
@@ -72,6 +116,8 @@ export type BotTemplate = z.infer<typeof BotTemplateSchema>;
 export const BotTemplateListingSchema = BotTemplateSchema.extend({
   /** The bot an earlier create made, while it exists. */
   botId: z.string().nullable(),
+  /** Shared by someone on this server and approved by its admins, rather than built in. */
+  community: z.boolean().optional(),
 });
 export type BotTemplateListing = z.infer<typeof BotTemplateListingSchema>;
 
@@ -88,6 +134,53 @@ export const CreateBotFromTemplateOutput = z.object({
   /** False when the template's bot already existed and was returned instead. */
   created: z.boolean(),
 });
+
+/** What sharing a bot lists: its configuration as a template, before an id and version. */
+export const BotTemplateContentSchema = BotTemplateSchema.omit({ id: true, version: true });
+export type BotTemplateContent = z.infer<typeof BotTemplateContentSchema>;
+
+/** A community template's id: one listing per shared bot, whatever its versions. */
+export const SHARED_BOT_TEMPLATE_PREFIX = "shared-";
+
+export const BotTemplateShareStatusSchema = z.enum(["pending", "approved", "rejected"]);
+export type BotTemplateShareStatus = z.infer<typeof BotTemplateShareStatusSchema>;
+
+export const BotTemplateShareSchema = z.object({
+  id: Id,
+  status: BotTemplateShareStatusSchema,
+  /** Why an admin turned it down. */
+  reason: z.string().nullable(),
+  template: BotTemplateContentSchema,
+  createdAt: z.string(),
+});
+export type BotTemplateShare = z.infer<typeof BotTemplateShareSchema>;
+
+/** A bot's sharing: its latest request, and whether a version is listed. */
+export const BotTemplateSharingSchema = z.object({
+  /** Identifies what the bot shares now, so sending is refused once the bot has changed since. */
+  fingerprint: z.string(),
+  latest: BotTemplateShareSchema.nullable(),
+  listed: z.boolean(),
+});
+export type BotTemplateSharing = z.infer<typeof BotTemplateSharingSchema>;
+
+/** The owner writes the listing's summary; the rest is read from the bot when it is shared. */
+export const ShareBotTemplateInput = z.strictObject({
+  botId: Id,
+  /** The `fingerprint` read when the owner opened sharing. */
+  fingerprint: z.string(),
+  summary: z.string().trim().min(1).max(120).refine(hasNoNulByte, NO_NUL_MESSAGE),
+});
+
+export const ReviewBotTemplateShareInput = z.discriminatedUnion("decision", [
+  z.strictObject({ id: Id, decision: z.literal("approve") }),
+  z.strictObject({
+    id: Id,
+    decision: z.literal("reject"),
+    reason: z.string().trim().min(1).max(1000).refine(hasNoNulByte, NO_NUL_MESSAGE),
+  }),
+]);
+export type ReviewBotTemplateShare = z.infer<typeof ReviewBotTemplateShareInput>;
 
 /** Import keys a template's bot is recorded under; agent imports cannot use them. */
 export const BOT_TEMPLATE_IMPORT_KEY_PREFIX = "template:";

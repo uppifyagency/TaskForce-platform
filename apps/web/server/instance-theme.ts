@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { ResolvedAppearance, WebColorTokens } from "@rakazo/ui-tokens";
@@ -161,22 +161,6 @@ export function withInstanceThemeLink(html: string): string {
   );
 }
 
-/**
- * The built page with the theme linked, for `vite preview`. Runs after Vite's SPA fallback has
- * rewritten the request to `/index.html`, so it answers exactly the requests that get the app.
- */
-export function instanceThemeIndexMiddleware(outDir: string) {
-  const html = withInstanceThemeLink(readFileSync(path.join(outDir, "index.html"), "utf8"));
-  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    if (req.url?.split("?", 1)[0] !== "/index.html" || req.headers["sec-fetch-dest"] === "script") {
-      return next();
-    }
-    res.setHeader("content-type", "text/html; charset=utf-8");
-    res.setHeader("cache-control", "no-cache");
-    res.end(req.method === "HEAD" ? undefined : html);
-  };
-}
-
 /** A symlink in the theme folder must not reach outside it either. */
 function readThemeFile(themeFile: string, file: string): Buffer {
   const themeDir = realpathSync(path.dirname(path.resolve(themeFile)));
@@ -185,15 +169,25 @@ function readThemeFile(themeFile: string, file: string): Buffer {
   return readFileSync(real);
 }
 
-function loadTheme(file: string): InstanceTheme {
-  return parseInstanceTheme(readFileSync(file, "utf8"), path.dirname(path.resolve(file)));
-}
-
 /**
- * Serves `RAKAZO_THEME`'s stylesheet and font files. The file is re-read per request so a
- * self-hoster sees edits on reload; a bad file is logged and serves nothing.
+ * Serves `RAKAZO_THEME`'s stylesheet and font files. The file is re-read when it changes, so a
+ * self-hoster sees edits on reload; an unchanged file is parsed once, and a bad file is logged
+ * and serves nothing.
  */
 export function instanceThemeMiddleware(themeFile: string, warn: (reason: string) => void) {
+  let parsed: { stamp: string; theme: InstanceTheme } | undefined;
+  const loadTheme = (): InstanceTheme => {
+    // ctime changes on every write or replace and, unlike mtime, cannot be set back by a copy.
+    const stat = statSync(themeFile);
+    const stamp = `${stat.size}:${stat.ctimeMs}`;
+    if (parsed?.stamp === stamp) return parsed.theme;
+    const theme = parseInstanceTheme(
+      readFileSync(themeFile, "utf8"),
+      path.dirname(path.resolve(themeFile)),
+    );
+    parsed = { stamp, theme };
+    return theme;
+  };
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const pathname = req.url?.split("?", 1)[0] ?? "";
     if (pathname === INSTANCE_THEME_PATH) {
@@ -201,7 +195,7 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
       res.setHeader("cache-control", "no-cache");
       let css = "";
       try {
-        const theme = loadTheme(themeFile);
+        const theme = loadTheme();
         css = renderInstanceThemeCss(theme);
         if (theme.stylesheet)
           css += `\n\n${readThemeFile(themeFile, theme.stylesheet).toString("utf8")}`;
@@ -214,7 +208,7 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
     if (pathname === `/${MANIFEST_FILE}`) {
       let manifest = webManifest();
       try {
-        const background = loadTheme(themeFile).dark.background;
+        const background = loadTheme().dark.background;
         if (background) {
           manifest = { ...manifest, background_color: background, theme_color: background };
         }
@@ -230,7 +224,7 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
     // Only indexes into the theme's own list are served, never a path from the URL.
     const index = Number.parseInt(pathname.slice(FONT_PATH.length), 10);
     try {
-      const font = loadTheme(themeFile).fonts.files[index];
+      const font = loadTheme().fonts.files[index];
       if (!font) return next();
       const body = readThemeFile(themeFile, font.file);
       res.setHeader("content-type", FONT_TYPES[path.extname(font.file).toLowerCase()]?.mime ?? "");

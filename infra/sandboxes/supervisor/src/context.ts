@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import { uploadSizeFromEnv } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import Docker from "dockerode";
+import { resolveComputerGpu, resolveComputerGroupAdd } from "./computer-gpu.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
@@ -15,12 +16,12 @@ import {
   resolveComputerComputeGpus,
   resolveComputerDns,
   resolveComputerEgressMode,
-  resolveComputerGroupAdd,
   resolveComputerMounts,
   resolveComputerNetworkPlan,
   resolveScreenNetworkMode,
   resolveTeamScreenLimit,
 } from "./computer-spec.js";
+import { resolveComputerSubnets } from "./computer-subnets.js";
 
 loadRootEnv();
 
@@ -47,8 +48,9 @@ export const computerEgressSetting = computerEgressForNetworkPlan({
   controlViaLoopback,
   egress: resolveComputerEgressMode(),
 });
-export const computerGroupAdd = resolveComputerGroupAdd();
 export const computerDns = resolveComputerDns();
+export const computerGroupAdd = resolveComputerGroupAdd();
+export const computerSubnets = resolveComputerSubnets();
 export const computerComputeGpus = resolveComputerComputeGpus();
 export const computerBrowserProxyPacUrl = resolveComputerBrowserProxyPacUrl();
 export const computerMounts = resolveComputerMounts(undefined, [dataDir, dockerSocketPath]);
@@ -60,6 +62,8 @@ assertComputerMountSources(
   })),
   [dataDir, dockerSocketPath],
 );
+// A configured render node the supervisor cannot see or verify stops it here, at startup.
+export const computerGpu = resolveComputerGpu();
 export const teamScreenLimit = resolveTeamScreenLimit();
 export const maxUploadSizeBytes = uploadSizeFromEnv(process.env);
 
@@ -76,12 +80,38 @@ export function resolveDockerSocketPath(
   return platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 }
 
-export async function inspectSupervisorContainer() {
+export async function inspectSupervisorContainer(
+  readMountInfo = () => readFileSync("/proc/self/mountinfo", "utf8"),
+) {
   if (supervisorInfo || !process.env.HOSTNAME) return supervisorInfo;
+  const inspect = async (id: string) => {
+    try {
+      return await docker.getContainer(id).inspect();
+    } catch {
+      return undefined;
+    }
+  };
+  supervisorInfo = await inspect(process.env.HOSTNAME);
+  // A container recreated from a copied config keeps the old container's
+  // hostname, so HOSTNAME can name a container that no longer exists (#8565).
+  // The runtime bind-mounts /etc/hostname from the container's own directory.
+  const ownId = supervisorInfo ? undefined : ownContainerId(readMountInfo);
+  if (ownId) supervisorInfo = await inspect(ownId);
+  return supervisorInfo;
+}
+
+function ownContainerId(readMountInfo: () => string) {
+  let mountInfo: string;
   try {
-    supervisorInfo = await docker.getContainer(process.env.HOSTNAME).inspect();
-    return supervisorInfo;
+    mountInfo = readMountInfo();
   } catch {
     return undefined;
   }
+  for (const line of mountInfo.split("\n")) {
+    const [, , , root, mountPoint] = line.split(" ");
+    if (mountPoint !== "/etc/hostname") continue;
+    const id = root?.match(/\/([0-9a-f]{64})\/(?:userdata\/)?hostname$/)?.[1];
+    if (id) return id;
+  }
+  return undefined;
 }

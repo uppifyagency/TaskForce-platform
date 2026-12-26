@@ -1,7 +1,12 @@
+import type { BackupGroup } from "@rakazo/contracts";
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
+  COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
+  COMPUTER_START_FAILED_ERROR,
 } from "@rakazo/contracts";
 
 /** The sandbox provider refused the request because an account rate limit or quota was hit. */
@@ -50,13 +55,17 @@ export class SandboxUnresponsiveError extends Error {
 }
 
 /**
- * The deployment's own provider account refused the request, for example because it is unpaid.
- * Only the operator can fix it, so users get a neutral message and the cause stays in the logs.
+ * The provider account refused the request, for example because it is unpaid. Only the operator
+ * can fix the deployment's own, so users get a neutral message and the cause stays in the logs.
+ * With `ownAccount` it is the account the person connected, and the message says so.
  */
 export class SandboxProviderAccountError extends SandboxUnresponsiveError {
   readonly code = "SANDBOX_PROVIDER_ACCOUNT";
-  constructor(options?: { cause?: unknown }) {
-    super(COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+  readonly ownAccount: boolean;
+  constructor(options?: { cause?: unknown; ownAccount?: boolean }) {
+    const ownAccount = options?.ownAccount ?? false;
+    super(ownAccount ? COMPUTER_OWN_ACCOUNT_ERROR : COMPUTER_PROVIDER_UNAVAILABLE_ERROR, options);
+    this.ownAccount = ownAccount;
     this.name = "SandboxProviderAccountError";
   }
 }
@@ -65,8 +74,31 @@ export class SandboxProviderAccountError extends SandboxUnresponsiveError {
 export class SandboxUnavailableError extends Error {
   readonly code = "SANDBOX_UNAVAILABLE";
   constructor(options?: { cause?: unknown }) {
-    super("The computer did not start. Try again.", options);
+    super(COMPUTER_START_FAILED_ERROR, options);
     this.name = "SandboxUnavailableError";
+  }
+}
+
+/** A provider is still saving the disk. A timeout is not permission to discard that save. */
+export class SandboxSnapshotPendingError extends SandboxUnavailableError {
+  constructor() {
+    super();
+    this.name = "SandboxSnapshotPendingError";
+  }
+}
+
+/**
+ * The command's working directory does not exist on the computer, so nothing ran. `workspace`
+ * is the workspace root as commands on that computer see it.
+ */
+export class SandboxCwdMissingError extends Error {
+  readonly code = "SANDBOX_CWD_MISSING";
+  constructor(
+    readonly workspace: string,
+    options?: { cause?: unknown },
+  ) {
+    super("The working directory does not exist", options);
+    this.name = "SandboxCwdMissingError";
   }
 }
 
@@ -86,7 +118,10 @@ export function isSandboxProviderOutage(error: unknown): error is Error {
 /** A computer's workspace is over the size or file count a save allows, so it is not saved. */
 export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
-  constructor(readonly limit: "bytes" | "files") {
+  constructor(
+    readonly limit: "bytes" | "files",
+    readonly selected?: { bytes: number; files: number; groups?: BackupGroup[] },
+  ) {
     super(
       limit === "bytes"
         ? "The computer's files are too large to save"
@@ -97,14 +132,41 @@ export class WorkspaceTooLargeError extends Error {
 }
 
 /**
+ * The computer's own disk failed its save: full, unreadable, or too slow to archive. The files
+ * are not saved; a provider that keeps the disk still has them.
+ */
+export class WorkspaceSaveFailedError extends Error {
+  readonly code = "WORKSPACE_SAVE_FAILED";
+  constructor(
+    readonly reason: "disk_full" | "disk_error" | "timed_out" | "unreadable",
+    options?: { cause?: unknown },
+  ) {
+    super("The computer's files could not be saved", options);
+    this.name = "WorkspaceSaveFailedError";
+  }
+}
+
+/**
  * The computer is up but its system can no longer start programs, so nothing on it can run or
  * be saved. Waiting does not fix it; Recover rebuilds the computer from its last save.
  */
 export class SandboxDamagedError extends Error {
   readonly code = "SANDBOX_DAMAGED";
   constructor(options?: { cause?: unknown }) {
-    super("This computer's system is damaged. Recover the computer to rebuild it.", options);
+    super(COMPUTER_DAMAGED_ERROR, options);
     this.name = "SandboxDamagedError";
+  }
+}
+
+/**
+ * The stopped computer's disk outgrew every machine the provider can start it on, so it cannot
+ * start again, now or later. Recover replaces it from its last save.
+ */
+export class SandboxDiskTooLargeError extends Error {
+  readonly code = "SANDBOX_DISK_TOO_LARGE";
+  constructor(options?: { cause?: unknown }) {
+    super(COMPUTER_DISK_TOO_LARGE_ERROR, options);
+    this.name = "SandboxDiskTooLargeError";
   }
 }
 

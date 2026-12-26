@@ -1,14 +1,22 @@
 import { useLingui } from "@lingui/react/macro";
+import type { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
-import { toggleEnabledModelId } from "@rakazo/core";
+import {
+  compatibleModelLabel,
+  isUnlistedCompatibleModel,
+  offersFoundModels,
+  sameCompatibleModelEndpoint,
+  toggleEnabledModelId,
+} from "@rakazo/core";
+import { modelProtocolChoices } from "@rakazo/i18n/model-provider";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { native, useThemedStyles } from "../../lib/native/native";
-import type { useListSearch } from "../../lib/search/use-list-search";
 import { HeaderRowsEditor } from "../integrations/header-rows-editor";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
-import { SettingsRow } from "../settings/settings-group";
+import { SettingsRow, SettingsSwitch } from "../settings/settings-group";
 import { ListSearchInput } from "../ui/list-search-input";
 import { MenuPickerMenu } from "../ui/menu-picker";
 import { Checkmark } from "../ui/row-accessories";
@@ -20,21 +28,24 @@ type CompatibleEndpointFormProps = {
   probing: boolean;
   baseUrl: string;
   onChangeBaseUrl: (next: string) => void;
-  onFindModels: () => void;
-  /** A known endpoint needs no setup help. */
   hasPreset: boolean;
-  showEndpointHelp: boolean;
-  onToggleEndpointHelp: () => void;
+  keyField: ReactNode;
+  showModelPicker: boolean;
+  onToggleModelPicker: () => void;
+  showConnectionOptions: boolean;
   apiProtocol: ModelApiProtocol;
   onChangeProtocol: (next: ModelApiProtocol) => void;
-  /** The result of finding models, shown under the protocol. */
-  probeFeedback: ReactNode;
+  sessionAffinity: boolean;
+  onChangeSessionAffinity: (next: boolean) => void;
+  probeError: string | null;
+  onRetryProbe: () => void;
   search: ReturnType<typeof useListSearch<string>>;
   compatibleRows: string[];
   modelId: string;
   onSelectModel: (modelId: string) => void;
   enabledModelIds: string[];
   setEnabledModelIds: Dispatch<SetStateAction<string[]>>;
+  probeLabels?: Record<string, string>;
   probeModels: string[];
   showAdvanced: boolean;
   onToggleAdvanced: () => void;
@@ -49,19 +60,24 @@ export function CompatibleEndpointForm({
   probing,
   baseUrl,
   onChangeBaseUrl,
-  onFindModels,
   hasPreset,
-  showEndpointHelp,
-  onToggleEndpointHelp,
+  keyField,
+  showModelPicker,
+  onToggleModelPicker,
+  showConnectionOptions,
   apiProtocol,
   onChangeProtocol,
-  probeFeedback,
+  sessionAffinity,
+  onChangeSessionAffinity,
+  probeError,
+  onRetryProbe,
   search,
   compatibleRows,
   modelId,
   onSelectModel,
   enabledModelIds,
   setEnabledModelIds,
+  probeLabels,
   probeModels,
   showAdvanced,
   onToggleAdvanced,
@@ -71,79 +87,52 @@ export function CompatibleEndpointForm({
 }: CompatibleEndpointFormProps) {
   const styles = useThemedStyles(createModelsStyles);
   const { t } = useLingui();
-  const effectiveBaseUrl = baseUrl.trim();
-  const protocolChoices: { key: ModelApiProtocol; label: string }[] = [
-    { key: "chat-completions", label: t`Chat Completions` },
-    { key: "responses", label: t`Responses` },
-    { key: "anthropic-messages", label: t`Anthropic Messages` },
-  ];
+  const manual = t`Other model…`;
+  const protocolChoices = modelProtocolChoices();
   const apiProtocolLabel = protocolChoices.find((choice) => choice.key === apiProtocol)?.label;
+  // Typing an id belongs to the server it was chosen for.
+  const [typingAt, setTypingAt] = useState<string | null>(null);
+  const listed = offersFoundModels(
+    compatibleRows,
+    modelId,
+    typingAt !== null && sameCompatibleModelEndpoint(typingAt, baseUrl),
+  );
+  const pickerOpen = compatibleRows.length > 0 && showModelPicker;
 
   return (
     <>
-      <Text style={styles.sectionTitle}>{t`Server URL`}</Text>
-      <TextInput
-        accessibilityLabel={t`OpenAI-compatible server URL`}
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!busy}
-        onChangeText={onChangeBaseUrl}
-        placeholder={t`http://127.0.0.1:8000/v1`}
-        placeholderTextColor={native.tertiaryLabel}
-        style={styles.keyInput}
-        value={baseUrl}
-      />
-      <NativeActionButton
-        disabled={busy || probing || !effectiveBaseUrl}
-        fill
-        label={probing ? t`Finding…` : t`Find models`}
-        onPress={onFindModels}
-        prominence="secondary"
-        style={{ marginTop: 12 }}
-      />
-      {!hasPreset ? (
+      {hasPreset ? null : (
         <>
-          <DisclosureRow
-            label={t`Setup help`}
-            expanded={showEndpointHelp}
-            onPress={onToggleEndpointHelp}
+          <Text style={styles.sectionTitle}>{t`Server URL`}</Text>
+          <TextInput
+            accessibilityLabel={t`OpenAI-compatible server URL`}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+            onChangeText={onChangeBaseUrl}
+            onBlur={() => onChangeBaseUrl(baseUrl)}
+            placeholder={t`http://127.0.0.1:8000/v1`}
+            placeholderTextColor={native.tertiaryLabel}
+            style={styles.keyInput}
+            value={baseUrl}
           />
-          {showEndpointHelp ? (
-            <Text
-              style={styles.hint}
-            >{t`Paste the OpenAI-compatible address from your server. Rakazo adds /v1 if needed.`}</Text>
-          ) : null}
         </>
+      )}
+      {keyField}
+      {compatibleRows.length ? (
+        <DisclosureRow label={t`Model`} expanded={showModelPicker} onPress={onToggleModelPicker} />
+      ) : (
+        <Text style={[styles.sectionTitle, { marginTop: 12 }]}>{t`Model`}</Text>
+      )}
+      {listed && !showModelPicker ? (
+        <Text style={styles.secondary}>
+          {compatibleModelLabel(probeLabels, modelId) || t`Choose a model`}
+        </Text>
       ) : null}
-      <MenuPickerMenu
-        label={t`Protocol`}
-        choices={protocolChoices}
-        value={apiProtocol}
-        disabled={busy}
-        onChange={(value) => {
-          onChangeProtocol(value as ModelApiProtocol);
-        }}
-      >
-        <View>
-          <SettingsRow
-            title={t`Protocol`}
-            value={apiProtocolLabel}
-            chevron="down"
-            accessibilityRole="button"
-            accessible
-            accessibilityLabel={t`Protocol`}
-            accessibilityState={{ disabled: busy }}
-            accessibilityValue={{ text: apiProtocolLabel }}
-          />
-        </View>
-      </MenuPickerMenu>
-      {probeFeedback}
-      <Text style={[styles.sectionTitle, { marginTop: 12 }]}>{t`Model`}</Text>
-      {/* The switches stay visible while the default is "Other model…" or a typed id. */}
-      {search.showSearch ? (
+      {pickerOpen && search.showSearch ? (
         <ListSearchInput query={search.query} setQuery={search.setQuery} />
       ) : null}
-      {compatibleRows.length ? (
+      {pickerOpen ? (
         <View style={styles.card}>
           {search.visible.map((entry) => (
             // The switch sits beside the radio, not inside it: an accessible
@@ -153,18 +142,22 @@ export function CompatibleEndpointForm({
                 accessibilityRole="radio"
                 accessibilityState={{ selected: entry === modelId }}
                 disabled={probing}
-                onPress={() => onSelectModel(entry)}
+                onPress={() => {
+                  setTypingAt(null);
+                  onSelectModel(entry);
+                  onToggleModelPicker();
+                }}
                 style={({ pressed }) => [
                   styles.modelRowChoice,
                   probing && styles.disabled,
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.modelLabel}>{entry}</Text>
+                <Text style={styles.modelLabel}>{compatibleModelLabel(probeLabels, entry)}</Text>
                 {entry === modelId ? <Checkmark /> : null}
               </Pressable>
               <NativeSwitch
-                accessibilityLabel={entry}
+                accessibilityLabel={compatibleModelLabel(probeLabels, entry)}
                 value={entry === modelId || enabledModelIds.includes(entry)}
                 onValueChange={(value) =>
                   setEnabledModelIds((current) => toggleEnabledModelId(current, entry, value))
@@ -173,40 +166,49 @@ export function CompatibleEndpointForm({
               />
             </View>
           ))}
-          {compatibleRows.includes(modelId) ? (
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ selected: false }}
-              disabled={probing}
-              onPress={() => onSelectModel("")}
-              style={({ pressed }) => [
-                styles.modelRow,
-                probing && styles.disabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.modelLabel}>{t`Other model…`}</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: false }}
+            disabled={probing}
+            onPress={() => {
+              setTypingAt(baseUrl);
+              // A typed id the server did not list is kept for editing.
+              if (compatibleRows.includes(modelId)) onSelectModel("");
+              onToggleModelPicker();
+            }}
+            style={({ pressed }) => [
+              styles.modelRow,
+              probing && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.modelLabel}>{manual}</Text>
+          </Pressable>
         </View>
       ) : null}
-      {compatibleRows.includes(modelId) ? null : (
+      {listed ? null : (
         <>
           <TextInput
             accessibilityLabel={t`Model id`}
             autoCapitalize="none"
             autoCorrect={false}
             editable={!busy && !probing}
-            onChangeText={onSelectModel}
+            onChangeText={(next) => {
+              setTypingAt(baseUrl);
+              onSelectModel(next);
+            }}
             placeholder={t`exact-model-id`}
             placeholderTextColor={native.tertiaryLabel}
             style={styles.keyInput}
             value={modelId}
           />
-          {probeModels.length ? (
+          {compatibleRows.length ? (
             <Pressable
               accessibilityRole="button"
-              onPress={() => onSelectModel(probeModels[0] ?? "")}
+              onPress={() => {
+                setTypingAt(null);
+                onSelectModel("");
+              }}
               style={({ pressed }) => [pressed && styles.pressed]}
             >
               <Text style={styles.textAction}>{t`Use a found model`}</Text>
@@ -214,14 +216,70 @@ export function CompatibleEndpointForm({
           ) : null}
         </>
       )}
-      <DisclosureRow label={t`Advanced`} expanded={showAdvanced} onPress={onToggleAdvanced} />
-      {showAdvanced ? (
-        <HeaderRowsEditor
-          rows={headerRows}
-          onChange={onChangeHeaderRows}
-          disabled={busy}
-          savedValuePlaceholder={savedHeaderPlaceholder}
-        />
+      {isUnlistedCompatibleModel(modelId, probeModels) ? (
+        <Text style={styles.secondary} accessibilityLiveRegion="polite">
+          {t`The server didn’t list this model.`}
+        </Text>
+      ) : null}
+      {probing ? (
+        <Text style={styles.secondary} accessibilityLiveRegion="polite">{t`Finding…`}</Text>
+      ) : null}
+      {probeError ? (
+        <>
+          <Text style={styles.error} accessibilityLiveRegion="polite">
+            {probeError}
+          </Text>
+          <NativeActionButton
+            disabled={busy}
+            fill={false}
+            label={t`Try again`}
+            prominence="secondary"
+            onPress={onRetryProbe}
+          />
+        </>
+      ) : null}
+      {showConnectionOptions ? (
+        <>
+          <DisclosureRow label={t`Advanced`} expanded={showAdvanced} onPress={onToggleAdvanced} />
+          {showAdvanced ? (
+            <>
+              <MenuPickerMenu
+                label={t`Protocol`}
+                choices={protocolChoices}
+                value={apiProtocol}
+                disabled={busy}
+                onChange={(value) => {
+                  onChangeProtocol(value as ModelApiProtocol);
+                }}
+              >
+                <View>
+                  <SettingsRow
+                    title={t`Protocol`}
+                    value={apiProtocolLabel}
+                    chevron="down"
+                    accessibilityRole="button"
+                    accessible
+                    accessibilityLabel={t`Protocol`}
+                    accessibilityState={{ disabled: busy }}
+                    accessibilityValue={{ text: apiProtocolLabel }}
+                  />
+                </View>
+              </MenuPickerMenu>
+              <SettingsSwitch
+                label={t`Send a stable session ID per chat`}
+                value={sessionAffinity}
+                disabled={busy}
+                onChange={onChangeSessionAffinity}
+              />
+              <HeaderRowsEditor
+                rows={headerRows}
+                onChange={onChangeHeaderRows}
+                disabled={busy}
+                savedValuePlaceholder={savedHeaderPlaceholder}
+              />
+            </>
+          ) : null}
+        </>
       ) : null}
     </>
   );

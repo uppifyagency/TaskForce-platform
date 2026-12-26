@@ -20,6 +20,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadBotRole } from "../bots/bot-role.js";
 import { UnavailableModelForAuthError } from "../models/model-selection.js";
 import type { CompanyOnboardingDeps } from "./index.js";
 import { CompanyOnboardingConflictError, createCompanyOnboarding } from "./index.js";
@@ -458,6 +459,13 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     expect(bots.map((bot) => bot.name)).toEqual(["Chief", "Giulia Rossi", "Marco"]);
     expect(bots[0]).toMatchObject({ id: confirmed.chiefBotId, spawnKey: "onboarding:first" });
     expect(bots[0]!.instructions).toContain("Giulia Rossi, Social media");
+    const roles = await runAsSystem("read the roles", () =>
+      Promise.all(bots.map((bot) => loadBotRole(prisma, { ...bot, spaceId: actor.spaceId }))),
+    );
+    expect(roles.map((role) => role?.id)).toEqual([
+      undefined,
+      ...draft.team.map((member) => member.roleId),
+    ]);
     expect(groups).toEqual([
       { id: confirmed.groupId, members: bots.map((bot) => ({ botId: bot.id })) },
     ]);

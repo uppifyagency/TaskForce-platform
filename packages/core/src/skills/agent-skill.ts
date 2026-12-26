@@ -1,3 +1,4 @@
+import { containsMeetingTranscript } from "@rakazo/contracts";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { ClientError } from "../primitives/client-error.js";
 import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
@@ -7,7 +8,8 @@ import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
  * Distinct from taught skills (demo/record playbooks on a single bot).
  */
 
-const FRONTMATTER_FENCE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+// A fence is exactly `---` plus optional spaces or tabs on its own line, so `----` is not one.
+const FRONTMATTER_FENCE = /^\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const MAX_FRONTMATTER_DEPTH = 32;
 
 export type SkillSource = "user" | "builtin" | "plugin";
@@ -32,6 +34,7 @@ export type SkillCatalogEntry = {
 
 export type SkillRecord = SkillCatalogEntry & {
   id?: string;
+  organization?: boolean;
   content: string;
 };
 
@@ -364,19 +367,71 @@ function restAlreadyIncludesSkillContent(rest: string, content: string): boolean
   );
 }
 
+function stripRoutineSkillMention(prompt: string, name: string): string {
+  const token = `@${escapeRegExp(name)}${ROUTINE_SKILL_END}`;
+  // Adjacent repeats share a separator. Clean that seam only once.
+  const mention = new RegExp(`(^|${ROUTINE_SKILL_LEAD})${token}(?:[ \\t]+${token})*`, "gi");
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const match of prompt.matchAll(mention)) {
+    const start = match.index + (match[1]?.length ?? 0);
+    const end = match.index + match[0].length;
+    let left = start;
+    let right = end;
+    while (left > cursor && /[ \t]/.test(prompt.charAt(left - 1))) left--;
+    while (/[ \t]/.test(prompt.charAt(right))) right++;
+
+    const before = prompt.slice(left, start);
+    const after = prompt.slice(end, right);
+    const hasLeftText = left > 0 && !/[\r\n]/.test(prompt.charAt(left - 1));
+    const hasRightText = right < prompt.length && !/[\r\n]/.test(prompt.charAt(right));
+    let separator = "";
+    if (hasRightText) {
+      // At the start of a line, the spaces before the mention are indentation.
+      separator = hasLeftText ? (before && after ? " " : before || after) : before;
+    }
+    parts.push(prompt.slice(cursor, left), separator);
+    cursor = right;
+  }
+  parts.push(prompt.slice(cursor));
+  return parts.join("");
+}
+
+/** Only consecutive slash lines in chat attach more skills. A blank or unknown line starts the body. */
+function expandChatSkills(prompt: string, first: SkillRecord, skills: readonly SkillRecord[]) {
+  const lines = prompt.trimStart().split("\n");
+  const selected = new Set([first]);
+  let index = 1;
+  for (; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (!line.startsWith("/")) break;
+    const skill = findSkillByName(skills, line.slice(1));
+    if (!skill) break;
+    selected.add(skill);
+  }
+  const blocks = [...selected].map((skill) => formatForcedSkillPrompt(skill.name, skill.content));
+  const body = lines.slice(index).join("\n").trim();
+  if (body) blocks.push(body);
+  return blocks.join("\n\n");
+}
+
 /** Expand forced `/Name` or routine `@Name` mentions into full skill bodies for the task prompt. */
 export function expandSkillReferencesInPrompt(
   prompt: string,
   skills: readonly SkillRecord[],
+  source: "routine" | "chat" = "routine",
 ): string {
+  if (containsMeetingTranscript(prompt)) return prompt;
   const forced = extractForcedSkillName(prompt);
   if (forced) {
     const skill = findSkillByName(skills, forced.name);
     if (skill) {
-      // Routines expand at fire time into `Use skill: …`; run time expands again — stay idempotent.
+      // A saved prompt may already include the skill body.
       if (restAlreadyIncludesSkillContent(forced.rest, skill.content)) {
         return prompt.trimStart();
       }
+      if (source === "chat" && forced.rest.startsWith("/"))
+        return expandChatSkills(prompt, skill, skills);
       return formatForcedSkillPrompt(skill.name, skill.content, forced.rest);
     }
   }
@@ -394,14 +449,10 @@ export function expandSkillReferencesInPrompt(
     if (!skill) continue;
     blocks.push(formatForcedSkillPrompt(skill.name, skill.content));
     // Strip the @mention token so the agent is not confused by a dangling pointer.
-    remaining = remaining.replace(
-      new RegExp(`(^|${ROUTINE_SKILL_LEAD})@${escapeRegExp(mention)}${ROUTINE_SKILL_END}`, "gi"),
-      "$1",
-    );
+    remaining = stripRoutineSkillMention(remaining, mention);
   }
   if (blocks.length === 0) return prompt;
-  const rest = remaining.replace(/[ \t]{2,}/g, " ").trim();
-  return [...blocks, rest].filter(Boolean).join("\n\n");
+  return [...blocks, remaining].filter((part) => part.trim()).join("\n\n");
 }
 
 /**
@@ -412,18 +463,53 @@ export function renameRoutineSkillMentions(
   prompt: string,
   renames: ReadonlyMap<string, string>,
 ): string {
-  const names = [...renames.keys()].sort((a, b) => b.length - a.length);
-  if (names.length === 0) return prompt;
-  const next = new Map([...renames].map(([from, to]) => [from.toLowerCase(), to]));
-  return prompt.replace(
-    new RegExp(
-      `(^|${ROUTINE_SKILL_LEAD})@(${names.map(escapeRegExp).join("|")})${ROUTINE_SKILL_END}`,
-      "gi",
-    ),
-    (match, lead: string, name: string) => {
-      const to = next.get(name.toLowerCase());
-      return to ? `${lead}@${to}` : match;
-    },
+  const pattern = routineSkillMentionPattern([...renames.keys()]);
+  if (!pattern) return prompt;
+  const next = changedSkillNames(renames);
+  return prompt.replace(pattern, (match, lead: string, name: string) => {
+    const to = next.get(name.toLowerCase());
+    return to ? `${lead}@${to}` : match;
+  });
+}
+
+/**
+ * Points a routine prompt at its skills' new names: the one it forces with `/old` or
+ * `Use skill: old`, which runs whichever skill has that name, and its `@old` mentions.
+ */
+export function renameRoutineSkills(prompt: string, renames: ReadonlyMap<string, string>): string {
+  const renamed = renameRoutineSkillMentions(prompt, renames);
+  const text = renamed.trimStart();
+  const forced = extractForcedSkillName(text);
+  const to = forced && changedSkillNames(renames).get(forced.name.toLowerCase());
+  if (!forced || !to) return renamed;
+  // The name ends the forcing line, whatever spacing or slashes come before it.
+  const line = FORCE_SKILL_PREFIX.exec(text)![0].trimEnd();
+  const start = renamed.length - text.length + line.length - forced.name.length;
+  return `${renamed.slice(0, start)}${to}${renamed.slice(start + forced.name.length)}`;
+}
+
+/** Each name that changes, in lower case; a name mapped to itself has no new name. */
+function changedSkillNames(renames: ReadonlyMap<string, string>): Map<string, string | undefined> {
+  return new Map(
+    [...renames].map(([from, to]) => [from.trim().toLowerCase(), from === to ? undefined : to]),
+  );
+}
+
+/** Lists each reference in prompt order, including repeats, for checking a rewrite. */
+export function routineSkillMentionSequence(prompt: string, names: string[]): string[] {
+  const pattern = routineSkillMentionPattern(names);
+  return pattern ? Array.from(prompt.matchAll(pattern), (match) => match[2]!) : [];
+}
+
+function routineSkillMentionPattern(names: string[]): RegExp | undefined {
+  const sorted = names
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  if (sorted.length === 0) return undefined;
+  return new RegExp(
+    `(^|${ROUTINE_SKILL_LEAD})@(${sorted.map(escapeRegExp).join("|")})${ROUTINE_SKILL_END}`,
+    "gi",
   );
 }
 
@@ -440,4 +526,15 @@ function stringifyScalar(value: unknown): string {
 
 function stringifySkillField(value: unknown): string {
   return stringifyScalar(value).trim();
+}
+
+/** Only personal plugin bodies can be revoked by the organization's personal plugin switch. */
+export function routineSkillSnapshot(original: string, skills: readonly SkillRecord[]) {
+  const prompt = expandSkillReferencesInPrompt(original, skills);
+  const permitted = skills.filter((skill) => skill.source !== "plugin" || skill.organization);
+  const routinePromptPluginFree =
+    prompt === original ||
+    permitted.length === skills.length ||
+    prompt === expandSkillReferencesInPrompt(original, permitted);
+  return { prompt, routinePromptPluginFree };
 }

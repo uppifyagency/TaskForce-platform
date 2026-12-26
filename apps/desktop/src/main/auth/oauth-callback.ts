@@ -1,6 +1,6 @@
 import type { RakazoDesktopOAuthCallback } from "@rakazo/contracts";
 
-export type OAuthCallbackFromOptions = {
+type OAuthCallbackFromOptions = {
   /** SSO callbacks must reach the API, including a loopback API on a separate port. */
   frameName?: string;
   /** App renderer origins — their `/callback` routes must not be treated as paste-flow codes. */
@@ -37,6 +37,26 @@ export function mcpOAuthCallbackFrom(
   if (code) return { code, state };
   // A refusal (the user declined, or the provider did) ends the sign-in too.
   return target.searchParams.get("error")?.trim() ? { code: null, state } : undefined;
+}
+
+/**
+ * An MCP sign-in sent back to a loopback address the provider refused, or the user declined:
+ * the redirect carries an error and no code. Reported so the app stops waiting on a window
+ * showing an address nothing answers.
+ */
+export function mcpLoopbackRefusalFrom(url: string): { code: null; state: string } | undefined {
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (target.protocol !== "http:" || !LOOPBACK_HOSTS.has(target.hostname)) return undefined;
+  if (target.searchParams.has("code") || !target.searchParams.get("error")?.trim())
+    return undefined;
+  if (target.searchParams.getAll("state").length !== 1) return undefined;
+  const state = target.searchParams.get("state")?.trim();
+  return state ? { code: null, state } : undefined;
 }
 
 /**

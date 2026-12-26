@@ -19,6 +19,7 @@ import { createThreadMessage } from "@rakazo/db";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { runProcess } from "../cli/process.js";
 import { sessionCookieHeader } from "../index.js";
+import { ensureMcpServer } from "./mcp-server-fixture.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REPORT_DIR = path.join(ROOT, "test-report", "mobile-screenshots");
@@ -418,6 +419,23 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     blocks: [{ kind: "text", text: "The fixture workspace is ready." }],
   });
   await createThreadMessage(prisma, {
+    threadId: botThread.id,
+    role: "bot",
+    botId: researcher.id,
+    blocks: [
+      {
+        kind: "text",
+        text: [
+          "| Step | Owner | Status |",
+          "| --- | --- | ---: |",
+          "| Quotes | Dana | Done |",
+          "| Changelog | Sam | In review |",
+          "| Announcement draft for the launch | Writer | Waiting |",
+        ].join("\n"),
+      },
+    ],
+  });
+  await createThreadMessage(prisma, {
     threadId: groupThread.id,
     role: "user",
     blocks: [{ kind: "text", text: "Coordinate the fixture launch plan." }],
@@ -506,6 +524,11 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     runId: peerRun.id,
     markUnread: false,
     blocks: [{ kind: "text", text: "Update from Writer: The fixture launch note is drafted." }],
+  });
+  await ensureMcpServer(prisma, {
+    spaceId: botThread.spaceId,
+    userId: botThread.userId,
+    botIds: [researcher.id, writer.id],
   });
 
   return {

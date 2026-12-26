@@ -8,8 +8,11 @@ import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   asSystem,
+  bootstrapSessionSpace,
   claimSpacesLeavingWithAccount,
   createDb,
+  createOrganizationForUser,
+  createSpaceForMember,
   createThreadEvents,
   LeaseLostError,
   restoreSpaceDeletionClaims,
@@ -106,7 +109,9 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
     return { organizationId, actor };
   }
 
-  function deletionDeps(billing: ReturnType<typeof createBillingService>) {
+  function deletionDeps(
+    billing: Pick<ReturnType<typeof createBillingService>, "cancelForDeletedUser">,
+  ) {
     return {
       prisma,
       sandbox: { destroy: vi.fn() },
@@ -117,7 +122,7 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
       billing,
       events: createThreadEvents(prisma),
     } as unknown as SpaceDeletionDeps & {
-      billing: ReturnType<typeof createBillingService>;
+      billing: typeof billing;
       events: ThreadEvents;
     };
   }
@@ -132,6 +137,53 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
       SELECT count(*) AS rows FROM "leases" WHERE "key" = ${leaseKey}`;
     return Number(row!.rows);
   };
+
+  it("leaves the account's billing and Space intact when calendar cleanup fails", async () => {
+    const { actor, organizationId } = await organization("linked-calendar");
+    const system = asSystem(prisma);
+    const calendarId = `acct-calendar-${stamp}`;
+    await system.meetingCalendarConnection.create({
+      data: {
+        id: calendarId,
+        spaceId: actor.spaceId,
+        userId,
+        provider: "offline-provider",
+        externalCalendarId: "offline-calendar",
+      },
+    });
+    const outage = new Error("calendar provider unavailable");
+    const disconnectUser = vi.fn().mockRejectedValue(outage);
+    const cancelForDeletedUser = vi.fn();
+    try {
+      await expect(
+        runAsSystem("account deletion calendar test", () =>
+          deleteAccountContent(
+            {
+              ...deletionDeps({ cancelForDeletedUser }),
+              meetingCalendar: {
+                disconnectUser,
+                disconnectSpace: vi.fn(),
+                disconnectOwner: vi.fn(),
+                prepareCalendarCleanup: vi.fn(),
+              },
+            },
+            userId,
+          ),
+        ),
+      ).rejects.toMatchObject({ kind: "SERVICE_UNAVAILABLE", cause: outage });
+      expect(disconnectUser).toHaveBeenCalledWith(userId);
+      expect(cancelForDeletedUser).not.toHaveBeenCalled();
+      await expect(
+        prisma.space.findUnique({ where: { id: actor.spaceId } }),
+      ).resolves.toMatchObject({ deletionClaimId: null });
+      await expect(bootstrapSessionSpace(system, { id: userId })).resolves.toEqual({
+        spaceId: actor.spaceId,
+      });
+    } finally {
+      await system.meetingCalendarConnection.deleteMany({ where: { id: calendarId } });
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
+    }
+  });
 
   it("refuses a checkout opened while the account's billing cancellation is still running", async () => {
     const second = await organization("second");
@@ -156,9 +208,23 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
     // The first organization's cancellation has finished or is waiting behind the second one;
     // either way its spaces are claimed, so no payable checkout may open for it.
     await expect(service.checkout(first.actor)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      createSpaceForMember(asSystem(prisma), {
+        userId,
+        currentSpaceId: first.actor.spaceId,
+        name: "Late",
+      }),
+    ).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
     provider.releaseCheckout();
     await expect(pending).resolves.toMatchObject({ url: expect.any(String) });
     await deleting;
+    await expect(
+      createOrganizationForUser(asSystem(prisma), { userId, name: "Late" }),
+    ).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
+    // Auth still has the user row after teardown releases its lease.
+    await expect(bootstrapSessionSpace(asSystem(prisma), { id: userId })).rejects.toMatchObject({
+      code: "ACCOUNT_BEING_DELETED",
+    });
     for (const { organizationId } of [first, second])
       await expect(prisma.space.findFirst({ where: { organizationId } })).resolves.toBeNull();
   });

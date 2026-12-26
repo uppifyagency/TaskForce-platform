@@ -9,8 +9,7 @@ import type {
   VoiceTranscribeRequest,
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
+import { ClientError, deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import {
   isSpeechModelId,
@@ -59,6 +58,24 @@ export class FishAudioVoiceProvider implements VoiceProvider {
       signal: context.signal,
       provider: "Fish Audio",
     });
+  }
+
+  async lookupVoice(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo> {
+    const id = voiceId.trim();
+    if (!id) throw new ClientError("BAD_REQUEST", "Enter a voice ID.");
+    const res = await fetch(`${API}/model/${encodeURIComponent(id)}`, {
+      headers: fishAudioHeaders(apiKey),
+      signal: deadlineSignal(15_000, context.signal),
+    });
+    const body = await readFishResponse(res);
+    if (res.status === 404) {
+      throw new ClientError("NOT_FOUND", "No voice found with that ID.");
+    }
+    if (!res.ok) rejectFish(res.status, "looking up voice", body, apiKey);
+    const voice =
+      body && typeof body === "object" ? modelToVoice(body as Record<string, unknown>) : null;
+    if (!voice) throw new ClientError("NOT_FOUND", "That voice is not available.");
+    return voice;
   }
 
   /** Return user-owned then bounded public Fish Audio voices as Rakazo choices. */
@@ -308,8 +325,8 @@ function rejectFish(
     what,
     typeof body === "string" || !detail ? null : { message: detail },
   );
-  // Spent credit or a rejected key is the user's account to fix, not a server fault.
-  getLogger()[error instanceof VoiceAccountError ? "warn" : "error"]("Fish Audio request failed", {
+  // Detail for whoever looks into it; the request that failed decides whether it is reported.
+  getLogger().warn("Fish Audio request failed", {
     provider: "fish-audio",
     operation: what,
     "http.status": status,
@@ -396,7 +413,11 @@ export const fishAudioVoice: VoiceProviderDefinition = {
     description: "Voice models, cloning, and expressive speech with optional transcription.",
     transcribe: true,
     speechModel: true,
+    get defaultSpeechModel() {
+      return deploymentFishSpeechModel();
+    },
     languages: true,
+    voiceLookup: true,
   },
   create: () => new FishAudioVoiceProvider(),
 };

@@ -8,6 +8,8 @@ export const ATTACHMENT_IMAGE_MAX_EDGE = 1_600;
 export const ATTACHMENT_IMAGE_QUALITY = 0.7;
 export const ARTIFACT_NAME_MAX_LENGTH = 255;
 export const ARTIFACT_DESCRIPTION_MAX_LENGTH = 280;
+/** Files one bulk delete removes. */
+export const ARTIFACT_REMOVE_MANY_MAX = 100;
 /** Base64 expands payload by 4/3; cap before decode to reject oversize uploads cheaply. */
 export const ATTACHMENT_MAX_BASE64_LENGTH = Math.ceil(ATTACHMENT_MAX_BYTES / 3) * 4;
 
@@ -64,11 +66,17 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "image/heic",
   "image/heif",
   "application/pdf",
+  // EPUB books. Stored and downloaded as files; no chat preview.
+  "application/epub+zip",
   "text/plain",
   "text/markdown",
   "text/csv",
+  "text/tab-separated-values",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  // Word and PowerPoint files. Macro-free formats only: .docm, .pptm, .doc and .ppt are not added.
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/html",
   "application/json",
   ...ATTACHMENT_ARCHIVE_MIME_TYPES,

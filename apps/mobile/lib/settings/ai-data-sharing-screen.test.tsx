@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   focused: true,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: () => null,
+}));
 vi.mock("../native/native", () => ({
   native: {},
   useThemedStyles: (create: () => unknown) => create(),
@@ -84,6 +87,9 @@ vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn() },
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   StyleSheet: { create: (styles: unknown) => styles },
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
 const recipient = (key: string, allowed: boolean) => ({
@@ -161,7 +167,6 @@ function hold(write: string, answer = opened) {
   };
 }
 
-/** What every write carries: the server, session and space its save was started in. */
 const pinned = {
   requestContext: {
     apiBase: "https://app.example.test",
@@ -176,7 +181,7 @@ it("shows each service's permission, and allows one only after its consent promp
   expect(toggle("Allow Speech on mobile").checked).toBe(false);
 
   await act(async () => toggle("Allow Speech on mobile").click());
-  expect(mocks.prompt).toHaveBeenCalledWith(opened.recipients[1], undefined);
+  expect(mocks.prompt).toHaveBeenCalledWith(opened.recipients[1]);
   expect(allow.calls()).toEqual([
     ["aiConsent/allow", { scope: "mobile", version: "v1", keys: ["Speech"] }, pinned],
   ]);

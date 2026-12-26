@@ -7,13 +7,21 @@ import { writeSaved } from "@rakazo/core/query";
 import * as Clipboard from "expo-clipboard";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
+import { Alert, Text } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
-import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import {
+  accountRpcQuery,
+  queryClient,
+  refreshRpcQueries,
+  rpcQuery,
+  useSave,
+} from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
+
+const COPY_CONFIRMATION_MS = 1500;
 
 export type BotEmail = {
   /** Null when this server receives no email, or until it answers. */
@@ -76,14 +84,25 @@ export function useBotEmailRows({
           prior ? { ...prior, address: claimed.address } : null,
         );
       }
+      void refreshRpcQueries("mail/mailboxes");
       return claimed;
     },
     onSaved: (claimed) => email.setAddress(claimed.address),
   });
+  const [recipient, setRecipient] = useState("");
+  const change = useSave({
+    save: (input: { address: string; allow: boolean }, send) =>
+      send("bots/setEmailRecipient", { botId, ...input }),
+    onSaved: () => {
+      setRecipient("");
+      void refreshRpcQueries("bots/emailAddress");
+    },
+  });
+  const recipients = email.address?.allowedRecipients;
   const claimError =
     problem ?? (claiming.error ? errorText(claiming.error, t`That address isn't available`) : null);
-  const [copied, setCopied] = useState(false);
-  useTimeout(() => setCopied(false), copied ? 1500 : null);
+  const [copied, setCopied] = useState<object | null>(null);
+  useTimeout(() => setCopied(null), copied ? COPY_CONFIRMATION_MS : null, copied);
   const domain = email.address?.domain;
   const address = email.address?.address ?? null;
 
@@ -111,7 +130,7 @@ export function useBotEmailRows({
       <SettingsRow
         key="address"
         accessibilityRole="button"
-        accessibilityLabel={t`Copy ${address}`}
+        accessibilityLabel={copied ? t`Copied` : t`Copy ${address}`}
         title={address}
         trailing={
           <NativeSymbol
@@ -123,10 +142,65 @@ export function useBotEmailRows({
         }
         onPress={() =>
           void Clipboard.setStringAsync(address).then(() => {
-            setCopied(true);
+            setCopied({});
           })
         }
       />,
+      ...(recipients
+        ? [
+            ...recipients.map((item) => (
+              <SettingsRow
+                key={item}
+                title={item}
+                detail={t`Allowed recipient`}
+                accessibilityRole="button"
+                dimmed={change.pending}
+                onPress={() =>
+                  Alert.alert(t`Remove recipient?`, item, [
+                    { text: t`Cancel`, style: "cancel" },
+                    {
+                      text: t`Remove`,
+                      style: "destructive",
+                      onPress: () => change.run({ address: item, allow: false }),
+                    },
+                  ])
+                }
+              />
+            )),
+            <SettingsInputRow
+              key="recipient"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              accessibilityLabel={t`Recipient email`}
+              placeholder={t`Recipient email`}
+              value={recipient}
+              onChangeText={setRecipient}
+            />,
+            <SettingsRow
+              key="allow"
+              title={t`Allow recipient`}
+              accessibilityRole="button"
+              tinted
+              dimmed={!recipient.trim() || change.pending}
+              onPress={() => {
+                if (recipient.trim() && !change.pending)
+                  change.run({ address: recipient.trim(), allow: true });
+              }}
+            />,
+            ...(change.error
+              ? [
+                  <Text
+                    key="recipientError"
+                    accessibilityRole="alert"
+                    style={{ color: tokens.destructive, padding: 16 }}
+                  >
+                    {errorText(change.error, t`Could not update email recipients`)}
+                  </Text>,
+                ]
+              : []),
+          ]
+        : []),
     ];
   }
   return [
@@ -174,8 +248,8 @@ export function BotEmailAddressesGroup() {
   const read = useScreenQuery(rpcQuery("bots/emailAddresses"), { onForeground: false });
   // The list read before may be another Space's, so a failed read hides it.
   const email = read.error ? null : read.data;
-  const [copied, setCopied] = useState<string | null>(null);
-  useTimeout(() => setCopied(null), copied ? 1500 : null);
+  const [copied, setCopied] = useState<{ address: string } | null>(null);
+  useTimeout(() => setCopied(null), copied ? COPY_CONFIRMATION_MS : null, copied);
   if (!email?.addresses.length) return null;
   return (
     <SettingsGroup label={t`Bot email addresses`}>
@@ -183,20 +257,22 @@ export function BotEmailAddressesGroup() {
         <SettingsRow
           key={row.botId}
           accessibilityRole="button"
-          accessibilityLabel={t`Copy ${ph({ address: row.address })}`}
+          accessibilityLabel={
+            copied?.address === row.address ? t`Copied` : t`Copy ${ph({ address: row.address })}`
+          }
           title={row.botName}
           detail={row.address}
           trailing={
             <NativeSymbol
-              ios={copied === row.address ? "checkmark" : "doc.on.doc"}
-              android={copied === row.address ? "checkmark" : "copy-outline"}
+              ios={copied?.address === row.address ? "checkmark" : "doc.on.doc"}
+              android={copied?.address === row.address ? "checkmark" : "copy-outline"}
               color={native.tertiaryLabel}
               size={15}
             />
           }
           onPress={() =>
             void Clipboard.setStringAsync(row.address).then(() => {
-              setCopied(row.address);
+              setCopied({ address: row.address });
             })
           }
         />

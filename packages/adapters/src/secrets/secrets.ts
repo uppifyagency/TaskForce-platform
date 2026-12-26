@@ -1,12 +1,5 @@
 import type { ScryptOptions } from "node:crypto";
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  randomBytes,
-  scrypt,
-  scryptSync,
-} from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from "node:crypto";
 import type {
   AdapterContext,
   SecretContext,
@@ -19,6 +12,11 @@ import { getLogger } from "@rakazo/logging";
 import { SecretChanges } from "./secret-changes.js";
 
 const VERSION_PREFIX = "v2:";
+
+export function isSealedSecret(value: string): boolean {
+  return value.startsWith(VERSION_PREFIX);
+}
+
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -34,10 +32,6 @@ const SCRYPT_OPTIONS: ScryptOptions = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024
  * file and DNS work on each view. A derived key opens only its own record.
  */
 const DERIVED_KEY_CACHE_SIZE = 1_000;
-
-function keyFrom(secret: string, salt: Buffer): Buffer {
-  return scryptSync(secret, salt, 32, SCRYPT_OPTIONS);
-}
 
 function keyFromAsync(secret: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -101,15 +95,17 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
   ): Promise<SecretRecord> {
     context.signal.throwIfAborted();
     const recordId = options.recordId ?? randomBytes(12).toString("hex");
-    const ref = this.seal(plaintext, recordId);
+    const ref = await this.seal(plaintext, recordId);
+    context.signal.throwIfAborted();
     this.changed(ref);
     return { id: recordId, ref, ciphertext: ref };
   }
 
-  private seal(plaintext: string, recordId: string): string {
+  private async seal(plaintext: string, recordId: string): Promise<string> {
     const salt = randomBytes(SALT_BYTES);
     const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv("aes-256-gcm", keyFrom(this.encryptionKey, salt), iv);
+    const key = await keyFromAsync(this.encryptionKey, salt);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
     cipher.setAAD(Buffer.from(recordId));
     const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
@@ -121,6 +117,10 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
     // no AAD. Keep them readable so an upgrade does not strand credentials;
     // every subsequent write uses the stronger versioned format above.
     const buf = Buffer.from(ciphertext, "base64");
+    // Too short for its fixed parts: malformed, not a cipher error to retry.
+    if (buf.length < IV_BYTES + TAG_BYTES) {
+      throw new Error("Encrypted secret is malformed");
+    }
     const iv = buf.subarray(0, IV_BYTES);
     const tag = buf.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
     const enc = buf.subarray(IV_BYTES + TAG_BYTES);
@@ -142,7 +142,7 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
       }
       throw new SecretStoreUnavailableError(undefined, message);
     }
-    if (!ciphertext.startsWith(VERSION_PREFIX)) return this.loadLegacy(ciphertext);
+    if (!isSealedSecret(ciphertext)) return this.loadLegacy(ciphertext);
     const sealed = parseSealed(ciphertext);
     const key = await this.derivedKey(sealed.salt);
     if (typeof context !== "string") context.signal?.throwIfAborted();
@@ -182,7 +182,7 @@ export class EncryptedSecretStore extends SecretChanges implements SecretStore {
 
   redact(value: string): string {
     return value
-      .replace(/sk-[a-zA-Z0-9-_]{8,}/g, "[redacted]")
+      .replace(/(?<![A-Za-z0-9])sk-[a-zA-Z0-9_-]{8,}/g, "[redacted]")
       .replace(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g, "[redacted]");
   }
 }

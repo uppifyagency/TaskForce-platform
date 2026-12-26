@@ -4,6 +4,9 @@ import {
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
   botMessageHopExhausted,
+  GROUP_HANDOFF_NONCE_PREFIX,
+  groupHandoffStage,
+  mentionSpans,
   nextBotMessageHop,
   renderBotGroupDirectory,
   renderGroupMembersContext,
@@ -12,16 +15,19 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+
+/** A heading, list, quote, table or code fence renders only at the start of a line. */
+const MARKDOWN_BLOCK_START = /^(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||```|~~~)/;
 
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
@@ -83,11 +89,21 @@ export async function handoffToGroupBot(
       },
       select: {
         id: true,
+        groupReplyOptional: true,
+        clientNonce: true,
+        sourceMessageId: true,
+        steeringMessages: {
+          where: { claimedAt: { not: null }, message: { role: "user", threadId: run.threadId } },
+          orderBy: { message: { seq: "desc" } },
+          take: 1,
+          select: { messageId: true },
+        },
         thread: { select: { groupId: true } },
         sourceMessage: { select: { blocks: true } },
       },
     });
     if (!activeSource) return { error: "source run is no longer active" } as const;
+    await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
     const inGroup = targetThreadId === run.threadId;
     if (!inGroup && activeSource.thread.groupId) {
       return { error: "group handoffs must stay in the current group" } as const;
@@ -162,11 +178,35 @@ export async function handoffToGroupBot(
       } as const;
     }
 
+    // Steering starts a new request at stage one. The hop limit still counts the entire chain.
+    const steeredId = inGroup ? activeSource.steeringMessages?.[0]?.messageId : undefined;
+    const previous = steeredId ? undefined : groupHandoffStage(activeSource.clientNonce);
+    const requestId =
+      steeredId ??
+      previous?.requestId ??
+      (inGroup && activeSource.groupReplyOptional ? activeSource.sourceMessageId : null);
+    const stage = (previous?.stage ?? 0) + 1;
+    const clientNonce = requestId
+      ? `${GROUP_HANDOFF_NONCE_PREFIX}${requestId}:${targetId}:${stage}`
+      : null;
+    if (
+      clientNonce &&
+      (await tx.run.findUnique({
+        where: { spaceId_clientNonce: { spaceId: run.spaceId, clientNonce } },
+        select: { id: true },
+      }))
+    ) {
+      return { error: "This member already received a handoff for this message" } as const;
+    }
+
     const handoffBlock: MessageBlock = {
       kind: "handoff",
       fromBotId: run.botId,
       toBotId: targetId,
-      text,
+      // History shows a handoff as its text alone, so the text names who takes over.
+      text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
+        ? text
+        : `@${target.name}${MARKDOWN_BLOCK_START.test(text) ? "\n\n" : " "}${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {
@@ -197,6 +237,7 @@ export async function handoffToGroupBot(
         userId: run.userId,
         status: "queued",
         trigger: "follow_up",
+        clientNonce,
         sourceMessageId: message.id,
       },
     });
@@ -226,9 +267,7 @@ export async function handoffToGroupBot(
     } as const;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if ("error" in committed) return committed;
-  await deps.events.notify(committed.threadId, committed.eventSeq).catch((error) => {
-    getLogger().error("group handoff realtime notification", error);
-  });
+  await deps.events.notify(committed.threadId, committed.eventSeq);
   await wakeRun(deps.jobs, committed.runId);
   return {
     ok: true,

@@ -26,6 +26,7 @@ const deleraDocs: AstroIntegration = {
         entrypoint: here("../src/pages/docs/[...slug].md.ts"),
       });
       injectRoute({ pattern: "/docs.md", entrypoint: here("../src/pages/docs.md.ts") });
+      injectRoute({ pattern: "/changelog.md", entrypoint: here("../src/pages/changelog.md.ts") });
       injectScript("page-ssr", `import ${JSON.stringify(here("./theme.css"))};`);
       addMiddleware({ entrypoint: here("./middleware.ts"), order: "post" });
     },

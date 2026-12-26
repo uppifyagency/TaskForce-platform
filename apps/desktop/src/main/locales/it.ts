@@ -1,14 +1,24 @@
 export const IT_MESSAGES: Record<string, string> = {
+  // Menus
   "About {name}": "Informazioni su {name}",
   "Check for Updates…": "Cerca aggiornamenti…",
   "Computer Access…": "Accesso al computer…",
   "Revoke Local Computer Access": "Revoca accesso al computer locale",
   "Change Rakazo Server…": "Cambia server Rakazo…",
-  "Quit and Stop Bots": "Esci e ferma i bot",
+  "Switch Server": "Cambia server",
+  "Open Server in New Window": "Apri server in una nuova finestra",
+  "Add Server…": "Aggiungi server…",
   "Hide {name}": "Nascondi {name}",
   "Hide Others": "Nascondi altre",
   "Show All": "Mostra tutte",
+  "Quick Ask": "Richiesta rapida",
+  "Open Rakazo": "Apri Rakazo",
+  "Recent Bots": "Bot recenti",
+  "{name}, unread": "{name}, non letta",
+  "1 unread chat": "1 chat non letta",
+  "{count} unread chats": "{count} chat non lette",
   "Quit {name}": "Esci da {name}",
+  "Quit and Stop Bots": "Esci e ferma i bot",
   File: "File",
   Exit: "Esci",
   Quit: "Esci",
@@ -17,6 +27,7 @@ export const IT_MESSAGES: Record<string, string> = {
   Redo: "Ripeti",
   Cut: "Taglia",
   Copy: "Copia",
+  "Copy Link Address": "Copia indirizzo del link",
   Paste: "Incolla",
   "Paste and Match Style": "Incolla e adatta lo stile",
   Delete: "Elimina",
@@ -35,6 +46,13 @@ export const IT_MESSAGES: Record<string, string> = {
   Close: "Chiudi",
   "Close Window": "Chiudi finestra",
   "Bring All to Front": "Porta tutte in primo piano",
+
+  // Updates
+  "Checking for Updates…": "Ricerca aggiornamenti…",
+  "Downloading Update…": "Download dell'aggiornamento…",
+  "Restart to Update…": "Riavvia per aggiornare…",
+  "Installing Update…": "Installazione dell’aggiornamento…",
+  "Downloading Rakazo {version}…": "Download di Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} è pronto per l'installazione.",
   Restart: "Riavvia",
   Later: "Più tardi",
@@ -57,17 +75,48 @@ export const IT_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Impossibile completare l'aggiornamento. Riprova più tardi.",
   "Could not reach the update server.": "Impossibile raggiungere il server degli aggiornamenti.",
+
+  // Computer access
+  "your voice provider": "il tuo provider vocale",
+  "Allow {provider} to control apps when you start Live?":
+    "Consentire a {provider} di controllare le app quando avvii il controllo in tempo reale?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} riceve i tuoi comandi come testo e può leggere i contenuti delle app, controllarle e vedere immagini delle loro finestre. L’audio resta su questo Mac a meno che tu non disattivi la trascrizione locale. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} riceve il tuo audio e può leggere i contenuti delle app che chiedi al controllo in tempo reale di aprire, controllarle e vedere immagini delle loro finestre. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Il controllo in tempo reale si avvia con {app} e può passare da un’app all’altra. {provider} riceve il tuo audio, il testo delle finestre e immagini delle finestre delle app. Questo vale anche per le future sessioni di controllo in tempo reale su questo dispositivo. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "Allow hands-free Live on this device":
+    "Consenti il controllo in tempo reale a mani libere su questo dispositivo",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "In modalità a mani libere, il controllo in tempo reale può cambiare app, fare clic e compilare campi vuoti senza chiedere conferma. Voci nelle vicinanze o contenuti ingannevoli sullo schermo potrebbero attivare azioni.",
+  "Allow and start Live": "Consenti e avvia il controllo in tempo reale",
+  "Let your voice provider read and control {app} while you talk?":
+    "Consentire al provider vocale di leggere i contenuti di {app} e controllare l’app mentre parli?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Riceverà il tuo audio e il testo della finestra e potrà vedere immagini dell’intera finestra dell’app.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Consentire al fornitore vocale di leggere e controllare le app a cui passi durante questa sessione, a partire da {app}?",
+  "Live control": "Controllo in tempo reale",
+  "Click the app you want to control by voice.":
+    "Fai clic sull’app che vuoi controllare con la voce.",
+  "Start live control": "Avvia controllo in tempo reale",
   "Allow local computer access?": "Consentire l'accesso al computer locale?",
   "Allow bots to use this computer?": "Consentire ai bot di usare questo computer?",
+  "Let a bot browse through this computer?":
+    "Consentire a un bot di navigare sul web tramite questo computer?",
+  "Approved sites": "Siti autorizzati",
   Cancel: "Annulla",
   Allow: "Consenti",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "I bot su {host} possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso nelle Impostazioni.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi revocare l'accesso dal menu dell'app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "I bot su questa istanza locale possono eseguire comandi, leggere e modificare file e avviare app con i permessi del tuo account. Puoi disattivarlo nelle Impostazioni.",
   "Local computer access requires an app-managed local instance.":
     "L'accesso al computer locale richiede un'istanza locale gestita dall'app.",
   "Local server is unavailable": "Il server locale non è disponibile",
+
+  // Browser sign-in
   "A sign-in attempt is already active. Cancel it and retry.":
     "È già in corso un tentativo di accesso. Annullalo e riprova.",
   "Could not open browser sign-in. Close other sign-in attempts and retry.":
@@ -75,6 +124,8 @@ export const IT_MESSAGES: Record<string, string> = {
   "Sign-in callback rejected. Return to Rakazo to retry.":
     "Risposta di accesso rifiutata. Torna a Rakazo per riprovare.",
   "You can close this tab and return to Rakazo.": "Puoi chiudere questa scheda e tornare a Rakazo.",
+
+  // Setup window
   "Set up Rakazo": "Configura Rakazo",
   "Quit Rakazo": "Esci da Rakazo",
   "Welcome to Rakazo": "Benvenuto in Rakazo",
@@ -96,6 +147,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Almost ready…": "Quasi pronto…",
   "Rakazo is ready.": "Rakazo è pronto.",
   "{size} downloaded": "{size} scaricati",
+  "{done} of {total}": "{done} di {total}",
   "Connecting…": "Connessione…",
   "Checking…": "Verifica…",
   "Rakazo answered at {url}.": "Rakazo ha risposto su {url}.",
@@ -109,6 +161,8 @@ export const IT_MESSAGES: Record<string, string> = {
   "Setup bridge unavailable.": "Il collegamento di configurazione non è disponibile.",
   "Setup could not start. Quit Rakazo and try again.":
     "Impossibile avviare la configurazione. Chiudi Rakazo e riprova.",
+
+  // Connecting to a server
   "Enter a server address.": "Inserisci l'indirizzo di un server.",
   "Enter a valid http:// or https:// address.": "Inserisci un indirizzo http:// o https:// valido.",
   "Enter a valid server address. Public servers require HTTPS; a new local instance must use localhost.":
@@ -128,8 +182,6 @@ export const IT_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Impossibile raggiungere questo indirizzo.",
   "A connection attempt is already running.": "È già in corso un tentativo di connessione.",
   "Could not open that server. {detail}": "Impossibile aprire questo server. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Impossibile ricollegarsi al server salvato. {detail}",
   "The server page did not become ready.": "La pagina del server non è diventata pronta.",
   "Page failed to load.": "Caricamento della pagina non riuscito.",
   "Renderer stopped ({reason}).": "Il renderer si è fermato ({reason}).",
@@ -146,6 +198,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "Connessione riuscita, ma impossibile salvare la configurazione per il prossimo avvio. Premi di nuovo Continua.",
   "The app-managed Rakazo services are not ready. Retry setup.":
     "I servizi Rakazo gestiti dall'app non sono pronti. Riprova la configurazione.",
+
+  // Docker
   "Docker is installed, but Docker Compose is missing. Install Docker Desktop or the docker-compose-plugin.":
     "Docker è installato, ma manca Docker Compose. Installa Docker Desktop o docker-compose-plugin.",
   "Could not check Docker Compose. Check the output below, then retry.":
@@ -172,6 +226,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "I servizi Rakazo non si sono avviati. Controlla l'output qui sotto, poi riprova.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "I servizi si sono avviati ma l'app web non ha risposto. Riprova e controlla l'output qui sotto.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Controlla che il file .env dei servizi locali sia leggibile e non superi i 4 MiB, poi riprova.",
   "Could not prepare the local stack. Retry.": "Impossibile preparare i servizi locali. Riprova.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossibile fermare i servizi locali. Controlla che Docker sia in esecuzione, poi riprova.",
@@ -234,4 +290,43 @@ export const IT_MESSAGES: Record<string, string> = {
   "Restart Rakazo": "Riavvia Rakazo",
   "Not Now": "Non ora",
   "Restart Rakazo to finish setup": "Riavvia Rakazo per completare la configurazione",
+  // Page apps
+  "Keep on Top": "Mantieni in primo piano",
+  "Open in Rakazo": "Apri in Rakazo",
+  "Uninstall…": "Disinstalla…",
+  "Uninstall {name}?": "Disinstallare {name}?",
+  Uninstall: "Disinstalla",
+  "Allow {name} to ask its bot?": "Consentire a {name} di fare domande al suo bot?",
+  "Allow {name} to show notifications?": "Consentire a {name} di mostrare notifiche?",
+  "{name} was removed.": "{name} è stato rimosso.",
+  "Move to Trash": "Sposta nel Cestino",
+  "Can't read this part of the screen.": "Impossibile leggere questa parte dello schermo.",
+  "Click something to ask about it, or drag to select an area.":
+    "Fai clic su un elemento per fare una domanda al riguardo o trascina per selezionare un’area.",
+  "Drag the app into the list and turn it on.": "Trascina l’app nell’elenco e attivala.",
+  "Return to Rakazo": "Torna a Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "«Indica e chiedi» funziona nelle altre app. Sposta di lato la finestra di Rakazo.",
+  "Can't tell which window is on top here.":
+    "Impossibile capire quale finestra è in primo piano qui.",
+  "Password fields can't be picked.": "I campi password non possono essere selezionati.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "La selezione non è disponibile su questo desktop. Premi Invio per chiedere senza selezionare.",
+  "Point and Ask": "Indica e chiedi",
+  "Region of {app}": "Area di {app}",
+  Screen: "Schermo",
+  "Screen region": "Area dello schermo",
+  "This looks like a password or key, so it can't be picked.":
+    "Sembra una password o una chiave, quindi non può essere selezionata.",
+  "This window is private, so it can't be picked.":
+    "Questa finestra è privata, quindi non può essere selezionata.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Per selezionare un'area, consenti Rakazo in Impostazioni di Sistema > Privacy e sicurezza > Registrazione schermo.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Per selezionare, consenti Rakazo in Impostazioni di Sistema > Privacy e sicurezza > Accessibilità.",
+  "Turn on accessibility support to pick.": "Attiva il supporto all'accessibilità per selezionare.",
+  "Can’t reach Rakazo Cloud": "Impossibile raggiungere Rakazo Cloud",
+  "Can’t reach {host}": "Impossibile raggiungere {host}",
+  "Reconnecting…": "Riconnessione in corso…",
+  "Switch server": "Cambia server",
 };

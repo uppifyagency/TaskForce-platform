@@ -7,7 +7,7 @@ import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import type { PluginRepoFetcher } from "../integrations/plugin-connectors.js";
 import { isPluginLoadFault, previewPluginInstall } from "../integrations/plugin-connectors.js";
-import type { PlaceSkillFiles } from "../tools/skill-tools.js";
+import type { InstallSkill } from "../tools/skill-tools.js";
 import { skillReadAnswer } from "../tools/skill-tools.js";
 import type { PinnedSkillSource } from "./sources.js";
 import { pinnedSkillSource } from "./sources.js";
@@ -45,7 +45,7 @@ export async function readRoleSkill(
   deps: RoleSkillDeps,
   input: { name?: string; skillId?: string; file?: string },
   signal?: AbortSignal,
-  placeFiles?: PlaceSkillFiles,
+  install?: InstallSkill,
 ): Promise<Record<string, unknown> | undefined> {
   if (input.skillId || !input.name) return undefined;
   const skill = findSkillByName(ROLE_SKILLS, input.name);
@@ -53,7 +53,11 @@ export async function readRoleSkill(
   const source = pinnedSkillSource(skill);
   const pinned = (await storedSkill(deps.prisma, source)) ?? (await loadOnce(deps, skill, signal));
   if (!pinned) return { error: UNAVAILABLE };
-  return skillReadAnswer({ ...pinned, source: "plugin", readOnly: true }, input.file, placeFiles);
+  return skillReadAnswer(
+    { ...pinned, id: source, source: "plugin", readOnly: true },
+    input.file,
+    install,
+  );
 }
 
 async function storedSkill(

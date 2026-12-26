@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { TelegramAdapter, TelegramFormatConverter } from "@chat-adapter/telegram";
+import type { MessagingOutbound } from "@rakazo/adapter-kit";
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { AdapterPostableMessage, CardElement, Root } from "chat";
@@ -12,6 +13,7 @@ import {
   walkAst,
 } from "chat";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
+import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import {
   asRecord,
@@ -27,11 +29,19 @@ export const telegramMessaging = defineMessagingPlatform({
   env: {
     telegramBotToken: { name: "TELEGRAM_BOT_TOKEN", required: true },
     telegramWebhookSecret: { name: "TELEGRAM_WEBHOOK_SECRET_TOKEN", required: true },
+    /** "off" ignores group and supergroup chats on every Telegram bot, leaving direct chats only. */
+    telegramGroups: { name: "TELEGRAM_GROUPS" },
+    /** "on" enables Telegram Business mode (business_connection / business_message) on every Telegram bot. */
+    telegramBusinessMode: { name: "TELEGRAM_BUSINESS_MODE" },
     /** Extra named Telegram bots (TELEGRAM_BOT_TOKEN_<NAME>), e.g. one per space. */
     telegramBots: { read: telegramBotsFromEnv },
   },
   mount(env, options) {
-    return telegramPlatform("telegram", env.telegramBotToken, env.telegramWebhookSecret, options);
+    return telegramPlatform("telegram", env.telegramBotToken, env.telegramWebhookSecret, {
+      ...options,
+      groups: telegramGroupsEnabled(env.telegramGroups),
+      businessMode: telegramBusinessModeEnabled(env.telegramBusinessMode),
+    });
   },
   // Same rules as the default bot; each named bot has its own token and so
   // its own getUpdates slot. The surface maps their native "telegram:" thread
@@ -47,7 +57,11 @@ export const telegramMessaging = defineMessagingPlatform({
         continue;
       }
       tokens.add(bot.botToken.trim());
-      const platform = telegramPlatform(provider, bot.botToken, bot.webhookSecret, options);
+      const platform = telegramPlatform(provider, bot.botToken, bot.webhookSecret, {
+        ...options,
+        groups: telegramGroupsEnabled(env.telegramGroups),
+        businessMode: telegramBusinessModeEnabled(env.telegramBusinessMode),
+      });
       platform.adapterName = "telegram";
       platforms.push(platform);
     }
@@ -92,11 +106,27 @@ export function telegramBotsFromEnv(
   return bots;
 }
 
+/** Unset or blank keeps group chats on. Any other value must be one of these, or startup fails. */
+function telegramGroupsEnabled(setting: string | undefined): boolean {
+  const value = setting?.trim().toLowerCase();
+  if (!value || value === "on" || value === "true" || value === "1") return true;
+  if (value === "off" || value === "false" || value === "0") return false;
+  throw new Error("TELEGRAM_GROUPS must be on or off");
+}
+
+/** Unset or blank keeps Business mode off. Any other value must be one of these, or startup fails. */
+function telegramBusinessModeEnabled(setting: string | undefined): boolean {
+  const value = setting?.trim().toLowerCase();
+  if (!value || value === "off" || value === "false" || value === "0") return false;
+  if (value === "on" || value === "true" || value === "1") return true;
+  throw new Error("TELEGRAM_BUSINESS_MODE must be on or off");
+}
+
 function telegramPlatform(
   provider: string,
   botToken: string,
   secretToken: string,
-  options: MessagingMountContext,
+  options: MessagingMountContext & { groups: boolean; businessMode: boolean },
 ): MessagingPlatform {
   const adapter = new TelegramAdapterWithLinkAddresses({
     botToken,
@@ -105,17 +135,20 @@ function telegramPlatform(
     // without a public HTTPS endpoint. Only the API process may poll: it
     // owns the inbound sink, and Telegram allows one getUpdates per bot.
     mode: options.pollInboundMessages ? "auto" : "webhook",
+    businessMode: options.businessMode,
   });
   return {
     provider,
+    outbound: telegramOutbound,
     get address() {
       return adapter.verifiedLinkAddress;
     },
     resolveAddress: (signal) => adapter.resolveLinkAddress(signal),
-    capabilities: { direct: true, groups: true, receipt: null, files: true },
+    capabilities: { direct: true, groups: options.groups, receipt: null, files: true },
     ...withTelegramRedelivery(adapter),
     ...telegramGroupHooks(adapter),
-    isPermanentSendError: isTelegramBlocked,
+    enrichTeamRoom: (raw, base) => telegramBusinessEnrichment(adapter, raw, base),
+    isPermanentSendError: isTelegramRefusal,
   };
 }
 
@@ -179,6 +212,37 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
   private addressLookup: Promise<string | undefined> | undefined;
   private nextAddressLookupAt = 0;
   private identityLookupVersion = 0;
+  private readonly businessOwners = new Map<string, string>();
+
+  businessOwnerId(connectionId: string): string | undefined {
+    return this.businessOwners.get(connectionId);
+  }
+
+  private rememberBusinessOwner(connectionId: string, ownerId: number | string | undefined): void {
+    if (ownerId === undefined) return;
+    const key = String(connectionId);
+    if (this.businessOwners.has(key)) this.businessOwners.delete(key);
+    else if (this.businessOwners.size >= 2_000) {
+      const oldest = this.businessOwners.keys().next().value;
+      if (oldest !== undefined) this.businessOwners.delete(oldest);
+    }
+    this.businessOwners.set(key, String(ownerId));
+  }
+
+  protected override async cacheBusinessConnection(
+    connection: Parameters<TelegramAdapter["cacheBusinessConnection"]>[0],
+  ): Promise<void> {
+    this.rememberBusinessOwner(connection.id, connection.user?.id);
+    await super.cacheBusinessConnection(connection);
+  }
+
+  protected override async resolveBusinessConnection(
+    connectionId: string,
+  ): ReturnType<TelegramAdapter["resolveBusinessConnection"]> {
+    const connection = await super.resolveBusinessConnection(connectionId);
+    this.rememberBusinessOwner(connection.id, connection.user?.id);
+    return connection;
+  }
 
   async resolveLinkAddress(signal?: AbortSignal): Promise<string | undefined> {
     signal?.throwIfAborted();
@@ -197,6 +261,14 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
         this.addressLookup = undefined;
       });
     return signal ? withAbort(this.addressLookup, signal) : this.addressLookup;
+  }
+
+  /** A deep link's "/start <code>" reaches linking as a message; Rakazo handles no commands. */
+  protected override parseSlashCommand(
+    message: Parameters<TelegramAdapter["parseSlashCommand"]>[0],
+  ): ReturnType<TelegramAdapter["parseSlashCommand"]> {
+    const command = super.parseSlashCommand(message);
+    return command?.command === "/start" && command.text ? null : command;
   }
 
   protected override async telegramFetch<TResult>(
@@ -249,10 +321,40 @@ export function telegramPayloads(markdown: string): string[] {
   );
 }
 
-/** Telegram 403 (Chat SDK PermissionError): the user blocked the bot. */
-function isTelegramBlocked(error: unknown): boolean {
-  return error instanceof Error && error.name === "PermissionError";
+/**
+ * Telegram refusals the adapter maps from 4xx: 400 ValidationError, 401 AuthenticationError,
+ * 403 PermissionError (the user blocked the bot) and 404 ResourceNotFoundError. A 429 arrives as
+ * AdapterRateLimitError and stays retryable.
+ */
+const TELEGRAM_REFUSALS = new Set([
+  "ValidationError",
+  "AuthenticationError",
+  "PermissionError",
+  "ResourceNotFoundError",
+]);
+
+function isTelegramRefusal(error: unknown): boolean {
+  return error instanceof Error && TELEGRAM_REFUSALS.has(error.name);
 }
+
+/** Telegram caps a text message at 4096 UTF-16 units. */
+const TELEGRAM_TEXT_LIMIT = 4096;
+
+/** Telegram Bot API limits: photos up to 10 MB, any upload up to 50 MB. */
+const TELEGRAM_PHOTO_MAX_BYTES = 10_000_000;
+const TELEGRAM_UPLOAD_MAX_BYTES = 50_000_000;
+const TELEGRAM_PHOTO_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/**
+ * Telegram converts Markdown, retries a rejected format as plain text, splits at its own limit,
+ * shows a common image format under the photo limit inline, and refuses any larger upload.
+ */
+export const telegramOutbound: MessagingOutbound = {
+  markdown: true,
+  split: (body) => splitMarkdown(body, { limit: TELEGRAM_TEXT_LIMIT, sent: telegramPayloads }),
+  attachmentLimitBytes: TELEGRAM_UPLOAD_MAX_BYTES,
+  photo: { maxBytes: TELEGRAM_PHOTO_MAX_BYTES, types: TELEGRAM_PHOTO_TYPES },
+};
 
 /**
  * Group facts shared by every Telegram bot mount. Telegram names no roster,
@@ -295,4 +397,32 @@ function telegramGroupThreadId(threadId: string, raw: unknown): string {
   if (asRecord(raw)?.is_topic_message === true) return threadId;
   const parts = threadId.split(":");
   return parts.length === 3 && parts[0] === "telegram" ? `${parts[0]}:${parts[1]}` : threadId;
+}
+
+/**
+ * Telegram Business messages arrive on behalf of a connected business account
+ * owner (`connection.user.id`), from an external contact (`base.from`). Tag
+ * them with the owner's address and conversation metadata so runtime routes
+ * each contact to its own external conversation under the owner's linked bot.
+ */
+function telegramBusinessEnrichment(
+  adapter: Pick<TelegramAdapterWithLinkAddresses, "businessOwnerId">,
+  raw: unknown,
+  base: { from: string; fromLabel: string | null },
+) {
+  const record = asRecord(raw);
+  const connectionId = record ? stringField(record, "business_connection_id") : undefined;
+  if (!connectionId) return {};
+  const ownerAddress = adapter.businessOwnerId(connectionId);
+  const chatId = asRecord(record?.chat)?.id;
+  const conversationKey =
+    typeof chatId === "number" || typeof chatId === "string" ? String(chatId) : base.from;
+  return {
+    ...(ownerAddress ? { businessOwnerAddress: ownerAddress } : {}),
+    workspaceId: `biz:${connectionId}`,
+    conversationKey,
+    channelName: base.fromLabel ?? base.from,
+    kind: "direct" as const,
+    replyThreadId: null,
+  };
 }

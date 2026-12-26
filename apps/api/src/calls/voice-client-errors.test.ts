@@ -2,13 +2,29 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import * as adapters from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import {
+  createLogger,
+  createTestSink,
+  getLogContext,
+  installLogger,
+  runWithLogContext,
+} from "@rakazo/logging";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDeps } from "./voice.js";
-import { mountVoiceHttpRoutes, persistVoiceCredential, voiceCredentialPlaintext } from "./voice.js";
+import {
+  mountVoiceHttpRoutes,
+  persistVoiceCredential,
+  voiceCredentialPlaintext,
+  withVoiceConnection,
+} from "./voice.js";
 
 const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
+const voiceOriginEnv = {
+  webOrigin: "https://app.example.test",
+  apiUrl: "https://api.example.test",
+  authUrl: "https://app.example.test",
+};
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -28,7 +44,7 @@ describe("voice HTTP routes answering a typed client error", () => {
       prisma: { spaceSettingOverride: { findUnique: vi.fn().mockRejectedValue(refusal) } },
     } as unknown as VoiceDeps;
     const app = new Hono();
-    mountVoiceHttpRoutes(app, deps, async () => actor);
+    mountVoiceHttpRoutes(app, deps, async () => actor, voiceOriginEnv);
 
     const response = await app.request("/api/voice/speak", {
       method: "POST",
@@ -47,21 +63,30 @@ describe("voice HTTP routes answering a typed client error", () => {
 describe("voice HTTP routes reporting what they answer", () => {
   afterEach(() => installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] })));
 
-  async function speak(refusal: ClientError) {
+  async function speak(refusal: Error, signal?: AbortSignal) {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
     const deps = {
       prisma: { spaceSettingOverride: { findUnique: vi.fn().mockRejectedValue(refusal) } },
     } as unknown as VoiceDeps;
     const app = new Hono();
-    mountVoiceHttpRoutes(app, deps, async () => actor);
+    mountVoiceHttpRoutes(app, deps, async () => actor, voiceOriginEnv);
     await app.request("/api/voice/speak", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "Hello" }),
+      signal,
     });
     return sink.events;
   }
+
+  it("logs a failure unless the client had already stopped listening", async () => {
+    const failure = new Error("synthesis failed");
+    expect(await speak(failure)).toEqual([
+      expect.objectContaining({ level: "warn", message: "voice request failed" }),
+    ]);
+    expect(await speak(failure, AbortSignal.abort())).toEqual([]);
+  });
 
   it("reports an outage with what caused it, and says nothing about a refusal", async () => {
     class KeyServiceDown extends Error {
@@ -179,5 +204,48 @@ describe("saving a voice connection linked to the model connection", () => {
     const outage = Object.assign(new Error("Can't reach database server"), { code: "P1001" });
 
     await expect(save(outage)).rejects.toBe(outage);
+  });
+});
+
+describe("withVoiceConnection on a provider outage", () => {
+  afterEach(() => installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] })));
+
+  it("answers a provider that timed out as an outage to wait out, logged once as expected", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const timeout = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    await runWithLogContext({}, async () => {
+      const failure = await withVoiceConnection("voice-provider", false, () =>
+        Promise.reject(timeout),
+      ).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(adapters.VoiceProviderUnavailableError);
+      expect(failure).toMatchObject({ kind: "SERVICE_UNAVAILABLE", cause: timeout });
+      expect(getLogContext()["error.expected"]).toBe(true);
+    });
+    expect(sink.events.map(({ level, message }) => ({ level, message }))).toEqual([
+      { level: "warn", message: "voice provider unavailable" },
+    ]);
+  });
+
+  it("does not blame a linked connection for a request the caller cancelled", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const cancelled = new Error("aborted");
+    await expect(
+      withVoiceConnection(
+        "voice-provider",
+        true,
+        () => Promise.reject(cancelled),
+        AbortSignal.abort(cancelled),
+      ),
+    ).rejects.toBe(cancelled);
+    expect(sink.events).toEqual([]);
+  });
+
+  it("leaves other provider failures as they were", async () => {
+    const refusal = new Error("speaking failed: voice not found");
+    await expect(
+      withVoiceConnection("voice-provider", false, () => Promise.reject(refusal)),
+    ).rejects.toBe(refusal);
   });
 });

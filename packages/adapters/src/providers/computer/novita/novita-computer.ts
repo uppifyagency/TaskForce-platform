@@ -1,10 +1,13 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
+import { linuxComputerBrowsers } from "../../../computers/computer-provider-descriptor.js";
 
 export const novitaComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -12,6 +15,8 @@ export const novitaComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    refNamesLatestDisk: true,
+    remoteDiskMount: "in-guest",
   },
   env: {
     novitaApiKey: { name: "NOVITA_API_KEY", required: true },

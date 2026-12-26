@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import type { MemoryProviderDescriptor, ProviderSettingsField } from "@rakazo/contracts";
 
@@ -31,6 +32,18 @@ export interface MemoryProviderDefinition {
    * saves it. When this changes, the stored credentials must not follow.
    */
   credentialTarget(settings: Record<string, string>): string;
+}
+
+/** Binds stored cleanup work to the saved connection and endpoint, never to credential plaintext. */
+export function memoryConnectionIdentity(
+  connectionVersion: string | undefined,
+  baseUrl: string,
+): string | undefined {
+  return connectionVersion
+    ? createHash("sha256")
+        .update(JSON.stringify([connectionVersion, baseUrl]))
+        .digest("hex")
+    : undefined;
 }
 
 /** Every provider turns a key shorter than this down. */
@@ -74,4 +87,36 @@ export function serviceTarget(settings: Record<string, string>, defaultMode?: "c
   if (mode === "cloud") return "cloud";
   // Clients drop trailing slashes, so they name the same server.
   return `${mode ?? ""} ${settings.baseUrl?.trim().replace(/\/+$/, "") ?? ""}`;
+}
+
+export function withNoteIndex(definition: MemoryProviderDefinition): MemoryProviderDefinition {
+  return {
+    ...definition,
+    settings: {
+      ...definition.settings,
+      fields: [
+        ...definition.settings.fields,
+        {
+          key: "indexNotes",
+          kind: "toggle",
+          required: true,
+          default: "false",
+          advanced: true,
+          label: "Send new durable notes for search",
+          description: "The provider keeps copies even after you edit or delete notes in Delera.",
+        },
+      ],
+    },
+    async prepare(settings, credentials, options) {
+      const prepared = await definition.prepare(settings, credentials, options);
+      if (settings.indexNotes === "true") prepared.settings.indexNotes = "true";
+      return prepared;
+    },
+    create(settings, credentials, version) {
+      const provider = definition.create(settings, credentials, version);
+      return settings.indexNotes === "true"
+        ? Object.assign(provider, { indexNotes: true })
+        : provider;
+    },
+  };
 }

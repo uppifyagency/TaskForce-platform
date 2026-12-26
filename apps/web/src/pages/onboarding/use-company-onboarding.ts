@@ -1,7 +1,7 @@
 import type { CompanyInput, CompanyOnboarding, ConfirmCompanyInput } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";

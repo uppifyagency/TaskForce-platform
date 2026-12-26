@@ -23,27 +23,20 @@ export const IT_MESSAGES: Record<string, string> = {
   "Your Rakazo confirmation code": "Il tuo codice di conferma Rakazo",
   "Enter this code in Rakazo to confirm it's you:":
     "Inserisci questo codice in Rakazo per confermare la tua identità:",
-  "Welcome to Rakazo": "Benvenuto in Rakazo",
-  "Welcome to Rakazo. The people who get the most out of it do three things:":
-    "Benvenuto in Rakazo. Chi ne ottiene di più fa tre cose:",
-  "Get the apps": "Scarica le app",
-  "Rakazo runs on {platforms}, so your bots can reach you wherever you are.":
-    "Rakazo funziona su {platforms}, così i tuoi bot ti raggiungono ovunque tu sia.",
-  "Join the community": "Entra nella community",
-  "See what others are building, get help fast, and tell us what to build next on {discord}.":
-    "Guarda cosa costruiscono gli altri, ricevi aiuto in fretta e dicci cosa costruire dopo su {discord}.",
-  "Star us on GitHub": "Mettici una stella su GitHub",
-  "Rakazo is open source. {star} helps more people find it.":
-    "Rakazo è open source. {star} aiuta più persone a trovarlo.",
-  "A star on GitHub": "Una stella su GitHub",
-  "Questions? Just reply. I read every one.": "Domande? Rispondi pure. Le leggo tutte.",
   Unsubscribe: "Annulla iscrizione",
-  "Invite a friend": "Invita un amico",
-  "Invite a friend to Rakazo: they get {weeks} weeks free, and you earn a free month when they start a qualifying subscription with a new card.":
-    "Invita un amico su Rakazo: riceve {weeks} settimane gratuite e tu guadagni un mese gratuito quando avvia un abbonamento idoneo con una nuova carta.",
   "Open Rakazo": "Apri Rakazo",
-  "and choose Invite friends for your link.": "e scegli Invita amici per ottenere il tuo link.",
   "We received your Rakazo plugin": "Abbiamo ricevuto il tuo plugin Rakazo",
+  "Confirm your Rakazo page claim": "Conferma la rivendicazione della tua pagina Rakazo",
+  "Confirm claim": "Conferma rivendicazione",
+  "We review every claim once it's confirmed and will email you when it's done.":
+    "Esaminiamo ogni rivendicazione dopo la conferma e ti scriveremo al termine della verifica.",
+  "This link expires in one day. If you did not claim a page, ignore this email.":
+    "Questo link scade tra un giorno. Se non hai rivendicato una pagina, ignora questa email.",
+  "Your Rakazo page claim: {name}": "La tua rivendicazione della pagina Rakazo: {name}",
+  "Your changes to the {name} page are approved.":
+    "Le tue modifiche alla pagina {name} sono state approvate.",
+  "We couldn't approve your changes to the {name} page.":
+    "Non è stato possibile approvare le tue modifiche alla pagina {name}.",
   "Thanks for submitting a plugin to the Rakazo marketplace.":
     "Grazie per aver inviato un plugin al catalogo Rakazo.",
   "We review every submission and will email you when it's done.":
@@ -56,17 +49,6 @@ export const IT_MESSAGES: Record<string, string> = {
     "{name} è ora presente nel catalogo dei plugin Rakazo.",
   "We couldn't list {name} in the Rakazo plugin marketplace.":
     "Non è stato possibile aggiungere {name} al catalogo dei plugin Rakazo.",
-  "Confirm your Rakazo page claim": "Conferma la rivendicazione della tua pagina Rakazo",
-  "Confirm claim": "Conferma rivendicazione",
-  "We review every claim once it's confirmed and will email you when it's done.":
-    "Esaminiamo ogni rivendicazione dopo la conferma e ti scriveremo al termine della verifica.",
-  "This link expires in one day. If you did not claim a page, ignore this email.":
-    "Questo link scade tra un giorno. Se non hai rivendicato una pagina, ignora questa email.",
-  "Your Rakazo page claim: {name}": "La tua rivendicazione della pagina Rakazo: {name}",
-  "Your changes to the {name} page are approved.":
-    "Le tue modifiche alla pagina {name} sono state approvate.",
-  "We couldn't approve your changes to the {name} page.":
-    "Non è stato possibile approvare le tue modifiche alla pagina {name}.",
   "Your saved computer files will be deleted": "I file salvati del tuo computer verranno eliminati",
   "Your saved computer files will be deleted on {date} unless you resubscribe.":
     "I file salvati del tuo computer verranno eliminati il {date}, a meno che non ti abboni di nuovo.",

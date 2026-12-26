@@ -2,7 +2,16 @@ import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
+import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import {
+  CODEX_CLIENT_VERSION,
+  INVALID,
+  parseReasoningEfforts,
+  parseSupportsImages,
+  stringListContains,
+} from "../../../models/endpoints/codex-model-fields.js";
+import { readModelCredential } from "../../../models/model-credential-read.js";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
 import { listAvailablePiCatalog } from "./pi-catalog-availability.js";
@@ -19,14 +28,11 @@ import { CHATGPT_OAUTH_PROVIDER, oauthCredentialAccountId } from "./pi-oauth.js"
  * backend for a newer compatibility view.
  */
 export const CODEX_MODELS_ENDPOINT = "https://chatgpt.com/backend-api/codex/models";
-const CODEX_CLIENT_VERSION = "0.159.3";
 
 const CODEX_CATALOG_TIMEOUT_MS = 12_000;
 const CODEX_CATALOG_HARD_DEADLINE_MS = CODEX_CATALOG_TIMEOUT_MS + 10_000;
 const CODEX_CATALOG_MAX_BYTES = 1024 * 1024;
 const MAX_CODEX_MODELS = 128;
-const MAX_CODEX_LIST_ITEMS = 32;
-const MAX_REASONING_LEVELS = 16;
 const MAX_CATALOG_CACHE_ENTRIES = 256;
 const CATALOG_TTL_MS = 15 * 60_000;
 const CATALOG_FAILURE_TTL_MS = 60_000;
@@ -103,8 +109,7 @@ export async function fetchCodexCatalog(
       signal: AbortSignal.timeout(CODEX_CATALOG_TIMEOUT_MS),
     });
   } catch (error) {
-    const name = error instanceof Error ? error.name : "";
-    return { status: "error", reason: name === "TimeoutError" ? "timeout" : "transport" };
+    return { status: "error", reason: isTimeoutError(error) ? "timeout" : "transport" };
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
@@ -123,35 +128,16 @@ export async function fetchCodexCatalog(
 }
 
 async function readBoundedText(response: Response): Promise<string | undefined> {
-  const declared = Number(response.headers.get("content-length") ?? 0);
-  if (declared > CODEX_CATALOG_MAX_BYTES) {
-    await response.body?.cancel().catch(() => undefined);
-    return undefined;
-  }
-  if (!response.body) return undefined;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > CODEX_CATALOG_MAX_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        return undefined;
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-    return text;
+    const bytes = await readResponseWithin(response, {
+      maxBytes: CODEX_CATALOG_MAX_BYTES,
+      tooLargeMessage: "Codex catalog response is too large",
+    });
+    return new TextDecoder().decode(bytes);
   } catch {
     return undefined;
   }
 }
-
-const INVALID = Symbol("invalid-codex-catalog");
 
 /**
  * Parse the backend response: keep only `visibility === "list" && supported_in_api`.
@@ -198,42 +184,12 @@ function isValidSlug(slug: string): boolean {
   return /^[\x21-\x7e]{1,1024}$/.test(slug);
 }
 
-function parseReasoningEfforts(value: unknown): string[] | typeof INVALID {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.length > MAX_REASONING_LEVELS) return INVALID;
-  const efforts: string[] = [];
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object") return INVALID;
-    const effort = (entry as Record<string, unknown>).effort;
-    if (typeof effort !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(effort)) return INVALID;
-    efforts.push(effort);
-  }
-  return efforts;
-}
-
 function parseContextWindow(value: unknown): number | undefined | typeof INVALID {
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0 || value > 0xffffffff) {
     return INVALID;
   }
   return value;
-}
-
-/** Omitted or null modalities are unknown. A present list is an explicit yes or no. */
-function parseSupportsImages(value: unknown): boolean | undefined | typeof INVALID {
-  if (value === undefined || value === null) return undefined;
-  return stringListContains(value, "image");
-}
-
-function stringListContains(value: unknown, expected: string): boolean | typeof INVALID {
-  if (value === undefined || value === null) return false;
-  if (!Array.isArray(value) || value.length > MAX_CODEX_LIST_ITEMS) return INVALID;
-  let found = false;
-  for (const entry of value) {
-    if (typeof entry !== "string") return INVALID;
-    if (entry === expected) found = true;
-  }
-  return found;
 }
 
 /** Per-account Codex policy over the shared bounded SWR cache. */
@@ -407,7 +363,9 @@ export async function codexLiveCatalogsForSpace(
   for (const secret of secrets) {
     let credential: OAuthCredential | undefined;
     try {
-      const parsed = parseModelSecret(await secretStore.load(secret.ciphertext, secret.id));
+      const parsed = parseModelSecret(
+        await readModelCredential(secretStore, secret.ciphertext, secret.id, "catalog"),
+      );
       credential =
         parsed.kind === "oauth" && !parsed.reconnectRequired ? parsed.credential : undefined;
     } catch {
@@ -501,9 +459,13 @@ function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCata
   // An explicit account answer decides image input. An omitted list keeps the entry's own.
   const withImages =
     model.supportsImages === undefined ? entry : { ...entry, images: model.supportsImages };
+  const withContext =
+    model.contextWindow === undefined
+      ? withImages
+      : { ...withImages, contextWindow: model.contextWindow };
   return thinkingLevels
-    ? { ...withImages, reasoning: true, thinkingLevels }
-    : { ...withImages, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
+    ? { ...withContext, reasoning: true, thinkingLevels }
+    : { ...withContext, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
 }
 
 function liveThinkingLevels(model: CodexCatalogModel): ThinkingLevel[] | undefined {

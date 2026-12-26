@@ -1,10 +1,13 @@
 import type * as Adapters from "@rakazo/adapters";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
+import { verifyModelServesAgents } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ModelConnectInputSchema, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { ClientError } from "@rakazo/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { createModelConnector } from "./model-credentials.js";
+import { modelConnectErrorKind } from "./model-connect-analytics.js";
+import { createModelConnector, prepareModelCredential } from "./model-credentials.js";
 
 const compatibleKeyCheck = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/adapters", async (importOriginal) => {
@@ -61,6 +64,7 @@ describe("project routing connection checks", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -109,6 +113,7 @@ describe("failed connection messages", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -137,6 +142,27 @@ describe("failed connection messages", () => {
         undefined,
       );
   }
+
+  it.each([
+    [401, "auth"],
+    [403, "access"],
+    [404, "model"],
+  ] as const)(
+    "preserves the classification of a %i probe after sanitizing its message",
+    async (status, kind) => {
+      const apiKey = "replacement-fixture-key";
+      const verify = connector(() =>
+        verifyModelServesAgents(
+          { provider: "groq", id: "openai/gpt-oss-120b", apiKey },
+          { fetch: async () => Response.json({ error: { message: "Refused" } }, { status }) },
+        ),
+      );
+      const failure = await verify({ apiKey }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ClientError);
+      expect(failure).toMatchObject({ kind: "BAD_REQUEST" });
+      expect(modelConnectErrorKind(failure)).toBe(kind);
+    },
+  );
 
   it("hides the key the request carries", async () => {
     const verify = connector(async () => {
@@ -167,6 +193,7 @@ describe("failed connection messages", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -214,5 +241,31 @@ describe("failed connection messages", () => {
     await expect(verify({ apiKey: "replacement-fixture-key" })).rejects.toThrow(
       "Incorrect API key provided: •••. Check the key.",
     );
+  });
+});
+
+describe("model provider allowlist", () => {
+  const savedAllowlist = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+
+  afterEach(() => {
+    if (savedAllowlist === undefined) delete process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST;
+    else process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = savedAllowlist;
+  });
+
+  it("refuses a key for a provider the deployment allowlist leaves out", async () => {
+    process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
+    await expect(
+      prepareModelCredential(
+        {} as unknown as RouterDeps,
+        { userId: "fixture-user", spaceId: "fixture-space" } as Actor,
+        {
+          provider: "anthropic",
+          credentialId: null,
+          plaintext: "fixture-key",
+          signal: undefined,
+        },
+        {} as unknown as CodexLiveCatalog,
+      ),
+    ).rejects.toThrow("This model provider is not allowed on this server.");
   });
 });

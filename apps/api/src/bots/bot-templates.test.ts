@@ -3,7 +3,7 @@ import { AgentImportCreateInput } from "@rakazo/contracts";
 import { findBotTemplate } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { managedAppCatalog } from "../account/onboarding.js";
-import { templateAppCards } from "./bot-templates.js";
+import { templateAppCards, templatePlan } from "./bot-templates.js";
 
 const entry = (connectorId: string, slug: string, name: string, connected: boolean) =>
   ({ connectorId, slug, name, logo: null, connected, noAuth: false }) as ConnectionCatalogItem;
@@ -23,6 +23,14 @@ describe("templateAppCards", () => {
     ]);
     expect(templateAppCards(briefing, [])).toEqual([]);
   });
+});
+
+it("refuses a template that names a missing role skill", () => {
+  const template = {
+    ...findBotTemplate("morning-briefing")!,
+    skills: [{ name: "Missing guide", use: "Review the guide." }],
+  };
+  expect(() => templatePlan(template, "UTC")).toThrow("Unknown role skill in bot template");
 });
 
 it("keeps template import keys out of agent imports", () => {

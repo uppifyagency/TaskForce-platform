@@ -11,6 +11,7 @@ import {
   FakeWebProvider,
   RAKAZO_DOCS_URLS,
 } from "@rakazo/adapters";
+import { BRAND } from "@rakazo/contracts/brand";
 import { CUSTOMER_SUPPORT_PROVIDERS, CUSTOMER_SUPPORT_TOOLS } from "./service-contract.js";
 
 export const INBOX = [
@@ -37,11 +38,15 @@ export type ServiceCall = {
   botId?: string;
 };
 
-/** The offline web, except that the docs pages the Rakazo skill links serve this checkout's docs. */
+/** The offline web, except that the docs pages the Delera skill links serve this checkout's docs. */
 export function evalWeb(): FakeWebProvider {
   const web = new FakeWebProvider();
   const docs = new URL("../../../../docs/", import.meta.url);
   for (const url of RAKAZO_DOCS_URLS) {
+    if (url === `${BRAND.siteUrl}/changelog.md`) {
+      web.pages[url] = readFileSync(new URL("../../../../CHANGELOG.md", import.meta.url), "utf8");
+      continue;
+    }
     // The site serves its first page, getting-started, at /docs.md.
     const slug =
       new URL(url).pathname.replace(/^\/docs\/?/, "").replace(/\.md$/, "") || "getting-started";
@@ -56,6 +61,17 @@ const DIRECTORY = [
   { slug: "GITHUB", name: "GitHub", logo: null, noAuth: false },
   { slug: CUSTOMER_SUPPORT_PROVIDERS.salesforce, name: "Salesforce", logo: null, noAuth: false },
   { slug: CUSTOMER_SUPPORT_PROVIDERS.zendesk, name: "Zendesk", logo: null, noAuth: false },
+  // Invented apps nobody connects, so cases can name an app that is only in the catalog.
+  { slug: "PAGESNAP", name: "Pagesnap", logo: null, noAuth: false },
+  {
+    slug: "TALLYHAWK",
+    name: "Tallyhawk",
+    description:
+      "Schedule and publish social media posts across X, LinkedIn, Instagram, and Threads.",
+    logo: null,
+    noAuth: false,
+  },
+  { slug: "PARCELBIRD", name: "Parcelbird", logo: null, noAuth: false },
 ];
 
 /**

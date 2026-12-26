@@ -53,10 +53,29 @@ jobs:
           sudo install -m 755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
       - run: pnpm run test --shard=${{ matrix.shard }}/3
 
+  postgres-tests:
+    name: Postgres journeys (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Start Postgres
+        uses: ./.github/actions/start-postgres
+      - uses: ./.github/actions/setup-workspace
+      - name: Wait for Postgres
+        run: bash .github/actions/start-postgres/wait.sh
+      - run: pnpm test:integration --shard=${{ matrix.shard }}/4
+
   checks:
     name: Checks
-    needs: [static-checks, unit-tests]
+    needs: [static-checks, unit-tests, postgres-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.static-checks.result }}" = success && test "${{ needs.unit-tests.result }}" = success
+      - run: test "${{ needs.static-checks.result }}" = success && test "${{ needs.unit-tests.result }}" = success && test "${{ needs.postgres-tests.result }}" = success

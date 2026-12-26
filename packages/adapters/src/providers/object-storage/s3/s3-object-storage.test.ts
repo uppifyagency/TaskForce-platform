@@ -1,14 +1,31 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
 import { S3Client } from "@aws-sdk/client-s3";
+import type { Deferred } from "@rakazo/core/test-async";
+import { deferred } from "@rakazo/core/test-async";
+import {
+  createLogger,
+  createTestSink,
+  getLogger,
+  installLogger,
+  runCorrelatedJob,
+} from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { backupObjects, restoreObjects } from "../../../storage/backup-objects.js";
 import {
   MemoryObjectStorage,
   objectStorageConformance,
 } from "../../../storage/object-storage.test-support.js";
+import { ObjectStorageUnavailableError } from "../../../storage/object-storage-common.js";
 import {
+  isPassingStorageFailure,
   objectStorageConfigFromEnv,
   objectStorageRequestHandler,
   S3ObjectStorage,
@@ -34,6 +51,8 @@ function fakeS3() {
   const objects = new Map<string, { body: Buffer; lastModified: Date }>();
   const uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
   const requests: string[] = [];
+  /** Part uploads being answered; while `hold` is set, each waits for it before answering. */
+  const partsSending: { count: number; hold?: Deferred<void> } = { count: 0 };
   let nextUpload = 0;
   const xml = (value: string) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -58,11 +77,28 @@ function fakeS3() {
     requests.push(
       `${req.method} ${key ? "object" : "bucket"}${named.length ? `?${named.join("&")}` : ""}`,
     );
+    if (bucket === "partly-busy-bucket" && req.method === "POST" && query.has("delete"))
+      return send(
+        200,
+        "<DeleteResult><Error><Key>k</Key><Code>SlowDown</Code><Message>Reduce your rate</Message></Error></DeleteResult>",
+      );
+    if (bucket === "mixed-bucket" && req.method === "POST" && query.has("delete"))
+      return send(
+        200,
+        "<DeleteResult><Error><Key>a</Key><Code>SlowDown</Code></Error><Error><Key>b</Key><Code>AccessDenied</Code></Error></DeleteResult>",
+      );
+    if (bucket === "busy-bucket")
+      return send(503, "<Error><Code>SlowDown</Code><Message>Reduce your rate</Message></Error>");
     if (bucket !== "test-bucket") return send(404, "<Error><Code>NoSuchBucket</Code></Error>");
     if (req.method === "PUT" && query.has("uploadId")) {
-      uploads.get(query.get("uploadId")!)!.parts.set(Number(query.get("partNumber")), body);
+      partsSending.count += 1;
+      await partsSending.hold?.promise;
+      partsSending.count -= 1;
+      uploads.get(query.get("uploadId")!)?.parts.set(Number(query.get("partNumber")), body);
       return send(200, "", { ETag: `"part-${query.get("partNumber")}"` });
     }
+    if (req.headers["if-none-match"] === "*" && objects.has(key))
+      return send(412, "<Error><Code>PreconditionFailed</Code></Error>");
     if (req.method === "PUT") {
       objects.set(key, { body, lastModified: new Date() });
       return send(200, "", { ETag: '"object"' });
@@ -128,7 +164,7 @@ function fakeS3() {
     }
     send(400, "<Error><Code>BadRequest</Code></Error>");
   });
-  return { server, objects, requests };
+  return { server, objects, requests, partsSending };
 }
 
 const fake = fakeS3();
@@ -143,9 +179,9 @@ afterAll(async () => {
   await new Promise((resolve) => fake.server.close(resolve));
 });
 
-function storage(prefix = "") {
+function storage(prefix = "", bucket = "test-bucket") {
   return new S3ObjectStorage({
-    bucket: "test-bucket",
+    bucket,
     endpoint,
     region: "us-east-1",
     accessKeyId: "fake-access-key",
@@ -158,6 +194,62 @@ function storage(prefix = "") {
 let run = 0;
 describe("S3ObjectStorage", () => {
   objectStorageConformance(async () => storage(`run-${++run}/`));
+
+  it("preflights every file and conflict, then restores into the target prefix only", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "object-backup-"));
+    try {
+      const from = storage("source/");
+      const to = storage("target/");
+      const home = "homes/example/revision";
+      const file = "artifacts/example/content";
+      await from.put(home, Readable.from([Buffer.from("home")]));
+      await from.put(file, Readable.from([Buffer.from("file")]));
+      const checksum = await backupObjects(from, new Set([home, file]), directory);
+      const restore = () => restoreObjects(to, directory, checksum);
+      await writeFile(join(directory, "1"), "oops");
+      await expect(restore()).rejects.toThrow("Invalid object backup");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      await writeFile(join(directory, "1"), "file");
+      await to.put(file, Readable.from([Buffer.from("keep")]));
+      await expect(restore()).rejects.toThrow("Refusing to replace");
+      expect(fake.objects.has(`target/${home}`)).toBe(false);
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("keep");
+      await to.delete([file]);
+      await restore();
+      await restore();
+      expect(fake.objects.get(`target/${home}`)?.body.toString()).toBe("home");
+      expect(fake.objects.get(`target/${file}`)?.body.toString()).toBe("file");
+      await writeFile(join(directory, "manifest.json"), "[]");
+      await expect(restore()).rejects.toThrow("manifest does not match");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([1, 17 * 1024 * 1024])(
+    "rejects a concurrent create when restoring %i bytes",
+    async (size) => {
+      const target = storage("race/");
+      await target.put("existing", Readable.from([Buffer.from("keep")]));
+      await expect(
+        target.putIfAbsent("existing", Readable.from([Buffer.alloc(size)])),
+      ).rejects.toThrow();
+      expect(fake.objects.get("race/existing")?.body.toString()).toBe("keep");
+    },
+  );
+
+  it("does not start another deletion batch after shutdown", async () => {
+    const stop = new AbortController();
+    fake.requests.length = 0;
+    fake.server.once("request", (_req, res) => res.once("finish", () => stop.abort()));
+    const keys = Array.from({ length: 1001 }, (_, index) => String(index));
+    await expect(storage("drain/").delete(keys, stop.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(
+      fake.requests.filter((request) => request.startsWith("POST bucket?delete")),
+    ).toHaveLength(1);
+  });
 
   it("keeps every object under the configured prefix", async () => {
     await storage("deployment-a/").put(
@@ -196,6 +288,64 @@ describe("S3ObjectStorage", () => {
       "PUT object?partNumber&uploadId",
       "POST object?uploadId",
     ]);
+  });
+
+  it("sends several parts of a large home at once and stores them in order", async () => {
+    const sizes = [16, 16, 1];
+    const body = (index: number) => Buffer.alloc(sizes[index]! * 1024 * 1024, index);
+    fake.partsSending.hold = deferred();
+    const uploaded = storage("parallel/").put(
+      "home",
+      (async function* () {
+        for (const index of sizes.keys()) yield body(index);
+      })(),
+    );
+    try {
+      await vi.waitFor(() => expect(fake.partsSending.count).toBe(3), { timeout: 10_000 });
+    } finally {
+      fake.partsSending.hold.resolve();
+      fake.partsSending.hold = undefined;
+    }
+    await uploaded;
+    expect(
+      fake.objects
+        .get("parallel/home")!
+        .body.equals(Buffer.concat(sizes.map((_, index) => body(index)))),
+    ).toBe(true);
+  });
+
+  it("cancels stalled parts and discards the upload without replacing the saved home", async () => {
+    const store = storage("drain/");
+    const stop = new AbortController();
+    const previous = Buffer.from("previous");
+    await store.put(
+      "home",
+      (async function* () {
+        yield previous;
+      })(),
+    );
+    fake.requests.length = 0;
+    fake.partsSending.hold = deferred();
+    const result = store
+      .put(
+        "home",
+        (async function* () {
+          yield Buffer.alloc(17 * 1024 * 1024);
+        })(),
+        stop.signal,
+      )
+      .catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(fake.partsSending.count).toBe(2));
+      stop.abort();
+      await vi.waitFor(() => expect(fake.requests.at(-1)).toBe("DELETE object?uploadId"));
+    } finally {
+      fake.partsSending.hold.resolve();
+      fake.partsSending.hold = undefined;
+      await result;
+    }
+    expect(await result).toBe(stop.signal.reason);
+    expect(fake.objects.get("drain/home")?.body).toEqual(previous);
   });
 
   it("aborts a multipart upload when the source fails", async () => {
@@ -239,6 +389,74 @@ describe("S3ObjectStorage failures", () => {
       ),
     ).rejects.toThrow();
     expect(closed).toBe(true);
+  });
+});
+
+describe("S3ObjectStorage outages", () => {
+  const upload = (bucket: string) =>
+    storage("", bucket).put(
+      "home",
+      (async function* () {
+        yield Buffer.from("x");
+      })(),
+    );
+
+  it("answers a store that stays busy through the SDK's retries as an expected outage", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      fake.requests.length = 0;
+      const failure = await runCorrelatedJob({
+        name: "computer.sleep",
+        payload: {},
+        run: () => upload("busy-bucket"),
+      }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ObjectStorageUnavailableError);
+      expect(failure).toMatchObject({ kind: "SERVICE_UNAVAILABLE", cause: { name: "SlowDown" } });
+      expect(fake.requests.length).toBeGreaterThan(1);
+      expect(sink.events.map(({ level, message }) => ({ level, message }))).toEqual([
+        { level: "warn", message: "object storage unavailable" },
+        { level: "error", message: "job.completed" },
+      ]);
+      expect(sink.events.at(-1)).toMatchObject({ "error.report": false });
+    } finally {
+      installLogger(previous);
+    }
+  });
+
+  it("answers a deletion the store throttled object by object as an outage", async () => {
+    await expect(storage("", "partly-busy-bucket").delete(["k"])).rejects.toBeInstanceOf(
+      ObjectStorageUnavailableError,
+    );
+  });
+
+  it("keeps a deletion with a refused object an ordinary failure", async () => {
+    const failure = await storage("", "mixed-bucket")
+      .delete(["a", "b"])
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(ObjectStorageUnavailableError);
+  });
+
+  it("leaves a request the store refuses as it was", async () => {
+    const failure = await upload("missing-bucket").catch((error: unknown) => error);
+    expect(failure).not.toBeInstanceOf(ObjectStorageUnavailableError);
+  });
+
+  it("counts dropped connections and server errors as passing, and refusals as not", () => {
+    const withCode = (code: string) => Object.assign(new Error("socket hang up"), { code });
+    const withStatus = (name: string, httpStatusCode: number) =>
+      Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
+    expect(isPassingStorageFailure(withCode("ECONNRESET"))).toBe(true);
+    expect(isPassingStorageFailure(withStatus("BadGateway", 502))).toBe(true);
+    expect(isPassingStorageFailure(withStatus("ServiceUnavailable", 503))).toBe(true);
+    expect(isPassingStorageFailure(withStatus("TooManyRequests", 429))).toBe(true);
+    expect(isPassingStorageFailure(withStatus("AccessDenied", 403))).toBe(false);
+    expect(isPassingStorageFailure(withStatus("NoSuchKey", 404))).toBe(false);
+    expect(isPassingStorageFailure(withCode("ENOENT"))).toBe(false);
+    // A refused connection is as likely a wrong endpoint as an outage, so it stays reported.
+    expect(isPassingStorageFailure(withCode("ECONNREFUSED"))).toBe(false);
   });
 });
 
@@ -348,6 +566,15 @@ describe("S3ObjectStorage timeouts", () => {
     ).rejects.toThrow();
   });
 
+  it("cancels a stalled download after headers and the first chunk", async () => {
+    const controller = new AbortController();
+    const reader = slowStorage.get("stalled", controller.signal);
+    expect((await reader.next()).done).toBe(false);
+    const pending = reader.next();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("fails a read whose body stops after the headers", async () => {
     await expect(read("stalled")).rejects.toThrow();
   });
@@ -387,6 +614,55 @@ describe("objectStorageConfigFromEnv", () => {
     ).toThrow(/OBJECT_STORAGE_ACCESS_KEY_ID/);
   });
 
+  it("signs with the named role, not credentials found in the environment", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "s3-role-"));
+    const calls: { headers: IncomingHttpHeaders; body: string }[] = [];
+    // Answers the token exchange (POST /) and then the listing.
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      calls.push({ headers: req.headers, body });
+      res.end(
+        req.method === "POST"
+          ? `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>temporary-id</AccessKeyId><SecretAccessKey>temporary-secret</SecretAccessKey><SessionToken>temporary-session</SessionToken><Expiration>${new Date(Date.now() + 3_600_000).toISOString()}</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`
+          : "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+      );
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const tokenFile = join(directory, "token");
+      await writeFile(tokenFile, "platform-token");
+      vi.stubEnv("AWS_ENDPOINT_URL_STS", address);
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "someone-else");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "someone-else");
+      vi.stubEnv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/someone-else");
+      const env = {
+        OBJECT_STORAGE_BUCKET: "homes",
+        OBJECT_STORAGE_ENDPOINT: address,
+        OBJECT_STORAGE_PATH_STYLE: "true",
+        OBJECT_STORAGE_AUTH: "federated-identity",
+        OBJECT_STORAGE_CLIENT_ID: "arn:aws:iam::123456789012:role/storage",
+        OBJECT_STORAGE_FEDERATED_TOKEN_FILE: tokenFile,
+      };
+      const store = new S3ObjectStorage(objectStorageConfigFromEnv(env)!);
+      for await (const _ of store.list("")) void _;
+      for await (const _ of store.list("")) void _;
+
+      // One exchange serves both listings.
+      expect(calls).toHaveLength(3);
+      const exchange = new URLSearchParams(calls[0]!.body);
+      expect(exchange.get("RoleArn")).toBe(env.OBJECT_STORAGE_CLIENT_ID);
+      expect(exchange.get("WebIdentityToken")).toBe("platform-token");
+      expect(calls[1]!.headers.authorization).toContain("Credential=temporary-id/");
+      expect(calls[1]!.headers["x-amz-security-token"]).toBe("temporary-session");
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((resolve) => server.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("reads a generic S3-compatible connection", () => {
     expect(
       objectStorageConfigFromEnv({
@@ -420,5 +696,26 @@ describe("objectStorageConfigFromEnv", () => {
     expect(() => objectStorageConfigFromEnv({ ...base, OBJECT_STORAGE_PATH_STYLE: "yes" })).toThrow(
       /PATH_STYLE/,
     );
+  });
+
+  it("retries S3 client initialization after an initial connect failure", async () => {
+    let reads = 0;
+    const config = {
+      bucket: "homes",
+      endpoint: "http://127.0.0.1:9",
+      accessKeyId: "id",
+      secretAccessKey: "secret",
+      prefix: "",
+      pathStyle: true,
+      get region() {
+        reads += 1;
+        if (reads === 1) throw new Error("transient config failure");
+        return "us-east-1";
+      },
+    };
+    const store = new S3ObjectStorage(config);
+    await expect(store.delete([])).rejects.toThrow("transient config failure");
+    await expect(store.delete([])).resolves.toBeUndefined();
+    expect(reads).toBe(2);
   });
 });

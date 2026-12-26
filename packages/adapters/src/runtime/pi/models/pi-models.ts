@@ -1,8 +1,8 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type {
   CompatibleEndpointPreset,
+  ModelCatalogEntry,
   ModelOAuthSignInMode,
   ModelRoutingField,
   ThinkingLevel,
@@ -11,7 +11,7 @@ import {
   assertHeaderSafeApiKey,
   ConnectionSetupError,
   canonicalPiProviderId,
-  MODEL_KEY_REJECTED_ERROR,
+  DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
 import {
@@ -19,10 +19,18 @@ import {
   modelCreditOfferings,
 } from "../../../model-credits/offerings.js";
 import { cloudflareRoutingFields } from "../../../models/endpoints/cloudflare-ai-gateway.js";
-import { COMPATIBLE_ENDPOINT_PRESETS } from "../../../models/endpoints/openai-compatible-url.js";
+import {
+  COMPATIBLE_ENDPOINT_PRESETS,
+  compatibleEndpointPresetsFor,
+} from "../../../models/endpoints/openai-compatible-url.js";
+import {
+  modelProviderAllowed,
+  modelProviderAllowlist,
+} from "../../../models/model-provider-allowlist.js";
 import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import { maximumModelCallCost } from "../usage/pi-usage.js";
+import { piBuiltinModels } from "./pi-builtin-models.js";
 import { LOCAL_PROVIDER_ID, registerLocalProvider } from "./pi-local-provider.js";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
 import { loadProviderOAuth } from "./pi-oauth.js";
@@ -38,14 +46,18 @@ export type PiCatalogEntry = {
   recommended?: boolean;
   provider: string;
   providerName: string;
+  subscriptionName?: string;
+  subscriptionNameId?: string;
   id: string;
   label: string;
   billing: string;
   auth: PiCatalogAuth;
   oauthLabel?: string;
   authHint?: string;
+  keyPlaceholder?: string;
   subscription: boolean;
   signIn?: ModelOAuthSignInMode;
+  signInSetup?: ModelCatalogEntry["signInSetup"];
   reasoning?: boolean;
   thinkingLevels?: ThinkingLevel[];
   defaultCapabilities?: { images?: boolean; reasoning?: boolean; thinkingLevels?: ThinkingLevel[] };
@@ -58,6 +70,7 @@ export type PiCatalogEntry = {
   /** Provider models share one pinned HTTPS models-list base URL. */
   catalogProbe?: boolean;
   routingFields?: ModelRoutingField[];
+  dataRetentionControl?: true;
   endpointPresets?: CompatibleEndpointPreset[];
   live?: true;
 };
@@ -140,27 +153,28 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
+  const requestSignal = AbortSignal.any([
+    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
+    ...(signal ? [signal] : []),
+  ]);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
       headers: check.headers(input.apiKey.trim()),
       redirect: "error",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: requestSignal,
     });
   } catch {
     // Transport errors may contain the request's credential. Never forward them.
     if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
     return;
   }
-  const rejected = await check.rejected(response);
+  const rejection = await check.rejection(response, requestSignal);
   void response.body?.cancel().catch(() => undefined);
-  if (rejected) {
-    throw new ConnectionSetupError(MODEL_KEY_REJECTED_ERROR);
-  }
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
+  if (rejection) {
+    throw new ConnectionSetupError(rejection);
+  }
 }
 
 /**
@@ -213,8 +227,24 @@ function pinnedCatalogProbeBaseUrl(
 
 export function listPiCatalog(): PiCatalogEntry[] {
   cachedCatalog ??= buildPiCatalog();
-  return cachedCatalog;
+  const allowlist = modelProviderAllowlist();
+  if (allowlist === null) return cachedCatalog;
+  // Built once per distinct list, not once per call: the catalog filters run per entry.
+  const key = process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST?.trim() ?? "";
+  if (filteredCatalogKey === key) return filteredCatalogEntries ?? cachedCatalog;
+  const entries = cachedCatalog.flatMap((entry) => {
+    if (!modelProviderAllowed(allowlist, entry.provider)) return [];
+    return entry.endpointPresets
+      ? [{ ...entry, endpointPresets: compatibleEndpointPresetsFor(allowlist) }]
+      : [entry];
+  });
+  filteredCatalogKey = key;
+  filteredCatalogEntries = entries;
+  return entries;
 }
+
+let filteredCatalogKey: string | undefined;
+let filteredCatalogEntries: PiCatalogEntry[] | undefined;
 
 let cachedCatalog: PiCatalogEntry[] | undefined;
 
@@ -224,7 +254,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
   hiddenCatalogKeys.clear();
   pricedCatalogKeys.clear();
   const models = registerOpenAiCompatibleCatalog(
-    registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+    registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
   );
   const entries: PiCatalogEntry[] = [];
   for (const provider of models.getProviders()) {
@@ -260,6 +290,8 @@ function buildPiCatalog(): PiCatalogEntry[] {
       entries.push({
         provider: provider.id,
         providerName,
+        subscriptionName: definition?.subscriptionName,
+        subscriptionNameId: definition?.subscriptionNameId,
         id: model.id,
         recommended: isRecommendedCatalogModel(provider.id, model.id),
         label: catalogModelLabel(model.id, model.name, modelIds),
@@ -268,8 +300,10 @@ function buildPiCatalog(): PiCatalogEntry[] {
         oauthLabel,
         authHint:
           provider.id === OPENAI_COMPATIBLE_PROVIDER_ID ? "Custom server" : signInMeta?.hint,
+        ...(definition?.keyPlaceholder ? { keyPlaceholder: definition.keyPlaceholder } : {}),
         subscription,
         signIn: signInMeta?.mode,
+        signInSetup: signInMeta?.setup,
         reasoning: Boolean(model.reasoning),
         thinkingLevels,
         // Compatibility metadata does not prove a model is served by a user's
@@ -284,6 +318,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
             }),
         ...(probeBaseUrl ? { catalogProbe: true } : {}),
         ...(routingFields ? { routingFields } : {}),
+        ...(definition?.dataRetentionControl ? { dataRetentionControl: true as const } : {}),
       });
     }
   }
@@ -305,7 +340,11 @@ function buildPiCatalog(): PiCatalogEntry[] {
       subscription: false,
       reasoning: true,
       thinkingLevels: ["off", "minimal", "low", "medium", "high"],
-      ...(catalogProbeBaseUrls.has("openrouter") ? { catalogProbe: true } : {}),
+      contextWindow: DEFAULT_MODEL_CONTEXT_WINDOW,
+      live: true,
+      ...(modelProviderDefinition("openrouter")?.dataRetentionControl
+        ? { dataRetentionControl: true as const }
+        : {}),
     });
   }
 
@@ -332,6 +371,12 @@ function latestMarkerStart(label: string): number {
  * recency claim, so it lands on families like Claude Opus 4.5 while the actually newest models
  * (Claude Opus 5, Claude Fable 5) carry no marker at all. Read straight off a picker it says the
  * opposite of the truth, so state what the id really does instead.
+ *
+ * Likewise, when an undated rolling model id (with no dated snapshot sibling) carries a trailing
+ * snapshot date in its bundled display name (e.g. `deepseek-v4.1-flash` labeled
+ * `DeepSeek V4.1 Flash 1017`), the provider can advance the model behind that id in place while
+ * the bundled date stays stale. Strip that trailing date unless the id itself pins it or sits
+ * beside a dated sibling.
  */
 export function catalogModelLabel(
   id: string,
@@ -340,10 +385,47 @@ export function catalogModelLabel(
 ): string {
   const label = name || id;
   const marker = latestMarkerStart(label);
-  if (marker < 0) return label;
-  const base = label.slice(0, marker).trim();
-  if (!base) return label;
-  return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+  if (marker >= 0) {
+    const base = label.slice(0, marker).trim();
+    if (!base) return label;
+    return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+  }
+  const snapshot = trailingSnapshotDate(label);
+  if (
+    snapshot &&
+    !idHasSnapshotDate(id, snapshot.digits) &&
+    !isAliasModelId(id, providerModelIds)
+  ) {
+    return label.slice(0, snapshot.start);
+  }
+  return label;
+}
+
+/** Trailing 4-, 6-, or 8-digit snapshot date token preceded by whitespace and a non-empty base. */
+function trailingSnapshotDate(label: string): { start: number; digits: string } | undefined {
+  let end = label.length;
+  while (end > 0 && /\s/.test(label[end - 1]!)) end--;
+  let digitStart = end;
+  while (digitStart > 0 && /[0-9]/.test(label[digitStart - 1]!)) digitStart--;
+  const digitLen = end - digitStart;
+  if (digitLen !== 4 && digitLen !== 6 && digitLen !== 8) return undefined;
+  if (digitStart === 0 || !/\s/.test(label[digitStart - 1]!)) return undefined;
+  let baseEnd = digitStart;
+  while (baseEnd > 0 && /\s/.test(label[baseEnd - 1]!)) baseEnd--;
+  if (baseEnd === 0) return undefined;
+  return { start: baseEnd, digits: label.slice(digitStart, end) };
+}
+
+function idHasSnapshotDate(id: string, digits: string): boolean {
+  let idx = id.indexOf(digits);
+  while (idx !== -1) {
+    const beforeOk = idx === 0 || !/[0-9]/.test(id[idx - 1]!);
+    const afterIdx = idx + digits.length;
+    const afterOk = afterIdx === id.length || !/[0-9]/.test(id[afterIdx]!);
+    if (beforeOk && afterOk) return true;
+    idx = id.indexOf(digits, idx + 1);
+  }
+  return false;
 }
 
 /**

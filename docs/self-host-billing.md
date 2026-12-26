@@ -10,15 +10,16 @@ monthly model credits in USD: $10, $20, $50, $100, $200, or $500. One-time top-u
 amounts. Monthly credits expire at the end of their service period; one-time top-ups do not expire.
 The hosted computer is included in both paths, and monthly credits include the own-key plan.
 
-`BYOK_TIERS` in `@rakazo/contracts` sets the own-key plan's tiers: Standard, Pro and Max, each with
-a monthly and yearly price, a monthly computer allowance and a computer size. New organizations
+`BYOK_TIERS` in `@rakazo/contracts` sets the own-key plan's tiers: Standard, Pro, Max and Ultra, each with
+a monthly and yearly price, a monthly computer allowance and a maximum computer size. New organizations
 start on Standard; existing subscribers keep the price they signed up at. A `null` Standard monthly
 price makes the plan free, hides the other tiers, and ends paid own-key subscriptions at their
-period end; a `null` yearly price offers that tier monthly only, and a `null` monthly price on Pro
-or Max hides it. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
+period end; a `null` yearly price offers that tier monthly only, and a `null` monthly price on another
+tier hides it. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
 `rakazo_byok_<tier>_<monthly|yearly>_<cents>` (Standard's keys name no tier), so keep those keys
-on any price you create by hand. Before selling a tier, make sure the sandbox account can run its
-computer size; a computer that cannot start at its size starts at its current one.
+on any price you create by hand. Computers default to Standard and apply the organization's
+selection on the next start. Before selling a tier, make sure the sandbox account can run its
+larger sizes. If a computer cannot resize, it starts at its current size.
 
 Subscribers can change tier from Billing at the same interval, and monthly subscribers can switch
 to yearly, which charges the yearly price less the unused part of the month. A tier change charges
@@ -30,6 +31,15 @@ on every sync, so a switch made in the Stripe billing portal also shows correctl
 switching skips those checks and allows both directions, including yearly back to monthly with its
 own proration, so enable it only if that is acceptable; the yearly price exists after the first yearly checkout or switch. Runs check
 access on the server, so a lapsed organization's bots and routines stop until it subscribes.
+
+## Existing seat subscriptions
+
+Joining or removing a full member starts a seat update immediately. Guests do not count.
+On a migrated database, each membership change also saves a seat update backup in the same
+database transaction. If the API restarts before the update finishes, a billing-enabled API
+instance picks up the backup and recounts current members. Keep billing credentials on the API.
+General workers do not need them. Seat backups use Graphile even when ordinary jobs run
+in memory (`WAKEUP_DRIVER=memory`). Only the in-memory jobs are lost on restart.
 
 ## Model credits
 
@@ -91,6 +101,19 @@ row and sum their indexed journal. Automatic assignment and timed caps are not e
 Deploy the API and worker changes before relying on enforcement; the previous release ignores
 the new nullable setting while a rolling deployment finishes.
 
+## Extra computer allowance
+
+An operator can give an organization extra computer allowance, in US dollars, for its current
+period only. It adds to whatever its plan includes, is recorded in the billing journal, and does
+not carry into the next period. From the API container, run:
+
+```sh
+node dist/cli/computer-allowance.js grant <organization-id> 10
+node dist/cli/computer-allowance.js status <organization-id>
+```
+
+Both print the period's allowance, the extra granted, and when it resets. Billing shows the hours left.
+
 ## Accounting
 
 Postgres owns accounting. `billing_audit_events` is an append-only journal enforced by database
@@ -134,3 +157,78 @@ from `stripe listen` and test API credentials; keep them in an ignored environme
 ## Support chat
 
 `CRISP_WEBSITE_ID` on the API shows a [Crisp](https://crisp.chat) support chat on the paywall.
+
+## Member usage and budgets
+
+In organization settings, open **Members** on web, desktop or mobile. Owners and admins see
+the current UTC calendar month for each current member. The report counts customer-funded
+usage records in the organization's existing Spaces. It separates provider-reported and fixed
+tariff costs from estimates, flags calls without prices and shows only known token totals.
+Personal connections can contribute to these costs. Operator expenses are excluded.
+
+**Credits** shows settled charges to this organization's wallet. **Held** shows outstanding
+reservations. These can overlap with reported model costs, so don't add the figures together.
+A guest's calls paid from their own wallet do not use the host's credits.
+
+Choose **Edit budget** to set a recurring USD limit. Zero blocks new credit reservations.
+Clear the field and choose **Remove budget** to restore unlimited access. Owners can edit all
+budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
+membership and is removed if the membership is deleted.
+
+The server checks each attributed hosted model or paid service reservation against settled
+charges and holds from the same UTC month, including activity before the limit was set.
+Settlement replaces the hold in the original reservation month. A final cost above the hold
+can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
+subscriptions, computer time, separate media charges and purchases outside the credit wallet
+are outside this limit. Reopen Members to refresh usage.
+
+## Android subscriptions
+
+To offer the Standard plan alongside web billing, upload an Android build with Play Billing
+support. In Play Console, create the subscription `own_key` with auto-renewing base plans
+`standard-monthly` ($20/month) and `standard-yearly` ($192/year) for the unified Standard plan
+(legacy `monthly` / `yearly` base plans remain supported at $15/$144 without monthly included AI
+credits). Add a seven-day new-customer offer named `trial` to each. The app prefers the unified
+base plans when both are active, falls back to the legacy pair otherwise, and displays the
+recurring price returned by Play.
+
+Enable the Android Publisher API and grant a dedicated service account access to view
+financial data and manage subscriptions for this app. Configure Play to publish subscription
+and voided purchase notifications to a Pub/Sub topic. Create an authenticated push subscription
+using that account, with the endpoint and audience both set to
+`https://app.example.com/api/v1/billing/store/webhook` on your own domain. Keep the Pub/Sub envelope.
+
+Set `STORE_BILLING_CONFIG` on the API to the service account JSON with two additional fields,
+`packageName` (the Android application ID) and `pushAudience` (the exact audience above).
+Store it as a secret. Omit it to leave store billing disabled. Use an internal track and a
+Play license tester to verify activation, renewal and cancellation before rollout.
+
+## iPhone subscriptions
+
+To offer the Standard plan through the App Store, create one subscription group in App Store
+Connect with four auto-renewing subscriptions at the same level for the unified Standard plan
+($20/month, $192/year; legacy `own_key_*` products remain supported at $15/$144 without monthly
+included AI credits, and the app falls back to them until the unified products are active):
+
+| Product ID              | Period  | Introductory offer |
+| ----------------------- | ------- | ------------------ |
+| `standard_monthly`      | 1 month | 1 week free        |
+| `standard_yearly`       | 1 year  | 1 week free        |
+| `standard_monthly_paid` | 1 month | none               |
+| `standard_yearly_paid`  | 1 year  | none               |
+
+The app sells the last two to owners who already had a trial. It displays the price Apple returns.
+
+Create an In-App Purchase key under **Users and Access**, **Integrations**. Set
+`APP_STORE_BILLING_CONFIG` on the API to JSON with `issuerId`, `keyId`, `privateKey` (the contents of
+the `.p8` file) and `bundleId`. Store it as a secret. Omit it to leave App Store billing disabled.
+
+Set both the production and sandbox server notification URLs to
+`https://app.example.com/api/v1/billing/store/app-store/webhook` on your own domain, version 2.
+
+Standard uses the App Store or Google Play when a native offer is available and falls back to
+web checkout otherwise. Monthly AI credit plans always use web checkout on every storefront.
+Check each store’s external
+payment rules before distributing a build. Apple does not let a server cancel a
+subscription, so deleting an account tells the subscriber to cancel it in the App Store.
+TestFlight and App Review purchases use Apple's sandbox and are accepted without counting as paid.

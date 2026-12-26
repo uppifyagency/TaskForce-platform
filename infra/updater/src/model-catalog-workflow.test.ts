@@ -118,10 +118,14 @@ describe("model catalog bump PR lookup", () => {
     openPrs: Array<{ number: number; headRefName: string; isCrossRepository: boolean }>,
   ) {
     writeFileSync(path.join(root, "prs.json"), JSON.stringify(openPrs));
-    const result = spawnSync("bash", ["-c", publishScript("Push branch and open PR")], {
+    const script = [
+      '[[ "$(command -v gh)" == "$HOME/bin/gh" ]] || exit 1',
+      publishScript("Push branch and open PR"),
+    ].join("\n");
+    const result = spawnSync("bash", ["-c", script], {
       cwd: path.join(root, "checkout"),
       env: {
-        ...process.env,
+        HOME: root,
         PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
         GH_LOG: path.join(root, "gh.log"),
         GH_PRS: path.join(root, "prs.json"),

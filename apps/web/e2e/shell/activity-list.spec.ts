@@ -10,7 +10,6 @@ import {
   signup,
 } from "../helpers/helpers";
 
-/** Match activity rows by their aria-label. */
 function activityRow(page: Page, botName: string) {
   return page.locator("aside").getByRole("button", {
     name: new RegExp(`^${botName}, `),
@@ -149,7 +148,7 @@ test("sidebar Working and Recent surface active and terminal runs", async ({ pag
   await expect(activityRow(page, "Chief")).toBeVisible();
 
   await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("composer-bar")).toBeVisible({ timeout: 30_000 });
 
   await page.reload();
   await expect(activityToggle).toHaveAttribute("aria-pressed", "true");
@@ -204,6 +203,7 @@ test("activity filters keep retry when a refresh fails", async ({ page }, testIn
   await signup(page, `activity-retry-${stamp}@rakazo.test`, "password12", "Activity");
   await completeOnboarding(page);
   const now = new Date();
+  const previousYearDate = new Date(now.getFullYear() - 1, 5, 15, 12);
 
   type Phase = "ok" | "empty" | "fail" | "hang";
   let phase: Phase = "ok";
@@ -233,6 +233,7 @@ test("activity filters keep retry when a refresh fails", async ({ page }, testIn
     trigger: "bot_message",
     agentMessage: { fromBotName: "Scout", kind: "update", text: "filter me" },
     promptSnippet: "Update from Scout: filter me",
+    updatedAt: previousYearDate.toISOString(),
   };
 
   await page.route("**/rpc/runs/list", async (route) => {
@@ -271,6 +272,12 @@ test("activity filters keep retry when a refresh fails", async ({ page }, testIn
   await expect(activityRow(page, "Chief")).toContainText("filter me");
   await expect(activityRow(page, "Chief").getByText("just now", { exact: true })).toBeVisible();
   await expect(activityRow(page, "Helper")).toContainText("Update from Scout: filter me");
+  const historyLabel = previousYearDate.toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  await expect(activityRow(page, "Helper").getByText(historyLabel, { exact: true })).toBeVisible();
   await captureActivitySidebar(page, testInfo, "61a-activity-first-minute");
   await aside.getByTestId("sidebar-search-trigger").click();
   const activitySearch = aside.getByRole("textbox", { name: "Search runs", exact: true });
@@ -320,15 +327,11 @@ test("activity groups what needs you, what is working, and unread chats", async 
       return active.runs.some((run) => run.botId === writer);
     })
     .toBe(false);
-  await createNamedBot(page, "Head of Marketing");
-  await rpc(page, "threads/markUnread", { botId: writer });
-  await page.getByPlaceholder("Message Head of Marketing").fill("ask me which city to use");
-  await page.keyboard.press("Enter");
-  // The sidebar row shows the same text as its preview once the run ends, so read the transcript.
-  await expect(
-    page.getByTestId("transcript").getByText("Which city should I use?", { exact: true }),
-  ).toBeVisible();
+  const marketing = await createNamedBot(page, "Head of Marketing");
   const researcher = await createNamedBot(page, "Researcher");
+  await rpc(page, "threads/markUnread", { botId: writer });
+  // Ask in a different chat so the question stays unread until its activity row opens.
+  await rpc(page, "threads/send", { botId: marketing, text: "ask me which city to use" });
   await page.getByPlaceholder("Message Researcher").fill("keep working until I stop you");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
@@ -354,5 +357,11 @@ test("activity groups what needs you, what is working, and unread chats", async 
   await expect(working.getByRole("button", { name: /^Researcher,/ })).toBeVisible({
     timeout: 20_000,
   });
+  await attention.getByRole("button", { name: /^Head of Marketing,/ }).click();
+  await expect(
+    page.getByTestId("transcript").getByText("Which city should I use?", { exact: true }),
+  ).toBeVisible();
+  await expect(attention).toBeHidden();
+  await captureActivitySidebar(page, testInfo, "61c-activity-request-read");
   await rpc(page, "threads/stop", { botId: researcher });
 });

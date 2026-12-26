@@ -2,6 +2,7 @@ import type { VoiceVerifyResult } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 import {
+  ClientError,
   cancelResponseBody,
   deadlineSignal,
   MAX_VOICE_AUDIO_BYTES,
@@ -11,11 +12,14 @@ import { readBodyCapped } from "../web/web-ssrf.js";
 
 export const MAX_SPEAK_CHARS = 2000;
 export const MAX_VOICE_JSON_BYTES = 1024 * 1024;
+/** A JSON reply that carries a whole clip as base64, which is a third longer than its bytes. */
+export const MAX_VOICE_AUDIO_JSON_BYTES =
+  Math.ceil(MAX_VOICE_AUDIO_BYTES / 3) * 4 + MAX_VOICE_JSON_BYTES;
 const VOICE_RESPONSE_TOO_LARGE = "Voice response is too large.";
 
 /** Header-safe speech model id. A connection override wins over the deployment default. */
 export function isSpeechModelId(value: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
+  return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/.test(value);
 }
 
 export async function readVoiceAudio(res: Response, signal?: AbortSignal): Promise<Uint8Array> {
@@ -64,11 +68,11 @@ export async function readVoiceText(res: Response): Promise<string | null> {
 
 export async function readVoiceJson(
   res: Response,
-  options: { requireValid?: boolean; rawOnInvalid?: boolean } = {},
+  options: { requireValid?: boolean; rawOnInvalid?: boolean; maxBytes?: number } = {},
 ): Promise<unknown> {
   let bytes: Uint8Array;
   try {
-    bytes = await readVoiceBytes(res, MAX_VOICE_JSON_BYTES);
+    bytes = await readVoiceBytes(res, options.maxBytes ?? MAX_VOICE_JSON_BYTES);
   } catch (error) {
     if (error instanceof ResponseTooLargeError) throw error;
     if (options.requireValid) throw new Error("Voice provider response could not be read.");
@@ -173,8 +177,10 @@ export function voiceAccountIssue(
 ): VoiceAccountErrorCode | undefined {
   if (status === 402) return "VOICE_OUT_OF_CREDIT";
   if (status === 429) {
-    return openAiErrorCode(body) === "insufficient_quota" ||
-      BILLING_MESSAGE.test(voiceErrorDetail(body))
+    const code = openAiErrorCode(body);
+    // A rate limit passes with time, even when its message points to billing to raise it.
+    if (code === "rate_limit_exceeded") return undefined;
+    return code === "insufficient_quota" || BILLING_MESSAGE.test(voiceErrorDetail(body))
       ? "VOICE_OUT_OF_CREDIT"
       : undefined;
   }
@@ -184,7 +190,21 @@ export function voiceAccountIssue(
   return !reason || reason === "invalid_api_key" ? "VOICE_KEY_REJECTED" : undefined;
 }
 
-/** The error a failed provider request throws; any 401 or 403 is the user's account to fix. */
+/** The voice provider failed on its side or did not answer in time; the person can try again. */
+export class VoiceProviderUnavailableError extends ClientError {
+  constructor(
+    message = "The voice service is not responding. Try again in a moment.",
+    options?: ErrorOptions,
+  ) {
+    super("SERVICE_UNAVAILABLE", message, "SERVICE_UNAVAILABLE", options);
+    this.name = "VoiceProviderUnavailableError";
+  }
+}
+
+/**
+ * The error a failed provider request throws: any 401 or 403 is the user's account to fix, and a
+ * server error on the provider's side is an outage to wait out.
+ */
 export function voiceRequestError(
   status: number,
   provider: string,
@@ -195,9 +215,27 @@ export function voiceRequestError(
 ): Error {
   const message = voiceHttpError(status, provider, what, body);
   const code = voiceAccountIssue(status, rawBody);
-  return code || status === 401 || status === 403
-    ? new VoiceAccountError(code, message)
-    : new Error(message);
+  if (code || status === 401 || status === 403) return new VoiceAccountError(code, message);
+  // The provider's own text stays in the cause: a server error can carry its internals.
+  if (status >= 500)
+    return new VoiceProviderUnavailableError(undefined, { cause: new Error(message) });
+  return new VoiceProviderRefusedError(message, status, reasonCode(rawBody));
+}
+
+/** The provider refused a request it could not serve, such as a voice the chosen model lacks. */
+export class VoiceProviderRefusedError extends Error {
+  /** The provider's machine-readable reason, safe to log, unlike its message. */
+  readonly reason: string | undefined;
+
+  constructor(
+    message: string,
+    readonly status: number,
+    reason?: string,
+  ) {
+    super(message);
+    this.name = "VoiceProviderRefusedError";
+    this.reason = reason && /^[\w.-]{1,64}$/.test(reason) ? reason : undefined;
+  }
 }
 
 export async function requireOk(res: Response, provider: string, what: string): Promise<Response> {
@@ -213,6 +251,7 @@ export async function verifyVoiceHttpGet(options: {
 }): Promise<VoiceVerifyResult> {
   try {
     const res = await fetch(options.url, {
+      redirect: "error",
       headers: options.headers,
       signal: deadlineSignal(20_000, options.signal),
     });

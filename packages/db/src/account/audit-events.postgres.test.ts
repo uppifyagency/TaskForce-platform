@@ -3,7 +3,8 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
 import {
-  auditLogOrganization,
+  auditLogAccess,
+  exportAuditEvents,
   installAuditEventStore,
   listAuditEvents,
   pruneAuditEvents,
@@ -74,6 +75,41 @@ describePostgres("audit events (PostgreSQL)", () => {
     ]);
   });
 
+  it("applies actor, outcome, action and half-open dates equally to pages and exports", async () => {
+    const filter = {
+      actorLabel: "Helper",
+      outcome: "denied" as const,
+      action: "test.filtered",
+      from: "2026-03-01T00:00:00Z",
+      to: "2026-03-02T00:00:00Z",
+    };
+    const match = {
+      organizationId,
+      actorType: "bot",
+      actorLabel: "helper",
+      action: filter.action,
+      outcome: filter.outcome,
+      createdAt: new Date(filter.from),
+    };
+    await prisma.auditEvent.createMany({
+      data: [
+        match,
+        { ...match, actorLabel: "Other" },
+        { ...match, outcome: "success" },
+        { ...match, action: "test.other" },
+        { ...match, createdAt: new Date(filter.to) },
+        { ...match, createdAt: new Date(Date.parse(filter.from) - 1) },
+      ],
+    });
+    const page = await listAuditEvents(prisma, organizationId, { ...filter, limit: 1 });
+    expect(page.events).toHaveLength(1);
+    expect(page.nextCursor).toBeNull();
+    const lines = [];
+    for await (const line of exportAuditEvents(prisma, organizationId, filter))
+      lines.push(JSON.parse(line));
+    expect(lines).toEqual(page.events);
+  });
+
   it("rejects rewriting an event", async () => {
     const row = await prisma.auditEvent.create({
       data: { organizationId, actorType: "system", action: "test.append_only", outcome: "success" },
@@ -106,19 +142,33 @@ describePostgres("audit events (PostgreSQL)", () => {
     expect(remaining).toEqual([{ action: "test.new" }]);
   });
 
-  it("lets only the organization's owners and admins read it", async () => {
+  it("lets owners and admins read everyone's events and a member only their own", async () => {
     await prisma.space.create({
       data: { id: `${spaceId}-current`, organizationId, name: "Current" },
     });
     const reader = (role: string) =>
-      auditLogOrganization(prisma, {
+      auditLogAccess(prisma, {
         userId: `audit-user-${suffix}-${role}`,
         spaceId: `${spaceId}-current`,
       });
-    expect(await reader("owner")).toBe(organizationId);
-    expect(await reader("admin")).toBe(organizationId);
-    expect(await reader("member")).toBeNull();
+    expect(await reader("owner")).toEqual({ organizationId, actorId: null });
+    expect(await reader("admin")).toEqual({ organizationId, actorId: null });
+    expect(await reader("member")).toEqual({
+      organizationId,
+      actorId: `audit-user-${suffix}-member`,
+    });
     expect(await reader("stranger")).toBeNull();
+  });
+
+  it("yields no lines when exporting with a filter that holds a NUL byte", async () => {
+    const { id } = await prisma.auditEvent.create({
+      data: { organizationId, actorType: "system", action: "test.nul_filter", outcome: "success" },
+    });
+
+    const exported: string[] = [];
+    for await (const line of exportAuditEvents(prisma, organizationId, { actorId: `a\u0000${id}` }))
+      exported.push(line);
+    expect(exported).toEqual([]);
   });
 
   it("keeps a guest's Space vault use in the space, an account item's also in theirs", async () => {

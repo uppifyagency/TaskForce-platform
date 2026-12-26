@@ -436,6 +436,14 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       expect.objectContaining({ status: "queued", checkpoint: "takeover" }),
     ]);
 
+    await system.userActionApprovalRule.create({
+      data: {
+        userId: fixture.actor.userId,
+        effect: "always_allow",
+        matchKind: "site",
+        matchValue: "fixture.test",
+      },
+    });
     const requests: AgentRunRequest[] = [];
     const runtime = {
       describe: () => ({
@@ -462,7 +470,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         );
         await request.executeTool!(
           "browser_navigate",
-          { url: "https://fixture.test" },
+          { url: "https://fixture.test/" },
           "reply-browser",
         );
         yield { type: "done" as const, text: "Fixture completed." };
@@ -470,7 +478,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     };
     const act = vi.spyOn(fixture.sandbox, "act");
     const browser = new FakeBrowserProvider({
-      pages: { "https://fixture.test": { html: "<p>Fixture</p>" } },
+      pages: { "https://fixture.test/": { html: "<p>Fixture</p>" } },
     });
     const navigate = vi.spyOn(browser, "navigate");
     const executor = createRunExecutor({
@@ -591,6 +599,203 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     });
     expect(requests).toHaveLength(1);
     expect(await system.steeringMessage.count({ where: { messageId: message.id } })).toBe(0);
+  });
+
+  it("wakes a waiting_takeover messaging run for same-conversation steering without giving the bot screen control", async () => {
+    const fixture = await setup("opened", "messaging");
+    const sent = await runAsTenant(fixture.actor, () =>
+      fixture.events.sendUserMessage({
+        spaceId: fixture.actor.spaceId,
+        threadId: fixture.thread.id,
+        botId: fixture.bot.id,
+        userId: fixture.actor.userId,
+        authorUserId: fixture.actor.userId,
+        blocks: [{ kind: "text", text: "Still typing the code." }],
+        prompt: "Still typing the code.",
+        trigger: "messaging",
+        clientNonce: "messaging-takeover-reply",
+      }),
+    );
+    expect(sent.runId).toBe(fixture.run.id);
+    const woken = await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(woken).toMatchObject({
+      status: "waiting_takeover",
+      checkpoint: null,
+    });
+    expect(woken.wakeAt).not.toBeNull();
+    expect(await fixture.control()).toMatchObject({
+      controlHolder: "user",
+      controlBotId: fixture.bot.id,
+      controlLeaseId: fixture.leaseId,
+    });
+
+    const requests: AgentRunRequest[] = [];
+    const runtime = {
+      describe: () => ({
+        ...new ScriptedAgentRuntime().describe(),
+        capabilities: { streaming: true, compaction: false, tools: true, scripted: false },
+      }),
+      abort: async () => undefined,
+      async *run(request: AgentRunRequest) {
+        requests.push(request);
+        expect(request.resumeFromCheckpoint).toBeUndefined();
+        expect(request.instructions).toContain("The user has the screen");
+        expect(request.tools.map((tool) => tool.name)).not.toContain("computer_act");
+        expect(request.tools.map((tool) => tool.name)).not.toContain("browser_navigate");
+        expect(await request.claimSteering!([])).toMatchObject([
+          { messageId: sent.messageId, text: "Still typing the code." },
+        ]);
+        yield { type: "done" as const, text: "Take your time, I will wait." };
+      },
+    };
+    const executor = createRunExecutor({
+      prisma,
+      events: fixture.events,
+      jobs: fixture.jobs,
+      sandbox: fixture.sandbox,
+      browser: new FakeBrowserProvider(),
+      runtime,
+      home: new LocalAgentHomeStore(dataDir),
+      memory: new MarkdownMemoryStore(prisma),
+      memoryProviders: { resolve: async () => null },
+      secretStore: new EncryptedSecretStore("fake-fixture-encryption-key"),
+      secrets: [],
+      deploymentModelKey: "fake-fixture-model-key",
+      deploymentModelConfigured: true,
+      dataDir,
+    });
+
+    await runAsTenant(fixture.actor, () =>
+      executor.continueRun(fixture.run.id, "messaging-steering-worker"),
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(await fixture.control()).toMatchObject({
+      controlHolder: "user",
+      controlBotId: fixture.bot.id,
+      controlLeaseId: fixture.leaseId,
+    });
+    expect(await system.steeringMessage.count({ where: { messageId: sent.messageId } })).toBe(0);
+
+    // Replaying the same message on a later takeover wait must not write a new wake.
+    await system.run.update({
+      where: { id: fixture.run.id },
+      data: { status: "waiting_takeover", checkpoint: null, wakeAt: null },
+    });
+    const replayed = await runAsTenant(fixture.actor, () =>
+      fixture.events.sendUserMessage({
+        spaceId: fixture.actor.spaceId,
+        threadId: fixture.thread.id,
+        botId: fixture.bot.id,
+        userId: fixture.actor.userId,
+        authorUserId: fixture.actor.userId,
+        blocks: [{ kind: "text", text: "Still typing the code." }],
+        prompt: "Still typing the code.",
+        trigger: "messaging",
+        clientNonce: "messaging-takeover-reply",
+      }),
+    );
+    expect(replayed.messageId).toBe(sent.messageId);
+    expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "waiting_takeover",
+      wakeAt: null,
+    });
+  });
+
+  it("wakes the restricted turn when a connected-chat reply arrives right before pauseRunForTakeover commits", async () => {
+    const fixture = await setup("opened", "messaging");
+    const attempt = await system.attempt.create({
+      data: { runId: fixture.run.id, fence: 2, status: "running" },
+    });
+    await system.run.update({
+      where: { id: fixture.run.id },
+      data: {
+        status: "running",
+        leaseOwner: "pausing-worker",
+        leaseFence: 2,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        wakeAt: null,
+      },
+    });
+
+    const sent = await runAsTenant(fixture.actor, () =>
+      fixture.events.sendUserMessage({
+        spaceId: fixture.actor.spaceId,
+        threadId: fixture.thread.id,
+        botId: fixture.bot.id,
+        userId: fixture.actor.userId,
+        authorUserId: fixture.actor.userId,
+        blocks: [{ kind: "text", text: "One second, grabbing my phone." }],
+        prompt: "One second, grabbing my phone.",
+        trigger: "messaging",
+        clientNonce: "messaging-before-takeover-pause",
+      }),
+    );
+    expect(sent.runId).toBe(fixture.run.id);
+
+    const paused = await runAsSystem("test takeover pause race", () =>
+      fixture.events.pauseRunForTakeover({
+        spaceId: fixture.actor.spaceId,
+        threadId: fixture.thread.id,
+        botId: fixture.bot.id,
+        runId: fixture.run.id,
+        attemptId: attempt.id,
+        leaseOwner: "pausing-worker",
+        leaseFence: 2,
+        reason: "Enter the 2FA code",
+      }),
+    );
+    expect(paused).toEqual({ continuationRunId: fixture.run.id, waiting: true });
+    const row = await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(row).toMatchObject({ status: "waiting_takeover", checkpoint: null });
+    expect(row.wakeAt).not.toBeNull();
+
+    const requests: AgentRunRequest[] = [];
+    const runtime = {
+      describe: () => ({
+        ...new ScriptedAgentRuntime().describe(),
+        capabilities: { streaming: true, compaction: false, tools: true, scripted: false },
+      }),
+      abort: async () => undefined,
+      async *run(request: AgentRunRequest) {
+        requests.push(request);
+        expect(request.resumeFromCheckpoint).toBeUndefined();
+        expect(request.instructions).toContain("The user has the screen");
+        expect(request.tools.map((tool) => tool.name)).not.toContain("computer_act");
+        expect(await request.claimSteering!([])).toMatchObject([
+          { messageId: sent.messageId, text: "One second, grabbing my phone." },
+        ]);
+        yield { type: "done" as const, text: "No rush, I will wait." };
+      },
+    };
+    const executor = createRunExecutor({
+      prisma,
+      events: fixture.events,
+      jobs: fixture.jobs,
+      sandbox: fixture.sandbox,
+      browser: new FakeBrowserProvider(),
+      runtime,
+      home: new LocalAgentHomeStore(dataDir),
+      memory: new MarkdownMemoryStore(prisma),
+      memoryProviders: { resolve: async () => null },
+      secretStore: new EncryptedSecretStore("fake-fixture-encryption-key"),
+      secrets: [],
+      deploymentModelKey: "fake-fixture-model-key",
+      deploymentModelConfigured: true,
+      dataDir,
+    });
+
+    await runAsTenant(fixture.actor, () =>
+      executor.continueRun(fixture.run.id, "restricted-turn-worker"),
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(await fixture.control()).toMatchObject({
+      controlHolder: "user",
+      controlBotId: fixture.bot.id,
+      controlLeaseId: fixture.leaseId,
+    });
+    expect(await system.steeringMessage.count({ where: { messageId: sent.messageId } })).toBe(0);
   });
 
   it("lets the person the run waits on skip an unopened takeover from the chat card", async () => {
@@ -789,8 +994,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = group.thread!.id;
-      await system.task.updateMany({ where: { id: fixture.run.taskId }, data: { threadId } });
-      await system.run.update({ where: { id: fixture.run.id }, data: { threadId } });
+      await moveRunToThread(fixture.run, threadId);
       const card = await system.message.create({
         data: {
           threadId,
@@ -905,7 +1109,12 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     });
     expect(
       await system.message.findFirstOrThrow({
-        where: { threadId: fixture.thread.id, clientNonce: `stuck-expired:${fixture.run.id}` },
+        where: {
+          threadId: fixture.thread.id,
+          runId: null,
+          role: "system",
+        },
+        orderBy: { seq: "desc" },
       }),
     ).toMatchObject({
       role: "system",
@@ -1042,9 +1251,31 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     ).toBe(1);
   });
 
+  /**
+   * A task's prompt is encrypted for its thread, so the run gets a copy of its task there
+   * rather than moving the row.
+   */
+  async function moveRunToThread(run: { id: string; taskId: string }, threadId: string) {
+    const {
+      id,
+      threadId: _from,
+      createdAt,
+      updatedAt,
+      ...task
+    } = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
+    const moved = await system.task.create({ data: { ...task, threadId } });
+    const updated = await system.run.update({
+      where: { id: run.id },
+      data: { threadId, taskId: moved.id },
+    });
+    await system.task.delete({ where: { id }, select: { id: true } });
+    return updated;
+  }
+
   /** Ada's takeover wait from setup() moves into a group where Ben works too. */
   async function groupWithWaitingRun() {
-    const { actor, bot: ada, run, computer, sandbox, jobs, deps, control } = await setup();
+    const fixture = await setup();
+    const { actor, bot: ada, computer, sandbox, jobs, deps, control } = fixture;
     const { spaceId, userId } = actor;
     const bot = (name: string) =>
       system.bot.create({
@@ -1062,8 +1293,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       include: { thread: true },
     });
     const threadId = group.thread!.id;
-    await system.task.update({ where: { id: run.taskId }, data: { threadId } });
-    await system.run.update({ where: { id: run.id }, data: { threadId } });
+    const run = await moveRunToThread(fixture.run, threadId);
     const benTask = await system.task.create({
       data: { spaceId, userId, botId: ben.id, threadId, prompt: "Sign in.", status: "running" },
     });

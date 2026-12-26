@@ -2,11 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isToolActivityBlock } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
-import {
-  longWorkProgressGuidance,
-  midTaskMessageFromPrompt,
-  midTaskMessagePrompt,
-} from "../assembly/run-replies.prompt.js";
+import { longWorkProgressGuidance, midTaskMessagePrompt } from "../assembly/run-replies.prompt.js";
 import {
   assistantTurnSeparator,
   botMessageOutcomeFromMidTurn,
@@ -43,6 +39,12 @@ describe("clampUserProgressMessage", () => {
     expect(clamped.endsWith("…")).toBe(true);
     expect(clampUserProgressMessage("x".repeat(4_000), 4_000)).toHaveLength(4_000);
   });
+
+  it("does not leave half an emoji before the ellipsis", () => {
+    const clamped = clampUserProgressMessage(`${"x".repeat(10)}${"😀".repeat(5)}`, 12);
+    expect(clamped).toBe(`${"x".repeat(10)}…`);
+    expect(() => encodeURIComponent(clamped)).not.toThrow();
+  });
 });
 
 describe("messageUserMaxLength", () => {
@@ -60,16 +62,16 @@ describe("messageUserMaxLength", () => {
     vi.stubEnv("RAKAZO_MESSAGE_USER_MAX_CHARS", undefined);
     expect(messageUserMaxLength()).toBe(USER_PROGRESS_MESSAGE_MAX_LENGTH);
     expect(messageUserTool().inputSchema.properties.message.maxLength).toBe(500);
-    expect(messageUserTool().description).toContain("cut off silently at 500 characters");
-    expect(longWorkProgressGuidance()).toContain("message_user is capped at 500 characters");
+    expect(messageUserTool().description).toContain("Cut off silently at 500 characters");
+    expect(longWorkProgressGuidance()).toContain("message_user is cut off at 500 characters");
   });
 
   it("applies RAKAZO_MESSAGE_USER_MAX_CHARS to the schema, description, and guidance", () => {
     vi.stubEnv("RAKAZO_MESSAGE_USER_MAX_CHARS", " 4000 ");
     expect(messageUserMaxLength()).toBe(4_000);
     expect(messageUserTool().inputSchema.properties.message.maxLength).toBe(4_000);
-    expect(messageUserTool().description).toContain("cut off silently at 4000 characters");
-    expect(longWorkProgressGuidance()).toContain("message_user is capped at 4000 characters");
+    expect(messageUserTool().description).toContain("Cut off silently at 4000 characters");
+    expect(longWorkProgressGuidance()).toContain("message_user is cut off at 4000 characters");
   });
 
   it.each(["", " ", "0", "-5", "12.5", "NaN", "Infinity", "lots", "4000chars", "1e3", "0x10"])(
@@ -204,6 +206,12 @@ describe("narrationStatusLine", () => {
     const line = narrationStatusLine("x".repeat(NARRATION_STATUS_MAX_LENGTH + 5));
     expect(line).toBe(`${"x".repeat(NARRATION_STATUS_MAX_LENGTH)}…`);
   });
+
+  it("does not leave half an emoji before the ellipsis", () => {
+    const line = narrationStatusLine(`${"a".repeat(59)}😀 tail`);
+    expect(line).toBe(`${"a".repeat(59)}…`);
+    expect(() => encodeURIComponent(line)).not.toThrow();
+  });
 });
 
 describe("midTaskMessagePrompt", () => {
@@ -218,25 +226,5 @@ describe("midTaskMessagePrompt", () => {
     expect(prompt).toContain("\n\nStill working?\n\n");
     expect(prompt).toContain("continue the task");
     expect(prompt).not.toMatch(/reply|answer/);
-  });
-});
-
-describe("midTaskMessageFromPrompt", () => {
-  it("labels where the message came from", () => {
-    expect(midTaskMessageFromPrompt("Hi", undefined)).toMatchInlineSnapshot(`
-      "A message arrived from another member of this chat while you were working:
-
-      Hi"
-    `);
-    expect(midTaskMessageFromPrompt("Hi", "messaging")).toMatchInlineSnapshot(`
-      "A message arrived from a connected chat while you were working:
-
-      Hi"
-    `);
-    expect(midTaskMessageFromPrompt("Hi", "webhook")).toMatchInlineSnapshot(`
-      "A message arrived from a webhook while you were working:
-
-      Hi"
-    `);
   });
 });

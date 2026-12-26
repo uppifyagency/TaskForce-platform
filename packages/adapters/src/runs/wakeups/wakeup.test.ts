@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
-import { messagingSendJob, messagingSendJobKey } from "@rakazo/adapter-kit";
+import type { BackgroundJobHandlers, JobTransaction } from "@rakazo/adapter-kit";
+import {
+  messagingInboundSettleJob,
+  messagingSendJob,
+  messagingSendJobKey,
+  routineWakeupJob,
+} from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
@@ -20,25 +25,44 @@ function handlers(): BackgroundJobHandlers {
     "routine.wakeup": vi.fn(async () => undefined),
     "routine.retry": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
+    "computer.checkpoint": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
+    "task.callback": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
+    "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
+    "phone_call.recover": vi.fn(async () => undefined),
+    "phone_call.hangup": vi.fn(async () => undefined),
+    "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
+    "memory.submit-turn": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
+    "messaging.inbound_settle": vi.fn(async () => undefined),
     "messaging.reply": vi.fn(async () => undefined),
     "messaging.deliver": vi.fn(async () => undefined),
     "messaging.progress": vi.fn(async () => undefined),
     "secret.cleanup": vi.fn(async () => undefined),
     "messaging.credential-cleanup": vi.fn(async () => undefined),
     "connection.cleanup": vi.fn(async () => undefined),
+    "connection.hosted-sign-in-cleanup": vi.fn(async () => undefined),
+    "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
+    "computer.member-cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.cleanup": vi.fn(async () => undefined),
+    "dev-sandbox.machine-delete": vi.fn(async () => undefined),
+    "dev-sandbox.template-delete": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
+    "meeting.calendar-sync": vi.fn(async () => undefined),
+    "page.revise": vi.fn(async () => undefined),
+    "page.app-unused": vi.fn(async () => undefined),
+    "meeting.work": vi.fn(async () => undefined),
     "purchase.poll": vi.fn(async () => undefined),
     "media.poll": vi.fn(async () => undefined),
     "push.receipt": vi.fn(async () => undefined),
@@ -48,8 +72,67 @@ function handlers(): BackgroundJobHandlers {
 }
 
 const LAST_ATTEMPT = { number: 1, max: 1 };
+const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 
 describe("InMemoryJobQueue", () => {
+  it("waits for a named queue's running handler before starting its next job", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const gate = deferred();
+    const send = vi.fn(async ({ outboundId }: { outboundId: string }) => {
+      if (outboundId === "first") await gate.promise;
+    });
+    await queue.start({ ...handlers(), "messaging.send": send });
+    try {
+      for (const id of ["first", "second"]) {
+        await queue.enqueue({ ...messagingSendJob(id, new Date()), queueName: "outbound" });
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      gate.resolve();
+      await queue.awaitIdle();
+      expect(send.mock.calls.map(([job]) => job.outboundId)).toEqual(["first", "second"]);
+    } finally {
+      gate.resolve();
+      await queue.close();
+    }
+  });
+
+  it("starts overdue jobs in a named queue by deadline even if enqueued in reverse", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const now = Date.now();
+    for (const delay of [20, 10]) {
+      await queue.enqueue({
+        ...messagingSendJob(String(delay), new Date(now + delay)),
+        queueName: "outbound",
+      });
+    }
+    vi.setSystemTime(now + 30);
+    await queue.awaitIdle();
+    expect(vi.mocked(target["messaging.send"]).mock.calls.map(([job]) => job.outboundId)).toEqual([
+      "10",
+      "20",
+    ]);
+    await queue.close();
+  });
+
+  it("keeps a distant routine scheduled across the timer limit", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const delay = 30 * 24 * 60 * 60 * 1000;
+    await queue.enqueue(routineWakeupJob("routine", new Date(Date.now() + delay)));
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(target["routine.wakeup"]).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
+    await queue.close();
+  });
+
   afterEach(() => vi.useRealTimers());
 
   it("reports failed descendants after draining without exposing payloads or errors", async () => {
@@ -94,6 +177,186 @@ describe("InMemoryJobQueue", () => {
     await queue.enqueue({ name: "run.continue", payload: { runId: "run-2" } });
     await queue.awaitIdle();
     expect(target["run.continue"]).toHaveBeenCalledTimes(2);
+    await queue.close();
+  });
+
+  it("says when the last unfinished job of a named queue is due", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    const running = deferred();
+    target["messaging.inbound_settle"] = vi.fn(() => running.promise);
+    await queue.start(target);
+    const settle = (handle: string, identityId: string, dueAt: Date) =>
+      messagingInboundSettleJob(
+        { provider: "chat", handle, identityId, ...WHERE, text: "", attachments: [] },
+        dueAt,
+      );
+    const none = { until: null, own: false };
+    expect(await queue.pendingUntil("messaging.inbound:identity-1")).toEqual(none);
+
+    const later = new Date(Date.now() + 60_000);
+    const first = settle("message-1", "identity-1", new Date(Date.now() + 1_000));
+    await queue.enqueue(first);
+    await queue.enqueue(settle("message-2", "identity-1", later));
+    await queue.enqueue(settle("message-3", "identity-2", new Date(Date.now() + 120_000)));
+    expect(await queue.pendingUntil("messaging.inbound:identity-1")).toEqual({
+      until: later,
+      own: false,
+    });
+    // With a job's key, the answer also says whether that job is queued.
+    expect(await queue.pendingUntil("messaging.inbound:identity-1", first.replaceKey)).toEqual({
+      until: null,
+      own: true,
+    });
+
+    // A running job is still unfinished, and due now.
+    await queue.cancel(settle("message-2", "identity-1", later).replaceKey!);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(target["messaging.inbound_settle"]).toHaveBeenCalledOnce();
+    expect(await queue.pendingUntil("messaging.inbound:identity-1")).toEqual({
+      until: new Date(Date.now()),
+      own: false,
+    });
+
+    running.resolve();
+    await queue.awaitIdle();
+    expect(await queue.pendingUntil("messaging.inbound:identity-1")).toEqual(none);
+    await queue.close();
+  });
+
+  it("holds no named queue back with a job ended in a transaction", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    await queue.start(handlers());
+    const job = messagingInboundSettleJob(
+      {
+        provider: "chat",
+        handle: "message-1",
+        identityId: "identity-1",
+        ...WHERE,
+        text: "",
+        attachments: [],
+      },
+      new Date(Date.now() + 60 * 60_000),
+    );
+    await queue.enqueue(job);
+    // Not transactional, so the job stays queued, but the message it backed up has settled.
+    await queue.cancelIn({} as JobTransaction, job.replaceKey!);
+    expect(await queue.pendingUntil("messaging.inbound:identity-1")).toEqual({
+      until: null,
+      own: false,
+    });
+    // Written again under its key, it counts again.
+    await queue.enqueue(job);
+    expect((await queue.pendingUntil("messaging.inbound:identity-1")).until).toEqual(
+      job.availableAt,
+    );
+    await queue.close();
+  });
+
+  it("makes the followers at the head of a named queue due now, in their order", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const hour = 60 * 60_000;
+    const settle = (handle: string, dueIn: number, follower: boolean) =>
+      messagingInboundSettleJob(
+        {
+          provider: "chat",
+          handle,
+          identityId: "identity-1",
+          spaceId: "space-1",
+          botId: "bot-1",
+          receivedAt: 0,
+          text: "",
+          attachments: [],
+          ...(follower ? { follower: true } : {}),
+        },
+        new Date(Date.now() + dueIn),
+      );
+    const settling = settle("settling", hour, false);
+    await queue.enqueue(settling);
+    await queue.enqueue(settle("first", hour + 1, true));
+    await queue.enqueue(settle("second", hour + 2, true));
+    await queue.enqueue(settle("downloading", 2 * hour, false));
+    await queue.enqueue(settle("behind", 2 * hour + 1, true));
+
+    await queue.releaseFollowersIn(
+      { $executeRawUnsafe: vi.fn() },
+      "messaging.inbound:identity-1",
+      settling.replaceKey,
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    const settled = () =>
+      vi
+        .mocked(target["messaging.inbound_settle"])
+        .mock.calls.map(([payload]) => (payload as { handle: string }).handle);
+    expect(settled()).toEqual(["first", "second"]);
+    // The one still downloading elsewhere holds the follower behind it.
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(settled()).toEqual(["first", "second", "settling"]);
+    await queue.close();
+  });
+
+  it("releases the followers from inside the running job they waited for", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    const settle = (handle: string, dueIn: number, follower: boolean) =>
+      messagingInboundSettleJob(
+        {
+          provider: "chat",
+          handle,
+          identityId: "identity-1",
+          spaceId: "space-1",
+          botId: "bot-1",
+          receivedAt: 0,
+          text: "",
+          attachments: [],
+          ...(follower ? { follower: true } : {}),
+        },
+        new Date(Date.now() + dueIn),
+      );
+    const settling = settle("settling", 1_000, false);
+    target["messaging.inbound_settle"] = vi.fn(async ({ handle }) => {
+      if (handle === "settling") {
+        await queue.releaseFollowersIn(
+          { $executeRawUnsafe: vi.fn() },
+          "messaging.inbound:identity-1",
+          settling.replaceKey,
+        );
+      }
+    });
+    await queue.start(target);
+    await queue.enqueue(settling);
+    await queue.enqueue(settle("behind", 60 * 60_000, true));
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(
+      vi
+        .mocked(target["messaging.inbound_settle"])
+        .mock.calls.map(([payload]) => (payload as { handle: string }).handle),
+    ).toEqual(["settling", "behind"]);
+    await queue.close();
+  });
+
+  it("keeps a replaced job's place when named jobs share a deadline", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 10);
+    for (const id of ["first", "second", "first"]) {
+      await queue.enqueue({ ...messagingSendJob(id, due), queueName: "outbound" });
+    }
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vi.mocked(target["messaging.send"]).mock.calls.map(([job]) => job.outboundId)).toEqual([
+      "first",
+      "second",
+    ]);
     await queue.close();
   });
 
@@ -156,6 +419,28 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("replaces concurrent jobs atomically and cancels the entire pending key", async () => {
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const enqueue = (replaceKey: string, computerId: string) =>
+      queue.enqueue({ name: "computer.sleep", payload: { computerId }, replaceKey });
+    await Promise.all([
+      enqueue("keep", "old"),
+      enqueue("keep", "new"),
+      enqueue("cancel", "first"),
+      enqueue("cancel", "second"),
+    ]);
+    await queue.cancel("cancel");
+    await queue.awaitIdle();
+    expect(target["computer.sleep"]).toHaveBeenCalledExactlyOnceWith(
+      { computerId: "new" },
+      undefined,
+      LAST_ATTEMPT,
+    );
+    await queue.close();
+  });
+
   it("keeps a transaction's jobs through a cancel its transaction may roll back", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
@@ -207,6 +492,55 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("repairs a running occurrence only once its lock is stale", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const pending = deferred();
+    const wake = vi.fn(() => pending.promise);
+    await queue.start({ ...handlers(), "routine.wakeup": wake });
+    const job = routineWakeupJob("running", new Date());
+    try {
+      await queue.enqueue(job);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      const repair = () =>
+        queue.enqueue({
+          ...job,
+          keepExisting: true,
+          replaceLockedBefore: new Date(Date.now() - 1000),
+        });
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1000);
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledTimes(2);
+    } finally {
+      pending.resolve();
+      await queue.close();
+    }
+  });
+
+  it("runs the repaired routine at its new time even when a later timer exists", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 1000);
+    await queue.enqueue(routineWakeupJob("edited", new Date(Date.now() + 5000)));
+    await queue.enqueue({ ...routineWakeupJob("edited", due), keepExisting: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledWith(
+      { routineId: "edited", scheduledFor: due.toISOString() },
+      undefined,
+      LAST_ATTEMPT,
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
+    await queue.close();
+  });
+
   it("keeps attempts and run_at when the keyed job is still in backoff", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
@@ -242,6 +576,21 @@ describe("InMemoryJobQueue", () => {
       undefined,
       LAST_ATTEMPT,
     );
+    await queue.close();
+  });
+
+  it("keeps exhausted jobs out of named queue order and dispatch until replaced", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const job = { ...messagingSendJob("spent", new Date()), queueName: "outbound", maxAttempts: 1 };
+    await queue.enqueue(job);
+    queue.recordFailedAttempt(messagingSendJobKey("spent"));
+    const ahead = await queue.pendingUntil("outbound");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ahead.until).toBeNull();
+    expect(target["messaging.send"]).not.toHaveBeenCalled();
     await queue.close();
   });
 
@@ -379,50 +728,28 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
-  it("rejects a keyed enqueue that resumes after close", async () => {
-    const queue = new InMemoryJobQueue();
-    let releaseCancel: Deferred | undefined;
-    const cancelling = deferred();
-    vi.spyOn(queue, "cancel").mockImplementationOnce(async () => {
-      cancelling.resolve();
-      releaseCancel = deferred();
-      await releaseCancel.promise;
-    });
-
-    const enqueue = queue.enqueue({
-      name: "computer.sleep",
-      payload: { computerId: "computer-1" },
-      replaceKey: "computer:computer-1",
-    });
-    await cancelling.promise;
-    await queue.close();
-    releaseCancel?.resolve();
-
-    await expect(enqueue).rejects.toThrow("Background job publisher is closed");
-  });
-
-  it("rejects a keyed enqueue that resumes after stop", async () => {
-    const queue = new InMemoryJobQueue();
-    await queue.start(handlers());
-    let releaseCancel: Deferred | undefined;
-    const cancelling = deferred();
-    vi.spyOn(queue, "cancel").mockImplementationOnce(async () => {
-      cancelling.resolve();
-      releaseCancel = deferred();
-      await releaseCancel.promise;
-    });
-
-    const enqueue = queue.enqueue({
-      name: "computer.sleep",
-      payload: { computerId: "computer-1" },
-      replaceKey: "computer:computer-1",
-    });
-    await cancelling.promise;
-    await queue.stop();
-    releaseCancel?.resolve();
-
-    await expect(enqueue).rejects.toThrow("Background job publisher is stopped");
-  });
+  it.each(["stop", "close"] as const)(
+    "drains a keyed enqueue started just before %s",
+    async (action) => {
+      const queue = new InMemoryJobQueue();
+      const target = handlers();
+      await queue.start(target);
+      const job = {
+        name: "computer.sleep",
+        payload: { computerId: "first" },
+        replaceKey: "sleep",
+      } as const;
+      const first = queue.enqueue(job);
+      const last = queue.enqueue({ ...job, payload: { computerId: "last" } });
+      await Promise.all([first, last, queue[action]()]);
+      expect(target["computer.sleep"]).toHaveBeenCalledExactlyOnceWith(
+        { computerId: "last" },
+        undefined,
+        LAST_ATTEMPT,
+      );
+      await expect(queue.enqueue(job)).rejects.toThrow(action === "stop" ? "stopped" : "closed");
+    },
+  );
 
   it("drains an accepted immediate timer during close", async () => {
     const queue = new InMemoryJobQueue();
@@ -507,7 +834,8 @@ describe("createDeadJobPruner", () => {
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const query = vi
       .fn()
-      // Each pass first looks for abandoned last attempts; none here.
+      // No abandoned seat updates or last attempts.
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
         rows: [
@@ -527,10 +855,15 @@ describe("createDeadJobPruner", () => {
     await prune();
     await prune();
 
-    // The second pass, within the hour, only looks for abandoned last attempts.
-    expect(query).toHaveBeenCalledTimes(4);
-    const [sql, params] = query.mock.calls[1]!;
-    expect(params).toEqual([DEAD_JOB_RETENTION_DAYS, 1_000]);
+    // The second pass, within the hour, only looks for abandoned jobs.
+    expect(query).toHaveBeenCalledTimes(6);
+    const [sql, params] = query.mock.calls[2]!;
+    expect(params).toEqual([
+      DEAD_JOB_RETENTION_DAYS,
+      1_000,
+      "billing.sync-seats",
+      "billing.sync-seats:",
+    ]);
     // Only exhausted, unlocked rows, rechecked by the delete itself, and never retry notices.
     expect(sql).toContain("dead.attempts >= dead.max_attempts and dead.locked_at is null");
     expect(sql).toContain("jobs.attempts >= jobs.max_attempts and jobs.locked_at is null");
@@ -545,7 +878,7 @@ describe("createDeadJobPruner", () => {
 
     now += 60 * 60 * 1000;
     await prune();
-    expect(query).toHaveBeenCalledTimes(6);
+    expect(query).toHaveBeenCalledTimes(9);
     expect(sink.events.filter((event) => event.message === "jobs.dead_pruned")).toHaveLength(1);
   });
 });
@@ -558,8 +891,8 @@ describe("createDeadJobPruner when the abandoned-attempt scan fails", () => {
       .mockRejectedValueOnce(new Error("connection reset"))
       .mockResolvedValue({ rows: [] });
     await createDeadJobPruner({ query } as never)();
-    expect(query).toHaveBeenCalledTimes(2);
-    expect(String(query.mock.calls[1]![0])).toContain("delete from graphile_worker._private_jobs");
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(String(query.mock.calls[2]![0])).toContain("delete from graphile_worker._private_jobs");
   });
 });
 

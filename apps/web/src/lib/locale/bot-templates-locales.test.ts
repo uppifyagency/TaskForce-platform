@@ -56,7 +56,7 @@ describe("bot template translations", () => {
   it("translates the server's English for every template but the roles", () => {
     const ids = new Set(catalog("en").map((entry) => entry.id));
     const missing = BOT_TEMPLATES.filter((item) => !parseRoleId(item.id)).flatMap((template) =>
-      [template.name, template.summary, template.sample].filter((text) => !ids.has(text)),
+      [template.name, template.summary, template.sample ?? ""].filter((text) => !ids.has(text)),
     );
     expect(missing).toEqual([]);
   });

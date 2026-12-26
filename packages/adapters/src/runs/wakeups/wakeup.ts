@@ -1,31 +1,39 @@
+import { EventEmitter } from "node:events";
 import type {
   BackgroundJob,
-  BackgroundJobAttempt,
   BackgroundJobExecution,
   BackgroundJobHandlers,
   BackgroundJobName,
   JobPublisher,
+  JobQueueOrder,
   JobTransaction,
   JobWorkerHost,
+  OnJobScheduled,
+  QueuedAhead,
 } from "@rakazo/adapter-kit";
-import { dispatchBackgroundJob, RetryJobLaterError } from "@rakazo/adapter-kit";
+import { jobDeferral, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
-import { databaseCapacityBackoffMs, databaseOutage, runAsSystem } from "@rakazo/db";
+import { databaseCapacityBackoffMs, databaseOutage } from "@rakazo/db";
 import { getLogger, runCorrelatedJob, unwrapJobPayload, wrapJobPayload } from "@rakazo/logging";
-import type { JobHelpers, Runner, WorkerUtils } from "graphile-worker";
-import { consoleLogFactory, Logger, makeWorkerUtils, run } from "graphile-worker";
+import type { JobHelpers, Runner, WorkerEvents, WorkerUtils } from "graphile-worker";
+import { Logger, makeWorkerUtils, run } from "graphile-worker";
 import type { Pool } from "pg";
 import { recordConnectionCleanupAttemptsExhausted } from "../../integrations/connection-cleanup.js";
 import { recordHistoryCompactAttemptsExhausted } from "../../runtime/context/history-compaction.js";
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
+import { dispatchJob } from "./in-memory-job-queue.js";
 import { INTERACTIVE_RUN_TASK, recordJobGaveUp } from "./job-give-up.js";
+import { startJobWorkerLease } from "./job-worker-leases.js";
+import { LOCK_QUEUE_SQL, PENDING_UNTIL_SQL, RELEASE_FOLLOWERS_SQL } from "./named-queue-order.js";
 
+export { InMemoryJobQueue } from "./in-memory-job-queue.js";
 export {
   ABANDONED_LAST_ATTEMPT_ERROR,
   ABANDONED_LAST_ATTEMPT_MS,
   createDeadJobPruner,
   DEAD_JOB_RETENTION_DAYS,
 } from "./job-give-up.js";
+export { createAbandonedWorkerSweeper } from "./job-worker-leases.js";
 
 type RunLookup = Pick<PrismaClient, "run">;
 type Workload = "interactive" | "background" | "maintenance";
@@ -34,16 +42,9 @@ async function isInteractiveRun(prisma: RunLookup, runId: string): Promise<boole
   const run = await prisma.run.findUnique({ where: { id: runId }, select: { trigger: true } });
   return Boolean(
     run &&
-      [
-        "user",
-        "follow_up",
-        "reaction",
-        "call_end",
-        "messaging",
-        "created",
-        "skill",
-        "resume",
-      ].includes(run.trigger),
+      ["user", "follow_up", "reaction", "messaging", "created", "skill", "resume"].includes(
+        run.trigger,
+      ),
   );
 }
 
@@ -51,7 +52,7 @@ async function isInteractiveRun(prisma: RunLookup, runId: string): Promise<boole
 // pool per graphile-worker component: three independent pools per worker process
 // (Prisma + publisher + runner) triples the connection footprint against Postgres'
 // max_connections for no benefit, since they never need isolation from each other.
-export class GraphileJobPublisher implements JobPublisher {
+export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   private utils: Promise<WorkerUtils> | undefined;
   private closed = false;
 
@@ -60,7 +61,7 @@ export class GraphileJobPublisher implements JobPublisher {
     private readonly prisma?: RunLookup,
   ) {}
 
-  async enqueue(job: BackgroundJob): Promise<void> {
+  async enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void> {
     const utils = await this.getUtils();
     // replace resets attempts and run_at. unsafe_dedupe leaves both, so an
     // exhausted row would stay queued forever. Dedupe only while attempts remain,
@@ -73,13 +74,31 @@ export class GraphileJobPublisher implements JobPublisher {
       (await isInteractiveRun(this.prisma, job.payload.runId))
         ? INTERACTIVE_RUN_TASK
         : job.name;
-    await utils.addJob(task, wrapJobPayload(job.payload), {
+    const scheduled = await utils.addJob(task, wrapJobPayload(job.payload), {
       runAt: job.availableAt,
       jobKey: job.replaceKey,
       maxAttempts: job.maxAttempts,
       ...(job.queueName ? { queueName: job.queueName } : {}),
       ...(jobKeyMode ? { jobKeyMode } : {}),
     });
+    if (onScheduled && job.replaceKey && !job.keepExisting) {
+      // Graphile can reuse an id on replacement. Match the revision as well.
+      onScheduled(async (at) => {
+        const result = await utils.withPgClient((client) =>
+          client.query(
+            `update graphile_worker._private_jobs set run_at = $1
+             where id = $2 and revision = $3 and key = $4 and run_at > $1
+               and locked_at is null and attempts = 0`,
+            [at, scheduled.id, scheduled.revision, job.replaceKey],
+          ),
+        );
+        getLogger().info("job.advance", {
+          job: job.name,
+          advanced: result.rowCount === 1,
+          requestedMs: job.availableAt && job.availableAt.getTime() - at.getTime(),
+        });
+      });
+    }
     if (
       task === INTERACTIVE_RUN_TASK &&
       jobKeyMode === "unsafe_dedupe" &&
@@ -110,6 +129,27 @@ export class GraphileJobPublisher implements JobPublisher {
    */
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
     if (job.name === "run.continue") throw new Error("Runs are not started inside a transaction");
+    if (job.name === "routine.wakeup" && job.keepExisting) {
+      // The reconciler holds the routine lock. Preserve a live attempt or backoff only
+      // when the queued payload still names the occurrence being repaired. A pause holds
+      // a wake without spending an attempt. Restore its due time after the Space resumes.
+      await tx.$executeRawUnsafe(
+        `select graphile_worker.add_job('routine.wakeup', $1::json, run_at => $2::timestamptz, job_key => $3::text)
+         where not exists (
+           select 1 from graphile_worker._private_jobs where key = $3
+             and coalesce(payload->>'scheduledFor', payload->'payload'->>'scheduledFor') = $4
+             and ((locked_at is null and attempts < max_attempts
+                   and (attempts > 0 or run_at <= $2::timestamptz))
+               or (locked_at is not null and ($5::timestamptz is null or locked_at > $5::timestamptz)))
+         )`,
+        JSON.stringify(wrapJobPayload(job.payload)),
+        job.availableAt?.toISOString() ?? null,
+        job.replaceKey ?? null,
+        job.payload.scheduledFor,
+        job.replaceLockedBefore?.toISOString() ?? null,
+      );
+      return;
+    }
     if (job.keepExisting) throw new Error("keepExisting is not supported inside a transaction");
     await tx.$executeRawUnsafe(
       `select graphile_worker.add_job($1::text, $2::json, queue_name => $3::text,
@@ -160,15 +200,50 @@ export class GraphileJobPublisher implements JobPublisher {
     });
   }
 
+  async pendingUntil(queueName: string, exceptKey?: string): Promise<QueuedAhead> {
+    const utils = await this.getUtils();
+    return utils.withPgClient(async (client) => {
+      const found = await client.query<{ run_at: Date | null; own: boolean }>(PENDING_UNTIL_SQL, [
+        queueName,
+        exceptKey ?? null,
+      ]);
+      return { until: found.rows[0]?.run_at ?? null, own: found.rows[0]?.own ?? false };
+    });
+  }
+
+  async lockQueueIn(tx: JobTransaction, queueName: string): Promise<void> {
+    await tx.$executeRawUnsafe(LOCK_QUEUE_SQL, `job-queue-order:${queueName}`);
+  }
+
+  async releaseFollowersIn(tx: JobTransaction, queueName: string, exceptKey?: string) {
+    await this.lockQueueIn(tx, queueName);
+    await tx.$executeRawUnsafe(RELEASE_FOLLOWERS_SQL, queueName, exceptKey ?? null);
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    if (this.utils) await (await this.utils).release();
+    const pending = this.utils;
+    this.utils = undefined;
+    if (!pending) return;
+    let utils: WorkerUtils;
+    try {
+      utils = await pending;
+    } catch {
+      return;
+    }
+    await utils.release();
   }
 
   private getUtils(): Promise<WorkerUtils> {
     if (this.closed) throw new Error("Background job publisher is closed");
-    this.utils ??= makeWorkerUtils({ pgPool: this.pgPool });
+    if (!this.utils) {
+      const pending = makeWorkerUtils({ pgPool: this.pgPool }).catch((error: unknown) => {
+        if (this.utils === pending) this.utils = undefined;
+        throw error;
+      });
+      this.utils = pending;
+    }
     return this.utils;
   }
 
@@ -198,55 +273,37 @@ export class GraphileJobPublisher implements JobPublisher {
   }
 }
 
-/**
- * Job payloads carry only ids. Dispatch starts as system rather than inheriting
- * whichever request enqueued the job (the in-memory queue's timers would otherwise
- * keep its tenant); each handler then narrows to the tenant of the row it acts for
- * (see createBackgroundJobHandlers).
- */
-function dispatchJob(
-  handlers: BackgroundJobHandlers,
-  name: string,
-  payload: unknown,
-  execution?: BackgroundJobExecution,
-  attempt?: BackgroundJobAttempt,
-) {
-  return runAsSystem(`background job ${name}`, () =>
-    dispatchBackgroundJob(handlers, name, payload, execution, attempt),
-  );
-}
+export { migrateJobQueue } from "./migrate-job-queue.js";
 
 /**
- * Install or upgrade graphile-worker's schema. Runs as the migration role during
- * `pnpm db:migrate`, so the runtime role only needs grants on that schema.
- */
-export async function migrateJobQueue(connectionString: string): Promise<void> {
-  const utils = await makeWorkerUtils({ connectionString });
-  try {
-    await utils.migrate();
-  } finally {
-    await utils.release();
-  }
-}
-
-/**
- * Graphile's console logging, except that the database being unavailable goes to the process's
- * outage streak: its own polling would otherwise log every poll interval until it is back. A
- * failed task's error came from the job, so only its database errors count, not its sockets.
+ * Graphile's own log lines as events of the process's logger, so they are one structured line each
+ * like the rest: its console logging prints plain text followed by the whole job, payload included.
+ * The database being unavailable goes to the process's outage streak instead: its own polling
+ * would otherwise log every poll interval until it is back. A failed task's error came from the
+ * job, so only its database errors count, not its sockets.
  */
 export function jobQueueLogger(outage: DatabaseOutage): Logger {
-  return new Logger((scope) => {
-    const log = consoleLogFactory(scope);
-    return (level, message, meta) => {
-      const error = (meta as { error?: unknown } | undefined)?.error ?? new Error(message);
-      const fromDatabaseConnection = !(meta as { failure?: unknown } | undefined)?.failure;
-      if (
-        (level === "error" || level === "warning") &&
-        outage.failed(error, "job queue", { fromDatabaseConnection })
-      )
-        return;
-      log(level, message, meta);
+  return new Logger((scope) => (level, message, meta) => {
+    const failure = (meta as { error?: unknown } | undefined)?.error;
+    // A held job did not run; its job.completed line says it is held.
+    if (failure instanceof RetryJobLaterError && failure.held) return;
+    const fromDatabaseConnection = !(meta as { failure?: unknown } | undefined)?.failure;
+    if (
+      (level === "error" || level === "warning") &&
+      outage.failed(failure ?? new Error(message), "job queue", { fromDatabaseConnection })
+    )
+      return;
+    // As with its console logging, the queue's debug lines are for debugging the queue itself.
+    if (level === "debug" && !process.env.GRAPHILE_LOGGER_DEBUG) return;
+    const bindings = {
+      "queue.message": message,
+      ...(scope.workerId ? { "queue.worker_id": scope.workerId } : {}),
+      ...(scope.taskIdentifier ? { "queue.task": scope.taskIdentifier } : {}),
+      ...(scope.jobId ? { "queue.job_id": scope.jobId } : {}),
+      // Serialized like any logged failure, whatever the level it came at.
+      ...(failure === undefined ? {} : { error: failure }),
     };
+    getLogger()[level === "warning" ? "warn" : level]("job_queue.log", bindings);
   });
 }
 
@@ -288,11 +345,23 @@ export const JOB_DRAIN_TIMEOUT_MS = 45 * 60_000;
  */
 const IDLE_JOB_STOP_TIMEOUT_MS = 10_000;
 
+// Graphile 0.18 checks out its LISTEN client with a callback, including on reconnect.
+// Queue operations use connect() or query(). Keep both on the runtime login, even
+// when the session endpoint has a listener-only login.
+function graphilePool(pool: Pool, listener: Pool): Pool {
+  const split: Pool = Object.create(pool);
+  split.query = pool.query.bind(pool);
+  split.connect = ((callback?: Parameters<Pool["connect"]>[0]) =>
+    callback ? listener.connect(callback) : pool.connect()) as Pool["connect"];
+  return split;
+}
+
 export class GraphileJobWorkerHost implements JobWorkerHost {
   private runner: Runner | undefined;
-  private handlers: BackgroundJobHandlers | undefined;
+  private handlers: Partial<BackgroundJobHandlers> | undefined;
   private stopping = false;
   private superviseTask: Promise<void> | undefined;
+  private downSince: number | undefined;
   private wakeSleep: (() => void) | undefined;
   private readonly executions = new RunExecutionHost();
   private readonly running = new Set<{ name: BackgroundJobName }>();
@@ -304,6 +373,9 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
   constructor(
     private readonly pgPool: Pool,
     private readonly options: {
+      listenerPool?: Pool;
+      /** Keep the API serving through database outages and isolate fatal runner failures. */
+      embedded?: boolean;
       concurrency?: number;
       pollInterval?: number;
       /** Fetch due jobs in batches so idle slots share one poll instead of each polling. */
@@ -316,7 +388,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       drainTimeoutMs?: number;
       /** Test seam for the idle stop bound. */
       idleStopTimeoutMs?: number;
-      /** Test seam for the process's database outage streak. */
+      /** An embedded queue can track its own connection failures. */
       outage?: DatabaseOutage;
     } = {},
   ) {}
@@ -325,13 +397,26 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     return this.options.outage ?? databaseOutage;
   }
 
-  async start(handlers: BackgroundJobHandlers): Promise<void> {
+  jobsDownSince(): number | undefined {
+    return this.downSince;
+  }
+
+  async start(handlers: Partial<BackgroundJobHandlers>): Promise<void> {
     if (this.runner || this.superviseTask) return;
     this.stopping = false;
     this.executions.start();
     this.abandoned = abandonment();
     this.handlers = handlers;
-    await this.launchRunner();
+    try {
+      await this.launchRunner();
+    } catch (error) {
+      if (
+        !this.options.embedded ||
+        !this.outage.failed(error, "job queue", { fromDatabaseConnection: true })
+      )
+        throw error;
+      this.downSince = Date.now();
+    }
     // run() resolves once the runner is up; runner.promise can still reject later
     // (e.g. Postgres 53300). Observe it so a dead runner cannot leave the worker
     // process idle forever while unhandledRejection swallows that same error.
@@ -412,6 +497,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       this.runner = undefined;
       this.superviseTask = undefined;
       this.handlers = undefined;
+      this.downSince = undefined;
     }
     if (ranWork) getLogger().info("jobs.drained", { "jobs.drain_ms": Date.now() - started });
   }
@@ -454,6 +540,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
                 payload: unpacked.payload,
                 correlation: unpacked.correlation,
                 run: () => dispatchJob(handlers, name, unpacked.payload, execution, attempt),
+                deferral: jobDeferral,
               });
             const job = { name };
             this.running.add(job);
@@ -471,9 +558,10 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
                 await helpers.withPgClient((client) =>
                   client.query(
                     `update graphile_worker._private_jobs
-                     set run_at = greatest(run_at, now() + $2::int * interval '1 millisecond')
+                     set run_at = greatest(run_at, now() + $2::int * interval '1 millisecond'),
+                         attempts = case when $3::boolean then greatest(attempts - 1, 0) else attempts end
                      where id = $1::bigint`,
-                    [helpers.job.id, Math.ceil(error.delayMs)],
+                    [helpers.job.id, Math.ceil(error.delayMs), error.held],
                   ),
                 );
               throw error;
@@ -484,15 +572,27 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
           },
         ]),
     );
-    if (!this.options.workload) taskList[INTERACTIVE_RUN_TASK] = taskList["run.continue"]!;
+    if (!this.options.workload && taskList["run.continue"])
+      taskList[INTERACTIVE_RUN_TASK] = taskList["run.continue"];
+    // Graphile names the worker pool that holds its jobs and named queues only after starting
+    // it; the lease row records that name while the pool runs so a dead worker can be found.
+    const events = new EventEmitter();
+    let workerPoolId: string | undefined;
+    events.on("pool:create", ({ workerPool }: { workerPool: { id: string } }) => {
+      workerPoolId = workerPool.id;
+    });
     const runner = await run({
-      pgPool: this.pgPool,
+      pgPool: this.options.listenerPool
+        ? graphilePool(this.pgPool, this.options.listenerPool)
+        : this.pgPool,
+      noPreparedStatements: Boolean(this.options.listenerPool),
       concurrency: this.options.concurrency ?? 4,
       pollInterval: this.options.pollInterval ?? 500,
       // Graphile kills the process by re-raising SIGTERM once its own jobs stop, before the
       // host's shutdown has handed back the runs it executes outside Graphile.
       noHandleSignals: true,
       logger: jobQueueLogger(this.outage),
+      events: events as WorkerEvents,
       taskList,
       preset: {
         worker: {
@@ -506,6 +606,15 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
         },
       },
     });
+    const lease = workerPoolId
+      ? startJobWorkerLease(this.pgPool, workerPoolId, { outage: this.outage })
+      : undefined;
+    if (lease) {
+      // Graphile itself unlocks the pool's jobs and named queues once its runner settles. The
+      // lease row is only for the case it never settles, where the reconciler frees them.
+      const release = () => void lease.release();
+      runner.promise.then(release, release);
+    }
     runner.events.on("job:failed", ({ job, error }) => {
       recordJobGaveUp(job, error);
       recordHistoryCompactAttemptsExhausted(job, error);
@@ -516,6 +625,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       return;
     }
     this.runner = runner;
+    this.downSince = undefined;
   }
 
   /** A plain timer by default, so fake timers in tests control it. */
@@ -540,32 +650,29 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
   }
 
   private async supervise(): Promise<void> {
-    for (;;) {
-      const runner = this.runner;
-      if (!runner || this.stopping) return;
+    let attempt = 0;
+    while (!this.stopping) {
       try {
-        await runner.promise;
+        if (!this.runner) {
+          await this.delay(databaseCapacityBackoffMs(attempt++));
+          if (this.stopping) return;
+          await this.launchRunner();
+          if (this.stopping || !this.runner) return;
+          this.outage.succeeded();
+          attempt = 0;
+        }
+        await this.runner.promise;
+        // Graphile stopped by itself, as after a breaking migration notice: nothing claims jobs.
+        if (!this.stopping) this.downSince ??= Date.now();
         return;
       } catch (error) {
         if (this.stopping) return;
-        if (this.runner === runner) this.runner = undefined;
-        // Read-only, unreachable or saturated: relaunch with backoff once it is back.
-        if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) throw error;
-        // Back off after every lifecycle 53300 (runner death or failed relaunch),
-        // not only when launchRunner rejects — otherwise a runner that starts then
-        // dies again under saturation reconnects with no delay.
-        for (let attempt = 0; ; attempt += 1) {
-          if (this.stopping) return;
-          await this.delay(databaseCapacityBackoffMs(attempt));
-          if (this.stopping) return;
-          try {
-            await this.launchRunner();
-            if (this.stopping || !this.runner) return;
-            break;
-          } catch (startError) {
-            if (!this.outage.failed(startError, "job queue", { fromDatabaseConnection: true }))
-              throw startError;
-          }
+        this.downSince ??= Date.now();
+        this.runner = undefined;
+        if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) {
+          if (!this.options.embedded) throw error;
+          getLogger().error("job_queue.runner_stopped", error);
+          return;
         }
       }
     }
@@ -621,6 +728,10 @@ export function createReservedGraphileJobWorkerHost(
       }
     },
     stop,
+    jobsDownSince() {
+      const down = hosts.map((host) => host.jobsDownSince()).filter((since) => since !== undefined);
+      return down.length ? Math.min(...down) : undefined;
+    },
   };
 }
 
@@ -675,247 +786,4 @@ export function createRoutineRetryNoticeReconciler(
     // Wrap after the final page; failed rows stay durable and will be revisited.
     cursor = rows.length === batchSize ? rows[rows.length - 1]!.id : "0";
   };
-}
-
-const LAST_ATTEMPT = { number: 1, max: 1 } as const;
-
-/** Graphile's default when a job sets no cap. */
-const DEFAULT_JOB_MAX_ATTEMPTS = 25;
-
-interface QueuedJob {
-  name: BackgroundJob["name"];
-  payload: unknown;
-  availableAt?: Date;
-  replaceKey?: string;
-  attempts: number;
-  maxAttempts: number;
-}
-
-function toQueuedJob(job: BackgroundJob): QueuedJob {
-  return {
-    name: job.name,
-    payload: wrapJobPayload(job.payload),
-    availableAt: job.availableAt,
-    replaceKey: job.replaceKey,
-    attempts: 0,
-    maxAttempts: job.maxAttempts ?? DEFAULT_JOB_MAX_ATTEMPTS,
-  };
-}
-
-export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
-  private handlers: BackgroundJobHandlers | undefined;
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
-  private readonly scheduled = new Map<ReturnType<typeof setTimeout>, QueuedJob>();
-  private readonly keyed = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly active = new Set<Promise<void>>();
-  private readonly failures = new Map<BackgroundJob["name"], number>();
-  private readonly closingJobs: QueuedJob[] = [];
-  private draining: Promise<void> | undefined;
-  private closed = false;
-  private stopped = false;
-  private closing = false;
-  private acceptingClosingJobs = false;
-  private closeRequested = false;
-
-  async enqueue(job: BackgroundJob): Promise<void> {
-    const stored = toQueuedJob(job);
-    if (this.closed) throw new Error("Background job publisher is closed");
-    if (this.stopped) throw new Error("Background job publisher is stopped");
-    // Keep a keyed job only while attempts remain. An exhausted row stays
-    // queued in Graphile and would never run again under unsafe_dedupe.
-    const existing = this.existingJob(stored.replaceKey);
-    if (job.keepExisting && existing && existing.attempts < existing.maxAttempts) {
-      return;
-    }
-    if (this.closing) {
-      this.enqueueWhileClosing(stored);
-      return;
-    }
-    if (stored.replaceKey) {
-      await this.cancel(stored.replaceKey);
-      if (this.closed) throw new Error("Background job publisher is closed");
-      if (this.stopped) throw new Error("Background job publisher is stopped");
-      if (this.closing) {
-        this.enqueueWhileClosing(stored);
-        return;
-      }
-    }
-    const delay = stored.availableAt ? Math.max(0, stored.availableAt.getTime() - Date.now()) : 0;
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      this.scheduled.delete(timer);
-      if (stored.replaceKey && this.keyed.get(stored.replaceKey) === timer) {
-        this.keyed.delete(stored.replaceKey);
-      }
-      const handlers = this.handlers;
-      if (!handlers) return;
-      void this.dispatch(handlers, stored);
-    }, delay);
-    this.timers.add(timer);
-    this.scheduled.set(timer, stored);
-    if (stored.replaceKey) this.keyed.set(stored.replaceKey, timer);
-  }
-
-  /** Not transactional: a job whose transaction rolls back still runs, and finds nothing to do. */
-  async enqueueIn(_tx: JobTransaction, job: BackgroundJob): Promise<void> {
-    await this.enqueue(job);
-  }
-
-  async enqueueManyIn(_tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
-    for (const job of jobs) await this.enqueue(job);
-  }
-
-  /**
-   * Not transactional either, so the job stays: it runs when due and finds nothing to do, and a
-   * transaction that rolls back never loses the backup it still needs.
-   */
-  async cancelIn(_tx: JobTransaction, _replaceKey: string): Promise<void> {}
-
-  async cancel(replaceKey: string): Promise<void> {
-    const closing = this.closingJobs.findIndex((job) => job.replaceKey === replaceKey);
-    if (closing >= 0) this.closingJobs.splice(closing, 1);
-    const timer = this.keyed.get(replaceKey);
-    if (!timer) return;
-    clearTimeout(timer);
-    this.keyed.delete(replaceKey);
-    this.timers.delete(timer);
-    this.scheduled.delete(timer);
-  }
-
-  /** Attempts and schedule for a keyed job that is still queued. */
-  keyedJob(
-    replaceKey: string,
-  ): { attempts: number; maxAttempts: number; availableAt?: Date } | undefined {
-    const job = this.existingJob(replaceKey);
-    if (!job) return undefined;
-    return {
-      attempts: job.attempts,
-      maxAttempts: job.maxAttempts,
-      availableAt: job.availableAt ? new Date(job.availableAt.getTime()) : undefined,
-    };
-  }
-
-  /** Count one failed attempt on a keyed job that is still queued. */
-  recordFailedAttempt(replaceKey: string): void {
-    const job = this.existingJob(replaceKey);
-    if (!job) throw new Error("No keyed background job");
-    job.attempts += 1;
-  }
-
-  private existingJob(replaceKey: string | undefined): QueuedJob | undefined {
-    if (!replaceKey) return undefined;
-    const timer = this.keyed.get(replaceKey);
-    const scheduled = timer ? this.scheduled.get(timer) : undefined;
-    if (scheduled) return scheduled;
-    return this.closingJobs.find((queued) => queued.replaceKey === replaceKey);
-  }
-
-  async start(handlers: BackgroundJobHandlers): Promise<void> {
-    this.handlers = handlers;
-    this.stopped = false;
-  }
-
-  async stop(): Promise<void> {
-    await this.drain();
-  }
-
-  /** Wait for due work and its immediate descendants without closing the queue. */
-  async awaitIdle(): Promise<void> {
-    for (;;) {
-      const handlers = this.handlers;
-      if (!handlers) return;
-      for (const [timer, job] of this.scheduled) {
-        if (job.availableAt && job.availableAt.getTime() > Date.now()) continue;
-        clearTimeout(timer);
-        this.timers.delete(timer);
-        this.scheduled.delete(timer);
-        if (job.replaceKey && this.keyed.get(job.replaceKey) === timer) {
-          this.keyed.delete(job.replaceKey);
-        }
-        void this.dispatch(handlers, job);
-      }
-      if (this.active.size === 0) return;
-      await Promise.all([...this.active]);
-    }
-  }
-
-  /** Payloads and error text remain private; verification can inspect failed job kinds. */
-  failureCounts(): Array<{ name: BackgroundJob["name"]; count: number }> {
-    return [...this.failures].map(([name, count]) => ({ name, count }));
-  }
-
-  private dispatch(handlers: BackgroundJobHandlers, job: QueuedJob): Promise<void> {
-    const unpacked = unwrapJobPayload(job.payload);
-    const active = runCorrelatedJob({
-      name: job.name,
-      payload: unpacked.payload,
-      correlation: unpacked.correlation,
-      // Nothing here retries a failed job, so every try is the last one.
-      run: () => dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT),
-    }).catch(() => {
-      this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
-    });
-    this.active.add(active);
-    void active.finally(() => this.active.delete(active));
-    return active;
-  }
-
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closeRequested = true;
-    await this.drain();
-  }
-
-  private enqueueWhileClosing(job: QueuedJob): void {
-    if (job.replaceKey) {
-      const existing = this.closingJobs.findIndex((queued) => queued.replaceKey === job.replaceKey);
-      if (existing >= 0) this.closingJobs.splice(existing, 1);
-    }
-    if (job.availableAt && job.availableAt.getTime() > Date.now()) {
-      // Delayed in-memory jobs are intentionally discarded on shutdown; durable
-      // schedulers reconcile them after restart. Never run them early.
-      return;
-    }
-    if (!this.acceptingClosingJobs) throw new Error("Background job publisher is closing");
-    this.closingJobs.push(job);
-  }
-
-  private async drain(): Promise<void> {
-    if (this.draining) return this.draining;
-    const draining = this.performDrain();
-    this.draining = draining;
-    try {
-      await draining;
-    } finally {
-      if (this.draining === draining) this.draining = undefined;
-    }
-  }
-
-  private async performDrain(): Promise<void> {
-    this.closing = true;
-    this.acceptingClosingJobs = true;
-    for (const timer of this.timers) {
-      clearTimeout(timer);
-      const job = this.scheduled.get(timer);
-      if (job) this.enqueueWhileClosing(job);
-    }
-    this.timers.clear();
-    this.scheduled.clear();
-    this.keyed.clear();
-    await Promise.all(this.active);
-    this.acceptingClosingJobs = false;
-    const handlers = this.handlers;
-    const closingJobs = this.closingJobs.splice(0);
-    if (!handlers && closingJobs.length > 0) {
-      throw new Error("Background job publisher is closing");
-    }
-    if (handlers) {
-      for (const job of closingJobs) void this.dispatch(handlers, job);
-    }
-    await Promise.all(this.active);
-    this.handlers = undefined;
-    this.closed = this.closeRequested;
-    this.stopped = !this.closeRequested;
-    this.closing = false;
-  }
 }

@@ -826,13 +826,13 @@ async function readReport(file: string): Promise<WebChatReport> {
 
 function formatValue(value: number | undefined, unit: string) {
   if (value === undefined) return "n/a";
-  return unit === "count" ? String(Math.round(value)) : `${roundMetric(value, 1)} ${unit}`;
+  return unit === "count" ? String(Math.round(value)) : `${roundMetric(value)} ${unit}`;
 }
 
 /**
  * The nightly scorecard's lines, held against the medians of the largest thread size: input work
  * fits in one frame, returning to a loaded chat feels instant, opening one waits on its read (and,
- * in another space, the crossfade), and startup, idle and memory leave headroom over a CI runner's
+ * in another space, a new shell), and startup, idle and memory leave headroom over a CI runner's
  * spread.
  */
 const BUDGETS: ReadonlyArray<{ key: MetricKey; budget: number }> = [

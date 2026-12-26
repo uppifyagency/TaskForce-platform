@@ -6,6 +6,7 @@ import { appConnectCard, matchConnectedAppCatalog } from "@rakazo/core";
 import type { RoleDefinition } from "@rakazo/core/company";
 import {
   APP_CAPABILITY_SLUGS,
+  COMPANY_PROFILE_PATH,
   chiefInstructions,
   findRole,
   parseRoleId,
@@ -14,14 +15,25 @@ import {
 } from "@rakazo/core/company";
 import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
-import { COMPANY_PROFILE_PATH, companyProfileDocument } from "./company-team.prompt.js";
+import { companyProfileDocument } from "./company-team.prompt.js";
 
 /** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
 const CHIEF_SPAWN_KEY = "onboarding:first";
 const CHIEF_NAME = "Chief";
 
+const SPECIALIST_SPAWN_KEY_PREFIX = "company";
+
 const specialistSpawnKey = (onboardingId: string, memberId: string) =>
-  `company:${onboardingId}:${memberId}`;
+  `${SPECIALIST_SPAWN_KEY_PREFIX}:${onboardingId}:${memberId}`;
+
+export function specialistOfSpawnKey(
+  spawnKey: string,
+): { onboardingId: string; memberId: string } | undefined {
+  const [prefix, onboardingId, memberId, ...rest] = spawnKey.split(":");
+  return prefix === SPECIALIST_SPAWN_KEY_PREFIX && onboardingId && memberId && rest.length === 0
+    ? { onboardingId, memberId }
+    : undefined;
+}
 
 export interface MaterializeDeps {
   prisma: PrismaClient;

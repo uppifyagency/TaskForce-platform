@@ -6,6 +6,7 @@ export const noneComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
     inPlaceUpdate: false,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -13,6 +14,7 @@ export const noneComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: false,
     sandboxed: false,
+    unavailable: true,
   },
   async create() {
     return new NoneSandboxProvider();

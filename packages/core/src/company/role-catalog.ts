@@ -1,3 +1,4 @@
+import { featuredConnectorProvidersMatch } from "../integrations/featured-connectors.js";
 import { ROLE_SPECS } from "./role-catalog.prompt.js";
 
 /** Catalog order is the order a role picker shows. */
@@ -132,4 +133,30 @@ export function teamAppCapabilities(
     required: isRequired,
   }));
   return [...all.filter((app) => app.required), ...all.filter((app) => !app.required)];
+}
+
+export interface RoleAppStatus {
+  capability: AppCapability;
+  connectedSlug: string | undefined;
+}
+
+function appKey(app: string): string {
+  return app.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Whether a connected app is the catalog app `slug`, however its provider spells it. */
+export function appMatchesSlug(app: string, slug: string): boolean {
+  return appKey(app) === slug || featuredConnectorProvidersMatch(app, slug);
+}
+
+export function roleAppStatus(
+  role: RoleDefinition,
+  connectedApps: readonly string[],
+): RoleAppStatus[] {
+  return teamAppCapabilities([role]).map(({ capability }) => ({
+    capability,
+    connectedSlug: APP_CAPABILITY_SLUGS[capability].find((slug) =>
+      connectedApps.some((app) => appMatchesSlug(app, slug)),
+    ),
+  }));
 }

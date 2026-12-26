@@ -1,12 +1,17 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { artifactTypeLabel } from "@rakazo/core";
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { artifactTypeLabel, matchesArtifactQuery } from "@rakazo/core";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent, ScrollViewInstance } from "react-native";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -19,32 +24,36 @@ import {
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
-import { rpc } from "../lib/api/api";
+import { EmptyState } from "../components/ui/empty-state";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import type { MobileBot } from "../lib/api/mobile-types";
+import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
+import { isMediaArtifact, mediaArtifactGallery } from "../lib/artifacts/artifact-gallery";
 import type { MobileArtifactSummary } from "../lib/artifacts/artifacts";
-import {
-  listSpaceArtifacts,
-  matchesArtifactQuery,
-  removeArtifact,
-} from "../lib/artifacts/artifacts";
+import { listSpaceArtifacts, removeArtifact } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
+import { rpcQuery } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
+import { useBackToSettings } from "../lib/settings/back-to-settings";
 
 const PAGE_SIZE = 30;
 
 export default function ArtifactsScreen() {
+  useBackToSettings();
   const sideInsets = useSideInsets();
   const navigation = useNavigation();
   const router = useRouter();
+  const focused = useIsFocused();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const contentBottomInset = useContentBottomInset();
 
-  const [bots, setBots] = useState<MobileBot[]>([]);
+  const bots = useScreenQuery(rpcQuery("bots/list")).data;
   const { botId } = useLocalSearchParams<{ botId?: string }>();
   const [activeBotId, setActiveBotId] = useState<string | null>(botId || null);
   const [madeByBots, setMadeByBots] = useState(false);
@@ -79,9 +88,12 @@ export default function ArtifactsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchPageFailed, setSearchPageFailed] = useState(false);
   const loadingMoreRef = useRef(false);
+  const pullingRef = useRef(false);
+  const loadedPagesRef = useRef(1);
   const generationRef = useRef(0);
   const loadingPageRef = useRef(false);
   const [loadingPage, setLoadingPage] = useState(false);
@@ -106,16 +118,9 @@ export default function ArtifactsScreen() {
     });
   }, [navigation, t]);
 
-  useFocusEffect(
-    useCallback(() => {
-      rpc("bots/list")
-        .then(setBots)
-        .catch(() => undefined);
-    }, []),
-  );
-
   const load = useCallback(
-    async (botId: string | null, madeByBots: boolean, mode: "replace" | "refresh") => {
+    async (botId: string | null, madeByBots: boolean, mode: "replace" | "refresh" | "live") => {
+      const pageCount = mode === "live" ? loadedPagesRef.current : 1;
       const generation = ++generationRef.current;
       loadingPageRef.current = true;
       setLoadingPage(true);
@@ -124,24 +129,43 @@ export default function ArtifactsScreen() {
       autoFetchedCursorRef.current = null;
       setSearchPageFailed(false);
       setLoadError(null);
+      // Only reads for the same filters inherit a pending pull.
       if (mode === "replace") {
+        pullingRef.current = false;
+        setRefreshing(false);
+        setRefreshError(null);
+        loadedPagesRef.current = 1;
         setItems(null);
         setNext(null);
       }
       try {
-        const page = await listSpaceArtifacts({
+        const input = {
           botId: botId ?? undefined,
           madeByBots,
           limit: PAGE_SIZE,
-        });
+        };
+        let page = await listSpaceArtifacts(input);
+        const nextItems = [...page.items];
+        let loaded = 1;
+        while (loaded < pageCount && page.nextCursor && generation === generationRef.current) {
+          page = await listSpaceArtifacts({ ...input, cursor: page.nextCursor });
+          nextItems.push(...page.items);
+          loaded++;
+        }
         if (generation !== generationRef.current) return;
-        setItems(page.items);
+        loadedPagesRef.current = loaded;
+        setItems(nextItems);
         setNext(page.nextCursor ? { cursor: page.nextCursor, botId, madeByBots } : null);
+        setRefreshError(null);
       } catch (error) {
         if (generation !== generationRef.current) return;
-        setLoadError(errorText(error, t`Could not load artifacts.`));
+        const message = errorText(error, t`Could not load artifacts.`);
+        setLoadError(message);
+        if (pullingRef.current) setRefreshError(message);
       } finally {
         if (generation === generationRef.current) {
+          pullingRef.current = false;
+          setRefreshing(false);
           loadingPageRef.current = false;
           setLoadingPage(false);
         }
@@ -159,6 +183,11 @@ export default function ArtifactsScreen() {
       void load(activeBotIdRef.current, madeByBotsRef.current, "refresh");
     }, [load]),
   );
+  useSpaceChanges(
+    "artifacts",
+    () => load(activeBotIdRef.current, madeByBotsRef.current, "live"),
+    focused,
+  );
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMoreRef.current || loadingPageRef.current) return;
@@ -173,6 +202,7 @@ export default function ArtifactsScreen() {
         limit: PAGE_SIZE,
       });
       if (generation !== generationRef.current) return;
+      loadedPagesRef.current++;
       setItems((current) => (current ?? []).concat(page.items));
       setNext(page.nextCursor ? { cursor: page.nextCursor, botId: activeBotId, madeByBots } : null);
       setSearchPageFailed(false);
@@ -186,13 +216,11 @@ export default function ArtifactsScreen() {
     }
   }, [activeBotId, madeByBots, nextCursor]);
 
-  async function refresh() {
+  function refresh() {
+    if (pullingRef.current) return;
     setRefreshing(true);
-    try {
-      await load(activeBotId, madeByBots, "refresh");
-    } finally {
-      setRefreshing(false);
-    }
+    pullingRef.current = true;
+    void load(activeBotId, madeByBots, "refresh");
   }
 
   function confirmDelete(item: MobileArtifactSummary) {
@@ -226,7 +254,12 @@ export default function ArtifactsScreen() {
     if (!queryActive) return items;
     return items.filter((item) => matchesArtifactQuery(item, query));
   }, [items, query, queryActive]);
-  const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
+  const mediaGallery = useMemo(() => mediaArtifactGallery(filtered ?? []), [filtered]);
+  const mediaGalleryParam = useMemo(
+    () => (mediaGallery.length > 1 ? JSON.stringify(mediaGallery) : undefined),
+    [mediaGallery],
+  );
+  const botsById = useMemo(() => new Map((bots ?? []).map((bot) => [bot.id, bot])), [bots]);
 
   useEffect(() => {
     autoFetchedCursorRef.current = null;
@@ -262,69 +295,83 @@ export default function ArtifactsScreen() {
     void load(activeBotId, madeByBots, "replace");
   }, [activeBotId, madeByBots, load]);
 
+  const showFilters =
+    items === null || items.length > 0 || madeByBots || activeBotId !== null || queryActive;
+
   return (
     <View style={[styles.screen, { paddingBottom: contentBottomInset }]}>
       <FlatList<MobileArtifactSummary>
         ListHeaderComponent={
-          <View>
-            <View style={styles.sourceControl}>
-              <NativeSegmentedControl
-                accessibilityLabel={t`Filter by who made it`}
-                value={madeByBots ? "bots" : "all"}
-                onChange={(value) => setMadeByBots(value === "bots")}
-                options={[
-                  { value: "all" as const, label: t`All files` },
-                  { value: "bots" as const, label: t`Made by bots` },
-                ]}
-              />
-            </View>
-            <ScrollView
-              ref={chipsScrollRef}
-              onLayout={(event) => {
-                initialChipLayout.current.viewportWidth = event.nativeEvent.layout.width;
-                revealInitialChip();
-              }}
-              onContentSizeChange={(width) => {
-                initialChipLayout.current.contentWidth = width;
-                revealInitialChip();
-              }}
-              horizontal
-              contentInsetAdjustmentBehavior="never"
-              showsHorizontalScrollIndicator={false}
-              style={styles.chipsScroll}
-              contentContainerStyle={styles.chipsRow}
-            >
-              <Chip
-                label={t`All bots`}
-                active={activeBotId === null}
-                onPress={() => setActiveBotId(null)}
-              />
-              {bots.map((bot) => (
-                <Chip
-                  key={bot.id}
-                  onLayout={
-                    bot.id === botId && activeBotId === botId
-                      ? (event) => {
-                          initialChipLayout.current.chip = event.nativeEvent.layout;
-                          revealInitialChip();
-                        }
-                      : undefined
-                  }
-                  label={bot.name}
-                  active={activeBotId === bot.id}
-                  onPress={() => setActiveBotId(bot.id)}
-                  avatar={
-                    <BotAvatar
-                      color={bot.color}
-                      avatarSet={bot.avatarSet}
-                      identity={bot.id}
-                      size={16}
+          showFilters || (items !== null && refreshError) ? (
+            <View>
+              {showFilters ? (
+                <>
+                  <View style={styles.sourceControl}>
+                    <NativeSegmentedControl
+                      accessibilityLabel={t`Filter by who made it`}
+                      value={madeByBots ? "bots" : "all"}
+                      onChange={(value) => setMadeByBots(value === "bots")}
+                      options={[
+                        { value: "all" as const, label: t`All files` },
+                        { value: "bots" as const, label: t`Made by bots` },
+                      ]}
                     />
-                  }
-                />
-              ))}
-            </ScrollView>
-          </View>
+                  </View>
+                  <ScrollView
+                    ref={chipsScrollRef}
+                    onLayout={(event) => {
+                      initialChipLayout.current.viewportWidth = event.nativeEvent.layout.width;
+                      revealInitialChip();
+                    }}
+                    onContentSizeChange={(width) => {
+                      initialChipLayout.current.contentWidth = width;
+                      revealInitialChip();
+                    }}
+                    horizontal
+                    contentInsetAdjustmentBehavior="never"
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.chipsScroll}
+                    contentContainerStyle={styles.chipsRow}
+                  >
+                    <Chip
+                      label={t`All bots`}
+                      active={activeBotId === null}
+                      onPress={() => setActiveBotId(null)}
+                    />
+                    {(bots ?? []).map((bot) => (
+                      <Chip
+                        key={bot.id}
+                        onLayout={
+                          bot.id === botId && activeBotId === botId
+                            ? (event) => {
+                                initialChipLayout.current.chip = event.nativeEvent.layout;
+                                revealInitialChip();
+                              }
+                            : undefined
+                        }
+                        label={bot.name}
+                        active={activeBotId === bot.id}
+                        onPress={() => setActiveBotId(bot.id)}
+                        avatar={
+                          <BotAvatar
+                            color={bot.color}
+                            avatarSet={bot.avatarSet}
+                            identity={bot.id}
+                            size={16}
+                          />
+                        }
+                      />
+                    ))}
+                  </ScrollView>
+                </>
+              ) : null}
+              {items !== null && refreshError ? (
+                <Text accessibilityRole="alert" style={[styles.empty, styles.refreshError]}>
+                  {refreshError}
+                </Text>
+              ) : null}
+            </View>
+          ) : undefined
         }
         style={[styles.listView, sideInsets]}
         contentInsetAdjustmentBehavior="automatic"
@@ -335,7 +382,7 @@ export default function ArtifactsScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void refresh()}
+            onRefresh={refresh}
             tintColor={native.secondaryLabel}
           />
         }
@@ -344,11 +391,7 @@ export default function ArtifactsScreen() {
         ListEmptyComponent={
           items === null ? (
             <View style={styles.centered}>
-              {loadError ? (
-                <Text style={styles.empty}>{loadError}</Text>
-              ) : (
-                <ActivityIndicator color={native.secondaryLabel} />
-              )}
+              {loadError ? <EmptyState message={loadError} /> : <LoadingIndicator />}
             </View>
           ) : queryActive && filtered?.length === 0 && nextCursor && searchPageFailed ? (
             <Pressable
@@ -367,18 +410,18 @@ export default function ArtifactsScreen() {
             nextCursor &&
             (loadingMore || autoFetchedCursorRef.current !== nextCursor) ? (
             <View style={styles.centered}>
-              <ActivityIndicator color={native.secondaryLabel} />
+              <LoadingIndicator />
             </View>
           ) : (
-            <Text style={styles.empty}>
-              {queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
-            </Text>
+            <EmptyState
+              message={queryActive || madeByBots ? t`No matching artifacts` : t`No artifacts yet`}
+            />
           )
         }
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footer}>
-              <ActivityIndicator color={native.secondaryLabel} />
+              <LoadingIndicator />
             </View>
           ) : undefined
         }
@@ -386,7 +429,17 @@ export default function ArtifactsScreen() {
           <ArtifactRow
             item={item}
             bot={activeBotId === null && item.botId ? botsById.get(item.botId) : undefined}
-            onPress={() => router.push({ pathname: "/artifact", params: { artifactId: item.id } })}
+            onPress={() =>
+              router.push({
+                pathname: "/artifact",
+                params: {
+                  artifactId: item.id,
+                  ...(mediaGalleryParam && isMediaArtifact(item)
+                    ? { gallery: mediaGalleryParam }
+                    : {}),
+                },
+              })
+            }
             onLongPress={() => confirmDelete(item)}
           />
         )}
@@ -425,6 +478,32 @@ function Chip({
   );
 }
 
+function artifactRowSymbol(mimeType: string): {
+  ios:
+    | "photo"
+    | "film"
+    | "doc.richtext"
+    | "doc.zipper"
+    | "chevron.left.forwardslash.chevron.right"
+    | "doc.text";
+  android:
+    | "image-outline"
+    | "videocam-outline"
+    | "document-outline"
+    | "archive-outline"
+    | "code-slash-outline"
+    | "document-text-outline";
+} {
+  if (mimeType.startsWith("image/")) return { ios: "photo", android: "image-outline" };
+  if (mimeType.startsWith("video/")) return { ios: "film", android: "videocam-outline" };
+  if (mimeType === "application/pdf") return { ios: "doc.richtext", android: "document-outline" };
+  if (mimeType === "application/zip" || mimeType.includes("compressed"))
+    return { ios: "doc.zipper", android: "archive-outline" };
+  if (mimeType === "text/html")
+    return { ios: "chevron.left.forwardslash.chevron.right", android: "code-slash-outline" };
+  return { ios: "doc.text", android: "document-text-outline" };
+}
+
 function ArtifactRow({
   item,
   bot,
@@ -438,7 +517,7 @@ function ArtifactRow({
 }) {
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const isCode = item.mimeType === "text/html";
+  const symbol = artifactRowSymbol(item.mimeType);
   return (
     <Pressable
       accessibilityRole="button"
@@ -449,11 +528,7 @@ function ArtifactRow({
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
       <View style={styles.rowIcon}>
-        <NativeSymbol
-          ios={isCode ? "chevron.left.forwardslash.chevron.right" : "doc.text"}
-          android={isCode ? "code-slash-outline" : "document-text-outline"}
-          size={16}
-        />
+        <NativeSymbol ios={symbol.ios} android={symbol.android} size={16} />
       </View>
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
@@ -522,6 +597,7 @@ function createStyles() {
       paddingHorizontal: 24,
       paddingTop: 8,
     },
+    refreshError: { color: tokens.destructive, paddingBottom: 8 },
     footer: { paddingVertical: 20 },
     row: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
     rowPressed: { opacity: 0.6 },

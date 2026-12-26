@@ -1,11 +1,13 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
-import { raw } from "../../../computers/computer-provider-descriptor.js";
+import { linuxComputerBrowsers, raw } from "../../../computers/computer-provider-descriptor.js";
 
 export const railwayComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -13,6 +15,7 @@ export const railwayComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
     sandboxed: true,
+    refNamesLatestDisk: true,
   },
   env: {
     railwayApiToken: { name: "RAILWAY_API_TOKEN", read: raw, required: true },

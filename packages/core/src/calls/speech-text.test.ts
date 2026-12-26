@@ -3,9 +3,10 @@ import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
   narrateTool,
+  sentenceKey,
   speakable,
   speechFromBlocks,
-  spokenDecision,
+  splitSentences,
   toUtterances,
 } from "./speech-text.js";
 
@@ -25,6 +26,19 @@ describe("speakable", () => {
     expect(out).toContain("Working on it");
     expect(out).toContain("code block");
     expect(out).not.toContain("npm test");
+  });
+
+  it.each([
+    ["It is at https://example.com/a. Then call me.", "It is at a link. Then call me."],
+    ["Is it https://example.com/a? Yes.", "Is it a link? Yes."],
+    ["打开 https://example.com/a。然后告诉我。", "打开 a link 。然后告诉我。"],
+    ["打开 https://example.com/a……然后告诉我。", "打开 a link ……然后告诉我。"],
+    ["打开 https://example.com/a｡然后告诉我。", "打开 a link ｡然后告诉我。"],
+    ["打开 https://example.com/a．然后告诉我。", "打开 a link ．然后告诉我。"],
+    ["Run `https://example.com/a`, then `pnpm dev`.", "Run a link, then pnpm dev."],
+    ["Open https://example.com/a.b?c=d,e now", "Open a link now"],
+  ])("keeps the text around the bare link in %j", (input, spoken) => {
+    expect(speakable(input)).toBe(spoken);
   });
 
   it("keeps a link's words and drops its URL", () => {
@@ -47,6 +61,13 @@ describe("speakable", () => {
     expect(speakable(`see ${"a/".repeat(300)}file.ts now`)).toBe("see file.ts now");
   });
 
+  it("says both sides of a slash between numbers or initials", () => {
+    expect(speakable("Guests rate it 4.5/5.0.")).toBe("Guests rate it 4.5/5.0.");
+    expect(speakable("It runs on Python 3.11/3.12")).toBe("It runs on Python 3.11/3.12");
+    expect(speakable("The U.S./U.K. call is at 9")).toBe("The U.S./U.K. call is at 9");
+    expect(speakable("I changed docs/3.12/v1.2.md")).toBe("I changed v1.2.md");
+  });
+
   it("keeps short inline code but not long snippets", () => {
     expect(speakable("Run `pnpm test` first")).toBe("Run pnpm test first");
     const long = speakable(`Use \`${"x".repeat(60)}\` here`);
@@ -67,6 +88,11 @@ describe("speakable", () => {
 
   it("drops emphasis markers, emoji and checkboxes", () => {
     expect(speakable("**Done** ✅ — [x] shipped the _thing_")).toBe("Done — shipped the thing");
+  });
+
+  it("keeps double-asterisk operators while still dropping bold", () => {
+    expect(speakable("Compute 2 ** 3 ** 4 now")).toBe("Compute 2 ** 3 ** 4 now");
+    expect(speakable("**bold** words")).toBe("bold words");
   });
 
   it("keeps underscores inside identifiers and asterisks in arithmetic", () => {
@@ -124,6 +150,24 @@ describe("speakable", () => {
         { kind: "ask", text: "Ship it?", status: "pending" },
       ]),
     ).toContain("Ship it?");
+  });
+
+  it("reads a products card's titles and prices, not its links", () => {
+    expect(
+      speechFromBlocks([
+        {
+          kind: "products",
+          items: [
+            {
+              title: "Kettle",
+              price: "$32",
+              href: "https://shop.example.test/kettle",
+              images: ["https://images.example.test/photo.png"],
+            },
+          ],
+        },
+      ]),
+    ).toBe("Kettle: $32");
   });
 
   it("leaves tool activity out of what a voice reads, keeping the bot's own narration", () => {
@@ -226,6 +270,23 @@ describe("toUtterances", () => {
     expect(out.join("")).toBe(text);
   });
 
+  it("breaks a long Japanese reply at sentence ends, never mid-sentence", () => {
+    // 33 units: a length that does not divide the 320 budget, so a cut would land mid-sentence.
+    const sentence = "今日は晴れていて、散歩に行くのにちょうど良い天気になるでしょうね。";
+    const text = sentence.repeat(12);
+    const out = toUtterances(text);
+    expect(out.length).toBeGreaterThan(1);
+    for (const piece of out) {
+      expect(piece.length).toBeLessThanOrEqual(320);
+      expect(piece.endsWith("。")).toBe(true);
+    }
+    expect(out.join("")).toBe(text);
+  });
+
+  it("glues short Chinese sentences without inserting a space", () => {
+    expect(toUtterances("你好。好的。")).toEqual(["你好。好的。"]);
+  });
+
   it("does not glue short sentences past the limit", () => {
     const text = `${"a".repeat(319)}. Yes.`;
     expect(toUtterances(text)).toEqual([`${"a".repeat(319)}.`, "Yes."]);
@@ -286,6 +347,69 @@ describe("toUtterances", () => {
   });
 });
 
+describe("splitSentences", () => {
+  it("keeps every sentence on its own, however short", () => {
+    expect(splitSentences("Yes. The whole suite is green. Ship it?")).toEqual([
+      "Yes.",
+      "The whole suite is green.",
+      "Ship it?",
+    ]);
+  });
+
+  it("does not cut at abbreviations or decimals", () => {
+    expect(splitSentences("I asked Dr. Lee about v2.5 e.g. the beta. Done.")).toEqual([
+      "I asked Dr. Lee about v2.5 e.g. the beta.",
+      "Done.",
+    ]);
+  });
+
+  it("speaks markdown, so lines and headings end sentences and code is named", () => {
+    expect(splitSentences("## Plan\n- Fix it\n- **Ship** it\n\n```ts\nx.y();\n```")).toEqual([
+      "Plan.",
+      "Fix it.",
+      "Ship it.",
+      "(a TypeScript code block)",
+    ]);
+  });
+
+  it("splits Japanese and Chinese sentences after full-width punctuation with no space", () => {
+    expect(
+      splitSentences("今日は晴れです。明日は雨が降るでしょう。週末は曇りになりそうです。"),
+    ).toEqual(["今日は晴れです。", "明日は雨が降るでしょう。", "週末は曇りになりそうです。"]);
+    expect(splitSentences("你好！今天天气很好。我们走吧？")).toEqual([
+      "你好！",
+      "今天天气很好。",
+      "我们走吧？",
+    ]);
+    expect(splitSentences("他停住了……然后走了。")).toEqual(["他停住了……", "然后走了。"]);
+  });
+
+  it("keeps closing quotes and brackets with the sentence they close", () => {
+    expect(splitSentences("他说「好。」然后走了。")).toEqual(["他说「好。」", "然后走了。"]);
+  });
+
+  it("does not split a full-width period inside a number", () => {
+    expect(splitSentences("版本１．５已发布。")).toEqual(["版本１．５已发布。"]);
+  });
+
+  it("leaves an unfinished sentence as the last piece", () => {
+    expect(splitSentences("Booked for Friday. The hotel is")).toEqual([
+      "Booked for Friday.",
+      "The hotel is",
+    ]);
+    expect(splitSentences("")).toEqual([]);
+  });
+});
+
+describe("sentenceKey", () => {
+  it("matches a sentence however it is marked up or punctuated", () => {
+    expect(sentenceKey("**Done.")).toBe(sentenceKey("Done."));
+    expect(sentenceKey("All set, Ada!")).toBe("allsetada");
+    expect(sentenceKey("Ça marche.")).toBe("çamarche");
+    expect(sentenceKey("...")).toBe("");
+  });
+});
+
 describe("narrateTool", () => {
   it("turns tool names into something worth hearing", () => {
     expect(narrateTool("Bash")).toBe("running a command");
@@ -317,69 +441,5 @@ describe("narrateTool", () => {
   it("falls back to naming an unknown tool, without reading its argv", () => {
     expect(narrateTool("deploy_thing")).toBe("running deploy_thing");
     expect(narrateTool('curl -X POST "https://x/y" --data @{}')).toBeNull();
-  });
-});
-
-describe("spokenDecision", () => {
-  it("accepts a clear yes or no and refuses a sentence that merely contains one", () => {
-    expect(spokenDecision("yes")).toBe("yes");
-    expect(spokenDecision("No thanks")).toBe("no");
-    expect(spokenDecision("I'm sure that's fine, go look at the logs")).toBeNull();
-    expect(spokenDecision("")).toBeNull();
-  });
-
-  it.each([
-    ["Sí", "yes"],
-    ["¡Sí, hazlo!", "yes"],
-    ["Vale", "yes"],
-    ["De acuerdo, adelante", "yes"],
-    ["No, gracias", "no"],
-    ["mejor no", "no"],
-    ["Cancélalo", "no"],
-  ])("hears the Spanish %j as %j", (said, decision) => {
-    expect(spokenDecision(said)).toBe(decision);
-  });
-
-  it.each(["¿No?", "No?", "¿Sí", "si", "sí uno dos tres cuatro cinco seis"])(
-    "does not approve or reject %j",
-    (text) => expect(spokenDecision(text)).toBeNull(),
-  );
-
-  it("accepts accented sí", () => expect(spokenDecision("sí")).toBe("yes"));
-
-  it.each([
-    "okay, do not",
-    "sure, cancel that",
-    "yes but cancel it",
-    "yes please don't",
-    "ok stop",
-    "yeah nah",
-    "sí, mejor no",
-  ])("does not pick a side when %j says both yes and no", (text) =>
-    expect(spokenDecision(text)).toBeNull(),
-  );
-
-  it("still hears a plain yes or no that carries a polite extra", () => {
-    expect(spokenDecision("yes please")).toBe("yes");
-    expect(spokenDecision("ok, thanks")).toBe("yes");
-    expect(spokenDecision("no thanks")).toBe("no");
-  });
-
-  it("keeps a refusal that repeats the action as a no", () => {
-    expect(spokenDecision("don't do it")).toBe("no");
-    expect(spokenDecision("no, do it later")).toBe("no");
-  });
-
-  it("hears a curly apostrophe like a straight one", () => {
-    expect(spokenDecision("don’t")).toBe("no");
-    expect(spokenDecision("don’t do it")).toBe("no");
-    expect(spokenDecision("don't")).toBe("no");
-  });
-
-  it("does not hear a yes in a Spanish condition, question or instruction", () => {
-    expect(spokenDecision("si puedes, revisa los logs")).toBeNull();
-    expect(spokenDecision("sino revisa el deploy")).toBeNull();
-    expect(spokenDecision("¿Sí? ¿Cuáles?")).toBeNull();
-    expect(spokenDecision("dale los permisos de admin")).toBeNull();
   });
 });

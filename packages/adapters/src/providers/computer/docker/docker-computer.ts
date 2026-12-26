@@ -1,11 +1,16 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
-import { optional } from "../../../computers/computer-provider-descriptor.js";
+import {
+  linuxComputerBrowsers,
+  optional,
+} from "../../../computers/computer-provider-descriptor.js";
 
 export const dockerComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: true,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -13,6 +18,7 @@ export const dockerComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: true,
     sandboxed: true,
+    offersHostComputer: true,
   },
   // Production without a supervisor token cannot run Docker computers; boot as none instead of exiting.
   unavailable: (source) =>

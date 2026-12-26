@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computerEgressForNetworkPlan,
-  computerGroupAddMatches,
   containerCreateOptions,
-  resolveComputerGroupAdd,
   resolveComputerNetworkPlan,
 } from "./computer-spec.js";
 
@@ -36,30 +34,6 @@ describe("computer network plan", () => {
       expect(() => resolveComputerNetworkPlan(value)).toThrow(/SANDBOX_COMPUTER_NETWORK_MODE/);
     },
   );
-});
-
-describe("computer supplementary groups", () => {
-  it("parses numeric group ids without duplicates", () => {
-    expect(resolveComputerGroupAdd(undefined)).toEqual([]);
-    expect(resolveComputerGroupAdd(" ")).toEqual([]);
-    expect(resolveComputerGroupAdd("3003")).toEqual(["3003"]);
-    expect(resolveComputerGroupAdd("3003, 3004,3003,03004")).toEqual(["3003", "3004"]);
-    expect(resolveComputerGroupAdd("0,4294967294")).toEqual(["0", "4294967294"]);
-  });
-
-  it.each(["inet", "3003,", "3003,,3004", "-1", "1.5", "4294967295", "12345678901"])(
-    "refuses the malformed list %s",
-    (value) => {
-      expect(() => resolveComputerGroupAdd(value)).toThrow(/SANDBOX_COMPUTER_GROUP_ADD/);
-    },
-  );
-
-  it("matches an existing computer's groups in any order", () => {
-    expect(computerGroupAddMatches(undefined, [])).toBe(true);
-    expect(computerGroupAddMatches(["3004", "3003"], ["3003", "3004"])).toBe(true);
-    expect(computerGroupAddMatches(null, ["3003"])).toBe(false);
-    expect(computerGroupAddMatches(["3003"], [])).toBe(false);
-  });
 });
 
 describe("computer create options", () => {

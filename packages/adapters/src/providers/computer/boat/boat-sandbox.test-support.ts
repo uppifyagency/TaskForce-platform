@@ -13,10 +13,15 @@ import type {
   CreateSandboxRequest,
   CreateSandboxResponse,
   CreateUploadUrlRequest,
+  DeleteSavedSnapshotRequest,
   FileUrlResponse,
   FileWriteResponse,
+  GetLatestSandboxSnapshotRequest,
   GetRequest,
   GetSavedSnapshotRequest,
+  GetSnapshotFileRequest,
+  GetSnapshotTreeRequest,
+  GetStopRequest,
   HostPortOperationRequest,
   HostPortResponse,
   Recover200Response,
@@ -31,20 +36,27 @@ import type {
   SavedSnapshotInfoResponse,
   SavedSnapshotSavingResponse,
   SaveSavedSnapshotRequest,
+  SnapshotLatestResponse,
+  SnapshotTreeEntry,
+  SnapshotTreeResponse,
   StopOperationRequest,
+  StopOperationResponse,
   UpdateRequest,
   WriteFileRequest,
 } from "@boatdev/sdk";
-import { ResponseError } from "@boatdev/sdk";
+import { CreateSandboxResponseFromJSON, ResponseError } from "@boatdev/sdk";
 import { parse } from "shell-quote";
 import { vi } from "vitest";
 import { shouldSkipPortableWorkspaceFile } from "../../../computers/computer-workspace.js";
+import { findEntryRecord } from "../../../computers/sandbox/workspace-shell.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
 } from "../../../computers/screens/linux-desktop.test-support.js";
 import { workspaceArchive } from "../../../storage/workspace-archive.test-support.js";
-import type { BoatSandboxSdk } from "./boat-sandbox.js";
+import type { BoatSandboxSdk } from "./boat-client.js";
+import type { FakeFile, InstallRestore } from "./boat-restore.test-support.js";
+import { emulateRestore } from "./boat-restore.test-support.js";
 import {
   BOAT_COMPUTER_SNAPSHOT,
   BOAT_WRITABLE_WORKSPACE_COMMAND,
@@ -61,19 +73,13 @@ export type BoatRecovery =
   | "recover_unsupported"
   | "reset_failed";
 
-interface FakeFile {
-  content: Uint8Array;
-  executable: boolean;
-  /** Like a git pack: Boat's file API cannot overwrite it. */
-  readOnly?: boolean;
-}
-
 interface FakeSandbox {
   sandbox: Sandbox;
   env: Record<string, string>;
   files: Map<string, FakeFile>;
   /** The disk as of Boat's last good snapshot. */
   snapshot: Map<string, FakeFile>;
+  stopRequestedAt?: Date;
   recovery: BoatRecovery;
   /** Set while Boat's storage under the sandbox is broken; whether a resume mends it. */
   damaged?: "resume_heals" | "persists";
@@ -130,7 +136,11 @@ const SETTLES_TO: Partial<Record<SandboxStateEnum, SandboxStateEnum>> = {
 export class FakeBoatApi implements BoatSandboxSdk {
   private readonly sandboxes = new Map<string, FakeSandbox>();
   private readonly desktop = desktopCommandResponder();
-  private readonly detached = new Map<number, { result: CommandResponse; endsAt: number }>();
+  private nextProcessId = 0;
+  private readonly detached = new Map<
+    number,
+    { sandboxId: string; result: CommandResponse; endsAt: number }
+  >();
   /** How long a detached command runs before it exits. */
   detachedRunMs = 0;
   /** Connections to a detached command's output that end in `reconnect` before one sees it exit. */
@@ -234,7 +244,23 @@ export class FakeBoatApi implements BoatSandboxSdk {
     }
   }
 
+  private readonly createdByKey = new Map<string, CreateSandboxResponse>();
+  /** Simulate an accepted create whose response lost the sandbox object. */
+  incompleteCreateResponses = 0;
+
   async create(request: CreateRequest = {}): Promise<CreateSandboxResponse> {
+    const key = request.idempotencyKey;
+    const previous = key && this.createdByKey.get(key);
+    const result = previous || this.allocate(request);
+    if (key) this.createdByKey.set(key, result);
+    if (this.incompleteCreateResponses > 0) {
+      this.incompleteCreateResponses--;
+      return CreateSandboxResponseFromJSON({ ok: true, type: result.type, status: result.status });
+    }
+    return result;
+  }
+
+  private allocate(request: CreateRequest): CreateSandboxResponse {
     this.start();
     this.checkType(request.createSandboxRequest?.type);
     const from = request.createSandboxRequest?.from;
@@ -252,6 +278,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       desktopAvailable: true,
       snapshotAvailable: false,
     };
+    armTimer(sandbox, request.createSandboxRequest?.ttlSeconds);
     this.sandboxes.set(id, {
       sandbox,
       env: { ...request.createSandboxRequest?.env },
@@ -275,6 +302,87 @@ export class FakeBoatApi implements BoatSandboxSdk {
     if (settled) box.sandbox.state = settled;
     if (box.sandbox.state === "cancelled") this.sandboxes.delete(sandboxId);
     return response;
+  }
+
+  async getStop({ sandboxId, stopId }: GetStopRequest): Promise<StopOperationResponse> {
+    const box = this.require(sandboxId);
+    const stop = box.sandbox.stop;
+    if (!stop || stop.id !== stopId) throw boatError(404, "not_found", "No stop");
+    return {
+      ok: true,
+      type: "stop.status",
+      id: sandboxId,
+      stop: { ...stop, requestedAt: box.stopRequestedAt ?? null },
+    };
+  }
+
+  async getLatestSandboxSnapshot({
+    sandboxId,
+  }: GetLatestSandboxSnapshotRequest): Promise<SnapshotLatestResponse> {
+    const { sandbox } = this.require(sandboxId);
+    const completedAt = sandbox.snapshotCompletedAt;
+    return {
+      ok: true,
+      type: "snapshot.latest",
+      snapshot: completedAt
+        ? {
+            id: sandboxId,
+            sandboxId,
+            status: "completed",
+            origin: "captured",
+            generation: null,
+            createdAt: completedAt,
+            completedAt,
+            sizeBytes: null,
+            fileCount: null,
+          }
+        : null,
+    };
+  }
+
+  async getSnapshotFileRaw({
+    snapshotId,
+    path,
+  }: GetSnapshotFileRequest): Promise<ApiResponse<Blob>> {
+    const box = this.require(snapshotId);
+    const file = path ? box.snapshot.get(path) : undefined;
+    if (!file) throw boatError(404, "not_found", "File not found");
+    const raw = new Response(Uint8Array.from(file.content), {
+      headers: { "X-Snapshot-Entry-Kind": "file" },
+    });
+    return { raw, value: () => raw.blob() };
+  }
+
+  async getSnapshotTree({ snapshotId }: GetSnapshotTreeRequest): Promise<SnapshotTreeResponse> {
+    const box = this.require(snapshotId);
+    const entries: SnapshotTreeEntry[] = [];
+    const seenDirs = new Set<string>();
+    let totalSizeBytes = 0;
+    for (const [fullPath, file] of box.snapshot) {
+      const cleaned = fullPath.replace(/^\/+/, "");
+      const parts = cleaned.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join("/");
+        if (!seenDirs.has(dir)) {
+          seenDirs.add(dir);
+          entries.push({ path: dir, kind: "dir" });
+        }
+      }
+      entries.push({ path: cleaned, kind: "file", size: file.content.byteLength });
+      totalSizeBytes += file.content.byteLength;
+    }
+    return {
+      ok: true,
+      type: "snapshot.tree",
+      snapshotId,
+      sandboxId: box.sandbox.id,
+      generation: 1,
+      treeAvailable: true,
+      truncated: false,
+      fileCount: box.snapshot.size,
+      totalSizeBytes,
+      entries,
+    };
   }
 
   /** A save settles to `ready` by the next read. */
@@ -307,6 +415,19 @@ export class FakeBoatApi implements BoatSandboxSdk {
     };
   }
 
+  async deleteSavedSnapshot({ name }: DeleteSavedSnapshotRequest) {
+    this.check();
+    if (!this.savedSnapshots.delete(name)) {
+      throw boatError(404, "snapshot_not_found", "Snapshot not found");
+    }
+    return {
+      ok: true,
+      type: "snapshot.saved.deleted" as const,
+      status: "deleted" as const,
+      name,
+    };
+  }
+
   async resume({
     sandboxId,
     resumeRequest,
@@ -322,6 +443,14 @@ export class FakeBoatApi implements BoatSandboxSdk {
       if (type && this.tooSmallTypes.has(type)) {
         throw boatError(409, "type_too_small", "The sandbox's data does not fit this type");
       }
+      const stopped = box.sandbox.stoppedAt;
+      if (stopped && Date.now() - stopped.getTime() >= 10 * 60_000) {
+        for (const [pid, process] of this.detached)
+          if (process.sandboxId === sandboxId) this.detached.delete(pid);
+        box.files = new Map(box.snapshot);
+      }
+      box.sandbox.stoppedAt = undefined;
+      armTimer(box.sandbox, resumeRequest?.ttlSeconds);
       if (type) box.sandbox.type = type;
       box.sandbox.state = "ready";
       if (box.damaged === "resume_heals") {
@@ -366,6 +495,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
   async stop({ sandboxId, stopRequest }: StopOperationRequest): Promise<SandboxActionResponse> {
     const box = this.require(sandboxId);
     const at = new Date();
+    box.stopRequestedAt = at;
     if (box.damaged && !stopRequest?.force) {
       box.sandbox.stop = {
         id: "stop_fake",
@@ -378,6 +508,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       return this.action(box);
     }
     box.sandbox.state = "archived";
+    box.sandbox.stoppedAt = at;
     box.sandbox.stop = {
       id: "stop_fake",
       status: "completed",
@@ -386,6 +517,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       error: null,
       endedAt: at,
     };
+    box.sandbox.stop.forced = stopRequest?.force === true;
     if (!stopRequest?.force) this.snapshotDisk(box);
     else box.files = new Map(box.snapshot);
     return this.action(box);
@@ -395,10 +527,14 @@ export class FakeBoatApi implements BoatSandboxSdk {
     box.snapshot = new Map(box.files);
     box.sandbox.snapshotAvailable = true;
     box.sandbox.snapshotCompletedAt = new Date();
+    box.sandbox.snapshotVerifiedAt = new Date();
+    box.sandbox.lastSnapshotStatus = "completed";
   }
 
-  async update({ sandboxId }: UpdateRequest): Promise<SandboxInfoResponse> {
-    return this.info(this.require(sandboxId));
+  async update({ sandboxId, updateSandboxRequest }: UpdateRequest): Promise<SandboxInfoResponse> {
+    const box = this.require(sandboxId);
+    armTimer(box.sandbox, updateSandboxRequest.ttlSeconds);
+    return this.info(box);
   }
 
   async hostPort({
@@ -513,10 +649,10 @@ export class FakeBoatApi implements BoatSandboxSdk {
     // Boat's runner cannot start `systemd-run`, so the command never starts.
     const result = box.damaged
       ? finished({ exitCode: 1, stderr: 'Executable not found in $PATH: "systemd-run"\n' })
-      : this.shell(box, commandRequest.command);
+      : await this.shell(box, commandRequest.command);
     if (!commandRequest.detached) return result;
-    const processId = this.detached.size + 1;
-    this.detached.set(processId, { result, endsAt: Date.now() + this.detachedRunMs });
+    const processId = ++this.nextProcessId;
+    this.detached.set(processId, { sandboxId, result, endsAt: Date.now() + this.detachedRunMs });
     return {
       ok: true,
       type: "command.started",
@@ -534,7 +670,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
   }: CommandStatusRequest): Promise<CommandStatusResponse> {
     this.require(sandboxId);
     const detached = this.detached.get(processId);
-    if (!detached) throw boatError(404, "not_found", "Process not found");
+    if (detached?.sandboxId !== sandboxId) throw boatError(404, "not_found", "Process not found");
     const { result, endsAt } = detached;
     const running = Date.now() < endsAt;
     return {
@@ -566,7 +702,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       throw boatError(409, "agent_outdated", "Sandbox agent does not support offsets");
     }
     const detached = this.detached.get(processId);
-    if (!detached) throw boatError(404, "not_found", "Process not found");
+    if (detached?.sandboxId !== sandboxId) throw boatError(404, "not_found", "Process not found");
     const { stdout, stderr, exitCode } = detached.result;
     const frames: CommandAttachFrame[] = [
       { type: "attached", processId, stdoutOffset, stderrOffset },
@@ -638,6 +774,12 @@ export class FakeBoatApi implements BoatSandboxSdk {
     this.check();
     const box = this.sandboxes.get(id);
     if (!box) throw boatError(404, "not_found", "Sandbox not found");
+    const { archiveAfter, state } = box.sandbox;
+    if (RUNNABLE.has(state) && archiveAfter && archiveAfter.getTime() <= Date.now()) {
+      box.sandbox.state = "archived";
+      box.sandbox.stoppedAt = archiveAfter;
+      this.snapshotDisk(box);
+    }
     return box;
   }
 
@@ -663,11 +805,17 @@ export class FakeBoatApi implements BoatSandboxSdk {
     };
   }
 
-  private shell(box: FakeSandbox, wrapped: string): CommandResponse {
+  /** Exercise the guest installer against a real filesystem in process tests. */
+  installRestore?: InstallRestore;
+
+  private async shell(box: FakeSandbox, wrapped: string): Promise<CommandResponse> {
     // The adapter wraps commands as `timeout ... bash -lc <command>`.
     const tokens = parse(wrapped, (name) => `$${name}`);
     const last = tokens.at(-1);
     const command = tokens[0] === "timeout" && typeof last === "string" ? last : wrapped;
+    if (command.startsWith("python3 -I -c ") && command.includes("RKZH")) {
+      return finished(await emulateRestore(command, box.files, this.installRestore));
+    }
     const desktop = this.desktop(command);
     if (desktop) return finished(desktop);
 
@@ -712,7 +860,9 @@ export class FakeBoatApi implements BoatSandboxSdk {
       if (!children.size) return finished({ exitCode: 2 });
       return finished({
         stdout: Buffer.from(
-          [...children].map(([entry, kind]) => listing(entry, kind, box.files.get(entry))).join(""),
+          [...children]
+            .map(([entry, kind]) => listing(root, entry, kind, box.files.get(entry)))
+            .join(""),
         ).toString("base64"),
       });
     }
@@ -725,13 +875,15 @@ export class FakeBoatApi implements BoatSandboxSdk {
         // The real walk leaves skipped browser state out before counting or archiving it.
         .filter(([relative]) => !shouldSkipPortableWorkspaceFile(relative))
         .sort(([a], [b]) => a.localeCompare(b));
-      const maxFiles = command.match(/wc -l < "\$archive\.sizes"\)" -gt (\d+) /)?.[1];
-      const maxBytes = command.match(/ -gt (\d+) \]; then [^\n]*; exit 5; fi/)?.[1];
-      if (maxFiles !== undefined && files.length > Number(maxFiles)) {
-        return finished({ exitCode: 4 });
-      }
+      const maxFiles = command.match(/"\$files" -gt (\d+) /)?.[1];
+      const maxBytes = command.match(/"\$bytes" -gt (\d+) /)?.[1];
       const bytes = files.reduce((total, [, file]) => total + file.content.byteLength, 0);
-      if (maxBytes !== undefined && bytes > Number(maxBytes)) return finished({ exitCode: 5 });
+      const stdout = `${files.length} ${bytes}\n`;
+      if (maxFiles !== undefined && files.length > Number(maxFiles)) {
+        return finished({ exitCode: 4, stdout });
+      }
+      if (maxBytes !== undefined && bytes > Number(maxBytes))
+        return finished({ exitCode: 5, stdout });
       box.files.set(String(parse(archive)[0]), {
         content: workspaceArchive(files),
         executable: false,
@@ -767,13 +919,14 @@ export class FakeBoatApi implements BoatSandboxSdk {
 }
 
 function listing(
+  root: string,
   absolute: string,
   kind: "file" | "dir",
   file?: { content: Uint8Array; executable: boolean },
 ): string {
   const size = file?.content.byteLength ?? 0;
   const mode = kind === "dir" || file?.executable ? "755" : "644";
-  return `${kind === "dir" ? "d" : "f"}\t${size}\t${mode}\t${absolute}\0`;
+  return findEntryRecord(kind === "dir" ? "d" : "f", size, mode, absolute.slice(root.length + 1));
 }
 
 function finished(result: Partial<CommandResponse>): CommandResponse {
@@ -795,12 +948,32 @@ export function fakeBoatProvider(api = new FakeBoatApi()): BoatSandboxProvider {
 }
 
 /** What the SDK throws for a non-2xx response: Boat's error envelope behind a `ResponseError`. */
-export function boatError(status: number, code: string, message: string): ResponseError {
+export function boatError(
+  status: number,
+  code: string,
+  message: string,
+  extra?: Record<string, unknown>,
+): ResponseError {
   return new ResponseError(
     Response.json(
-      { ok: false, type: "error", status, code, message, error: { code, message, status } },
+      {
+        ok: false,
+        type: "error",
+        status,
+        code,
+        message,
+        error: { code, message, status },
+        ...extra,
+      },
       { status },
     ),
     "Response returned an error code",
   );
+}
+
+// Boat counts from create, resume or PATCH. Commands and status reads never reset it.
+function armTimer(sandbox: Sandbox, seconds: number | null | undefined) {
+  const ttl = seconds === undefined ? sandbox.ttlSeconds : seconds;
+  sandbox.ttlSeconds = ttl;
+  sandbox.archiveAfter = ttl ? new Date(Date.now() + ttl * 1000) : null;
 }

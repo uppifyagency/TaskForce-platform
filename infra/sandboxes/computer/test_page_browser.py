@@ -1,9 +1,11 @@
 """Offline tests for the page browser: the agent-browser wrapper and the saved-login, card and pay-token steps."""
 import importlib.machinery
 import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -797,6 +799,71 @@ class PurchaseTest(unittest.TestCase):
         tabs.assert_not_called()
         self.assertEqual(json.loads(printed.call_args.args[0])["ok"], True)
 
+    def test_a_check_of_screen_presses_never_waits_on_agent_browser(self):
+        listing = [{"type": "page", "id": "tab-1", "url": "https://shop.example.test/item"}]
+        for args, used in (('{"desktop": true, "enter": true}', False),
+                           ('{"actions": [{"kind": "click", "ref": "e7"}]}', True)):
+            browser = FakeAgentBrowser()
+            with self.subTest(args=args), patch.dict(os.environ, {"RAKAZO_CDP_PORT": "1"}), \
+                    patch.object(helper, "wait_for_cdp"), patch.object(helper, "http_get_json", return_value=listing), \
+                    patch.object(helper, "AgentBrowser", return_value=browser), \
+                    patch.object(browser, "use_tab", create=True, side_effect=RuntimeError(helper.NO_ANSWER)) as use_tab, \
+                    patch("builtins.print") as printed:
+                helper.run(["rakazo-page-browser", "purchase_check", args])
+            self.assertEqual(use_tab.called, used)
+            self.assertEqual(json.loads(printed.call_args.args[0])["ok"], not used)
+
+    def check_that_fails(self, dialog):
+        """What a purchase check that could not read the page answers, with `dialog` open on it."""
+        listing = [{"type": "page", "id": "tab-1", "url": "https://shop.example.test/pay"}]
+        browser = FakeAgentBrowser()
+        browser.dialog = dialog
+        with patch.dict(os.environ, {"RAKAZO_CDP_PORT": "1"}), patch.object(helper, "wait_for_cdp"), \
+                patch.object(helper, "http_get_json", return_value=listing), \
+                patch.object(helper, "AgentBrowser", return_value=browser), \
+                patch.object(browser, "use_tab", create=True) as use_tab, \
+                patch.object(helper.PageBrowser, "purchase_check", side_effect=RuntimeError("page gone")), \
+                patch("builtins.print") as printed:
+            helper.run(["rakazo-page-browser", "purchase_check", '{"desktop": true}'])
+        return json.loads(printed.call_args.args[0]), use_tab, browser
+
+    def test_a_check_that_cannot_read_the_page_because_a_dialog_is_open_names_its_type(self):
+        # Every type is reported as it is; the adapter decides which ones a press may answer.
+        for kind in ("alert", "beforeunload", "confirm", "prompt"):
+            with self.subTest(kind=kind):
+                result, use_tab, browser = self.check_that_fails({"type": kind, "message": "Sure?"})
+                self.assertEqual(result, {"ok": True, "url": "", "title": "", "site": "", "purchase": None,
+                                          "dialog": kind})
+                # On the tab the check read, and the dialog is left for the press to answer.
+                use_tab.assert_called_once_with("tab-1")
+                self.assertIsNotNone(browser.dialog)
+                self.assertNotIn(["dialog", "dismiss"], browser.sent)
+
+    def test_a_check_that_cannot_read_the_page_with_no_dialog_known_to_be_open_fails(self):
+        result, _, _ = self.check_that_fails(None)
+        self.assertEqual((result["ok"], result["error"]), (False, "page gone"))
+        self.assertNotIn("dialog", result)
+        # agent-browser that cannot answer about dialogs leaves the check failed.
+        with patch.object(FakeAgentBrowser, "answer", side_effect=helper.AbError("gone")):
+            result, _, _ = self.check_that_fails({"type": "confirm", "message": "Sure?"})
+        self.assertEqual(result["ok"], False)
+
+    def test_an_unreadable_page_in_a_check_that_ran_names_an_open_dialog_and_its_type(self):
+        FakePurchases.on_desktop = dict(helper.UNREADABLE_PURCHASE)
+        browser = FakeAgentBrowser()
+        with patch.object(browser, "use_tab", create=True):
+            self.assertEqual(page(browser).purchase_check({"desktop": True})["purchase"]["reason"], "unreadable")
+            browser.dialog = {"type": "confirm", "message": "Leave?"}
+            self.assertEqual(page(browser).purchase_check({"desktop": True}),
+                             {"ok": True, "url": "", "title": "", "site": "", "purchase": None, "dialog": "confirm"})
+        # A readable check never asks agent-browser about dialogs: a slow one must not hold it up.
+        FakePurchases.on_desktop = None
+        browser = FakeAgentBrowser()
+        with patch.object(browser, "use_tab", create=True) as use_tab:
+            page(browser).purchase_check({"desktop": True})
+        use_tab.assert_not_called()
+        self.assertNotIn(["dialog", "status"], browser.sent)
+
     def test_a_purchase_check_with_no_page_or_a_browser_page_showing_finds_nothing_to_buy(self):
         for listing in ([], [{"type": "page", "id": "newtab", "url": "chrome://newtab/"}]):
             with self.subTest(listing=listing), patch.dict(os.environ, {"RAKAZO_CDP_PORT": "1"}), \
@@ -870,6 +937,41 @@ class DesktopPurchaseTest(unittest.TestCase):
         # Outside the browser window: nothing on the page is pressed.
         found, _ = self.purchases({"pagePoint": {"x": -5, "y": 6, "inside": False}})
         self.assertIsNone(found.desktop({"points": [{"x": 1, "y": 2}]}))
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node to run the browser helper's JavaScript")
+    def test_zoomed_desktop_point_maps_to_the_intended_page_control(self):
+        script = r"""
+            const assert = require("node:assert/strict");
+            const { readFileSync } = require("node:fs");
+            const { runInNewContext } = require("node:vm");
+            const window = {
+                devicePixelRatio: 2 / 3, innerWidth: 1920, innerHeight: 1069,
+                outerWidth: 1280, outerHeight: 800, screenX: 0, screenY: 0,
+                screen: { width: 1280, height: 800 },
+                visualViewport: { scale: 1, offsetLeft: 0, offsetTop: 0 },
+            };
+            let focused = true;
+            runInNewContext(readFileSync(0, "utf8"), { window, document: { hasFocus: () => focused } });
+            const { pagePoint } = window.__rakazoPurchase;
+            const placed = pagePoint(800, 487, [1280, 800]);
+            assert.ok(placed?.inside, "67% browser zoom must preserve the click location");
+            assert.equal(placed.x, 1200);
+            assert.equal(placed.y, 600);
+            assert.equal(pagePoint(800, 487, [2560, 1600]), null, "unverified display scale");
+            focused = false;
+            assert.equal(pagePoint(800, 487, [1280, 800]), null, "unfocused browser");
+        """
+        result = subprocess.run(["node", "-e", script], input=helper.PURCHASE_HELPERS,
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_desktop_click_places_zoomed_points_using_the_physical_display(self):
+        found, asked = self.purchases({"pagePoint": {"x": 1200, "y": 600, "inside": True},
+                                     "purchaseAt(1200, 600": {"purchase": PAY, "frames": False}})
+        with patch.object(helper.subprocess, "check_output", return_value=b"1280 800\n") as geometry:
+            self.assertEqual(found.desktop({"points": [{"x": 800, "y": 487}]}), PAY)
+        geometry.assert_called_once()
+        self.assertIn(("page", "pagePoint(800, 487, [1280, 800])"), asked)
 
     def test_a_key_or_a_click_that_cannot_be_placed_asks_when_the_page_shows_a_payment(self):
         shows = {**PAY, "reason": "payment_page"}
@@ -1538,7 +1640,7 @@ class NewTabTest(unittest.TestCase):
         self.assertLess(len(note), 1000)
         self.assertIn('\\"x', note)
 
-    def run_call(self, chromium, result, note=None, opens=(), command="snapshot", reread=None):
+    def run_call(self, chromium, result, note=None, opens=(), command="snapshot", reread=None, version=None):
         browser = FakeAgentBrowser()
         browser.home = self.home
         reads = []
@@ -1558,7 +1660,7 @@ class NewTabTest(unittest.TestCase):
                     **({"note": note} if note and first else {})}
 
         with patch.dict(os.environ, {"RAKAZO_CDP_PORT": "9222"}), \
-                patch.object(helper, "wait_for_cdp", return_value={"webSocketDebuggerUrl": "ws://b/1"}), \
+                patch.object(helper, "wait_for_cdp", return_value=version or {"webSocketDebuggerUrl": "ws://b/1"}), \
                 patch.object(helper, "page_tabs", chromium.list), \
                 patch.object(helper.urllib.request, "urlopen", chromium.urlopen), \
                 patch.object(helper, "AgentBrowser", return_value=browser), \
@@ -1580,6 +1682,46 @@ class NewTabTest(unittest.TestCase):
         self.assertEqual(result["note"], 'The page showed an alert, now closed. A new tab opened, and page tools now '
                          'read it: "Report pdf" at https://portal.example.test/pdf; the tab before it is still open.')
         self.assertNotIn("note", self.run_call(chromium, reports)[0])
+
+    def guest_memory(self):
+        def read(path, *args, **kwargs):
+            if path == "/proc/meminfo":
+                return StringIO("MemTotal: 8192 kB\nMemAvailable: 2048 kB\n")
+            return open(path, *args, **kwargs)
+        return patch.object(helper, "open", create=True, side_effect=read)
+
+    def test_crash_during_a_failed_call_reports_only_the_first_code_status_and_version(self):
+        version = {"Browser": "Chrome/151.0.1234.5", "webSocketDebuggerUrl": "ws://127.0.0.1:9222/test"}
+        client = helper.CdpClient(version["webSocketDebuggerUrl"])
+
+        def listen(_):
+            for code in (139, 9):
+                client._handle_event({"method": "Target.targetCrashed", "params": {
+                    "targetId": "private", "status": "crashed", "errorCode": code}})
+            raise OSError("connection closed")
+
+        with patch.object(helper, "CdpClient", return_value=client), patch.object(client, "connect"), \
+                patch.object(client, "call") as call, patch.object(client, "listen", listen):
+            result, _, _ = self.run_call(FakeTabs("original"), {"ok": False}, version=version)
+        call.assert_any_call("Target.setDiscoverTargets", {"discover": True, "filter": [{"type": "page"}]},
+                             timeout_s=unittest.mock.ANY)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["browserCrash"], {"status": "crashed", "errorCode": 139, "version": "151.0.1234.5"})
+
+    def test_browser_health_counts_tabs_after_the_call_and_reads_guest_memory(self):
+        with patch.dict(os.environ, {"RAKAZO_BROWSER_VM_MEMORY": "1"}), self.guest_memory():
+            result, _, _ = self.run_call(FakeTabs("original"), {"ok": True}, opens=["new"])
+        self.assertEqual(result["browserHealth"], {
+            "tabCount": 2, "memoryAvailableBytes": 2048 * 1024, "memoryTotalBytes": 8192 * 1024,
+        })
+
+    def test_browser_health_reports_only_memory_if_the_final_tab_list_fails(self):
+        with patch.dict(os.environ, {"RAKAZO_BROWSER_VM_MEMORY": "1"}), self.guest_memory(), \
+                patch.object(helper.Tabs, "end", side_effect=RuntimeError("tab list unavailable")):
+            result, _, _ = self.run_call(FakeTabs("original"), {"ok": False}, opens=["new"])
+        self.assertEqual(result["browserHealth"], {
+            "memoryAvailableBytes": 2048 * 1024, "memoryTotalBytes": 8192 * 1024,
+        })
 
     def test_a_hostile_page_s_sixty_pop_ups_are_closed_and_the_bot_reads_its_own_page(self):
         reports = {"ok": True, "title": "Report", "tree": "", "elements": []}
@@ -2686,6 +2828,84 @@ class DownloadTest(unittest.TestCase):
             self.assertEqual(current.act([{"kind": "click", "ref": "e8"}])["completed"], 1)
         self.assertEqual(self.client.download_links, [1.0])
         self.assertIn(["click", "@e8"], browser.sent)
+
+
+class EnhancedBrowserTest(unittest.TestCase):
+    def test_fill_accepts_auto_formatted_currency_value(self):
+        browser = FakeAgentBrowser()
+        browser.answer = lambda command, original=browser.answer: (
+            {"value": "$1,250.00"} if command[:2] == ["get", "value"] else original(command))
+        current = page(browser)
+        with patch.object(current, "settle", return_value=True), \
+                patch.object(current, "snapshot", return_value={"ok": True, "url": "https://portal.example.test/", "title": "Portal"}):
+            result = current.act([{"kind": "fill", "ref": "e2", "text": "1250"}])
+        self.assertEqual(result["ok"], True)
+        self.assertEqual(result["completed"], 1)
+
+    def test_scroll_press_wait_and_refless_type_run_natively(self):
+        browser = FakeAgentBrowser()
+        current = page(browser)
+        with patch.object(helper.time, "sleep") as sleep, \
+                patch.object(current, "settle", return_value=True), \
+                patch.object(current, "snapshot", return_value={"ok": True, "url": "https://portal.example.test/", "title": "Portal"}):
+            result = current.act([
+                {"kind": "scroll", "direction": "down", "amount": 800},
+                {"kind": "press", "key": "Enter"},
+                {"kind": "wait", "ms": 200},
+                {"kind": "type", "text": "hello"},
+            ])
+        self.assertEqual((result["ok"], result["completed"]), (True, 4))
+        self.assertIn(["scroll", "down", "800"], browser.sent)
+        self.assertIn(["press", "Enter"], browser.sent)
+        self.assertIn(["keyboard", "type", "hello"], browser.sent)
+        sleep.assert_called_once_with(0.2)
+
+    def test_run_playwright_script_validates_empty_code(self):
+        result = helper.run_playwright_script(9222, "   ")
+        self.assertEqual(result["ok"], False)
+        self.assertNotIn("fallback", result)
+        self.assertIn("code is required", result["error"])
+
+    def test_run_playwright_script_rejects_syntax_error_before_running(self):
+        with patch.object(helper.subprocess, "run") as run_proc:
+            result = helper.run_playwright_script(9222, "def broken(:\n  pass")
+        run_proc.assert_not_called()
+        self.assertEqual((result["ok"], result["uncertain"]), (False, False))
+        self.assertTrue(result["error"].startswith("SyntaxError:"))
+
+    def test_safe_page_allows_common_read_and_wait_helpers_while_blocking_escapes(self):
+        for name in ("is_visible", "get_attribute", "inner_html", "input_value",
+                     "eval_on_selector", "eval_on_selector_all", "bring_to_front",
+                     "set_default_timeout", "expect_navigation", "wait_for_response"):
+            self.assertIn(f'"{name}"', helper.PLAYWRIGHT_RUNNER)
+        for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
+            self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
+
+    def test_safe_page_goto_allows_same_site_and_blocks_cross_site_or_file(self):
+        ns = {}
+        runner_defs = helper.PLAYWRIGHT_RUNNER.split("CODE = ")[0]
+        exec(runner_defs.replace("from playwright.sync_api import sync_playwright\n", ""), ns)
+        called = []
+
+        class FakePage:
+            url = "https://www.example.com/list"
+
+            def goto(self, url, *args, **kwargs):
+                called.append(url)
+                return "ok"
+
+        safe = ns["_SafePage"](FakePage())
+        self.assertEqual(safe.goto("https://example.com/item/1"), "ok")
+        self.assertEqual(safe.goto("/item/2"), "ok")
+        self.assertEqual(called, ["https://example.com/item/1", "https://www.example.com/item/2"])
+        for blocked_url in (
+            "https://other.test/exfil",
+            "https://other.test\\@www.example.com/",
+            "https://user@www.example.com/item",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(ValueError):
+                safe.goto(blocked_url)
 
 
 if __name__ == "__main__":

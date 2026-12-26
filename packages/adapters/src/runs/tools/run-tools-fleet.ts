@@ -1,35 +1,50 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   appendEventInTransaction,
+  assertCanChangeBot,
+  assertCanChangeLockedBot,
+  botChatMutedFor,
+  canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
+  IsolationError,
+  isPrivateBot,
   isRecordNotFound,
+  recordAuditEvent,
   runAsSystem,
   SpaceLimitError,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   writeBotInstructions,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
+import { updateChildBot } from "../../bots/child-bot-settings.js";
 import { archiveSpawnedBot, spawnBot } from "../../bots/child-bots.js";
 import {
   listDefaultVoices,
   prepareOwnBotSettings,
   readOwnBotSettings,
+  updateOwnBotFromTool,
 } from "../../bots/own-bot-settings.js";
-import { argumentGiven, ignoredFieldsNote } from "../../bots/update-bot-patch.js";
+import {
+  argumentGiven,
+  botSettingsData,
+  ignoredFieldsNote,
+  parseBotSettingsPatch,
+} from "../../bots/update-bot-patch.js";
 import {
   createChildRoutine,
   createFleetGroup,
+  isMuteOnlyToolChange,
   listFleet,
+  modelLabel,
   organizeBot,
   setChildBotModel,
   setChildInstructions,
-  updateChildBot,
   updateFleetGroup,
-  updateOwnBotFromTool,
 } from "../../tools/fleet-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
@@ -40,6 +55,7 @@ import { publishMessage } from "../assembly/run-messages.js";
 import { mayOpenModelStream } from "../lifecycle/run-lifecycle.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import { SELF_ARCHIVED_NOTE } from "./run-tools-fleet.prompt.js";
 
 async function archiveBot(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread, context } = ctx;
@@ -48,6 +64,7 @@ async function archiveBot(ctx: RunContext, call: ToolCall) {
     deps,
     {
       spawnedByBotId: bot.id,
+      runId: run.id,
       userId: run.userId,
       spaceId: run.spaceId,
       confirmName: String(args.confirm_name ?? args.confirmName ?? ""),
@@ -56,7 +73,10 @@ async function archiveBot(ctx: RunContext, call: ToolCall) {
     context,
   );
   if ("error" in archived) return call.finish(archived);
-  if (!(await call.persistEffectResult(archived))) return uncertainEffectResult(name);
+  const self = archived.botId === bot.id;
+  if (self) ctx.state.selfArchived = true;
+  const result = self ? { ...archived, note: SELF_ARCHIVED_NOTE } : archived;
+  if (!(await call.persistEffectResult(result))) return uncertainEffectResult(name);
   try {
     await publishMessage(deps, run, "bot", [
       {
@@ -77,7 +97,7 @@ async function archiveBot(ctx: RunContext, call: ToolCall) {
   } catch (error) {
     getLogger().error("archived bot notification", error);
   }
-  return archived;
+  return result;
 }
 
 /** Writes this bot's instructions quietly; earlier versions stay restorable in its settings. */
@@ -106,6 +126,11 @@ async function commitOwnInstructions(
     }
     let undoVersionId: string | null;
     try {
+      await assertCanChangeLockedBot(
+        tx,
+        { spaceId: run.spaceId, userId: ctx.privateMemberUserId ?? run.userId },
+        botId,
+      );
       undoVersionId = await writeBotInstructions(tx, {
         botId,
         instructions: input.instructions,
@@ -113,7 +138,11 @@ async function commitOwnInstructions(
         expectedInstructions: previousInstructions,
       });
     } catch (error) {
-      if (!(error instanceof InstructionConflictError)) throw error;
+      if (!(error instanceof InstructionConflictError)) {
+        if (error instanceof ClientError || error instanceof IsolationError)
+          return { error: error.message };
+        throw error;
+      }
       // Re-reading cannot rebase this attempt, so point the model at a fresh run.
       return { error: OWN_INSTRUCTIONS_CHANGED_ERROR };
     }
@@ -143,7 +172,7 @@ async function commitOwnInstructions(
 /** This bot's own settings, Spaces and the bots this bot manages. */
 export const fleetTools: ToolHandlers = {
   async create_space(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
     try {
       // The new Space's rows are outside the run's tenant until it exists.
@@ -153,6 +182,20 @@ export const fleetTools: ToolHandlers = {
           userId: run.userId,
           name: String(args.name ?? ""),
         }),
+      );
+      // As spaces.create does for a person's own Space: audit the bot's creation and tell the
+      // member's apps to re-read their Space list, or the new Space stays invisible to them.
+      await recordAuditEvent({
+        action: "space.created",
+        actor: { type: "bot", id: bot.id, label: bot.name },
+        spaceId: space.id,
+        target: { type: "space", id: space.id, label: space.name },
+        runId: run.id,
+        threadId: run.threadId,
+      });
+      await bestEffort(
+        "announce a Space a bot created",
+        deps.events.publishRosterChange?.({ userIds: [run.userId] }),
       );
       return call.finish({ ok: true, spaceId: space.id, name: space.name });
     } catch (error) {
@@ -164,7 +207,7 @@ export const fleetTools: ToolHandlers = {
   },
   async spawn_bot(ctx, call) {
     const { deps, run, runId, bot, thread } = ctx;
-    const { name, args, effectKey } = call;
+    const { name, args } = call;
     const computerModeArg = args.computer_mode;
     let computerMode: "team" | "dedicated" | undefined;
     if (computerModeArg != null && computerModeArg !== "") {
@@ -184,7 +227,6 @@ export const fleetTools: ToolHandlers = {
         userId: run.userId,
       },
       runId,
-      spawnKey: effectKey,
       name: String(args.name ?? ""),
       description: args.description ? String(args.description) : undefined,
       instructions: args.instructions ? String(args.instructions) : undefined,
@@ -193,6 +235,7 @@ export const fleetTools: ToolHandlers = {
     });
     if ("error" in spawned) return call.finish(spawned);
     if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);
+    if (spawned.duplicate) return spawned;
     try {
       await publishMessage(deps, run, "bot", [
         {
@@ -255,10 +298,45 @@ export const fleetTools: ToolHandlers = {
   async update_bot(ctx, call) {
     const { deps, run, bot, thread, context } = ctx;
     const { args } = call;
+    // A private bot's instructions and settings reach every member: only its creator or a Space
+    // owner changes them, from a private chat or a group chat alike.
+    const member = ctx.privateMemberUserId;
+    const actor = { spaceId: run.spaceId, userId: member ?? run.userId };
+    // A member's own mute is theirs to change, as the API treats it.
+    if (
+      !isMuteOnlyToolChange(args) &&
+      (member || isPrivateBot(bot)) &&
+      !(await canManageBotConversationMode(deps.prisma, actor, bot))
+    )
+      return call.finish({
+        error: member
+          ? "Only this bot's creator or a Space owner can change it from a private chat."
+          : "Only this bot's creator or a Space owner can change this bot's settings.",
+      });
     if (argumentGiven(args.bot_id)) {
+      if (
+        args.settings !== undefined &&
+        call.nextApprovedTool !== call.name &&
+        !call.bypassApproval
+      )
+        return call.finish({ error: "This settings change needs the owner's approval." });
+      // As for this bot's own settings, a private chat's member acts, including on their own mute.
       return call.finish(
-        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args),
+        await updateChildBot(
+          { ...deps, runSecrets: ctx.secrets },
+          { ...ctx.fleetRun, userId: actor.userId },
+          args,
+          ctx.context,
+        ),
       );
+    }
+    try {
+      if (!isMuteOnlyToolChange(args)) await assertCanChangeBot(deps.prisma, actor, bot);
+    } catch (error) {
+      if (error instanceof ClientError || error instanceof IsolationError) {
+        return call.finish({ error: error.message });
+      }
+      throw error;
     }
     // A held change (see prepareOwnBotUpdate) runs only once the owner or Auto Review approves it.
     if (typeof args.previousInstructions === "string") {
@@ -276,9 +354,21 @@ export const fleetTools: ToolHandlers = {
         }),
       );
     }
-    const { instructions, model, thinkingLevel, readAloud, voice, ...profile } = args;
+    const {
+      instructions,
+      model,
+      thinkingLevel,
+      readAloud,
+      voice,
+      replyMode,
+      teamChatAmbientEnabled,
+      teamChatRules,
+      memoryScope,
+      disableTools,
+      ...profile
+    } = args;
     const modelDeps = await fleetPrepareDeps(deps, run);
-    const live = await deps.prisma.bot.findUniqueOrThrow({
+    const stored = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
       select: {
         name: true,
@@ -292,8 +382,22 @@ export const fleetTools: ToolHandlers = {
         thinkingLevel: true,
         autoSpeak: true,
         voiceId: true,
+        replyMode: true,
+        teamChatAmbientEnabled: true,
+        teamChatRules: true,
+        memoryScope: true,
+        disabledBuiltinTools: true,
       },
     });
+    // Notifications are each member's own: these are the acting member's.
+    const live = {
+      ...stored,
+      notifyOnFinish: !(await botChatMutedFor(
+        deps.prisma,
+        { botId: bot.id, userId: actor.userId },
+        stored,
+      )),
+    };
     // `instructions_offset` pages through long instructions on a read; it is not a write field.
     const instructionsOffsetArg = args.instructions_offset ?? args.instructionsOffset;
     const writeArgs = { ...args, instructions_offset: undefined, instructionsOffset: undefined };
@@ -329,6 +433,11 @@ export const fleetTools: ToolHandlers = {
       () => listDefaultVoices(deps, run, context),
     );
     if ("error" in settings) return call.finish(settings);
+    const workSettings = parseBotSettingsPatch(
+      { replyMode, teamChatAmbientEnabled, teamChatRules, memoryScope, disableTools },
+      { id: bot.id, disabledBuiltinTools: live.disabledBuiltinTools },
+    );
+    if ("error" in workSettings) return call.finish(workSettings);
     const before = BotSettingsValuesSchema.parse(
       Object.fromEntries(
         Object.keys(settings.data).map((key) => [key, live[key as keyof typeof settings.data]]),
@@ -336,14 +445,13 @@ export const fleetTools: ToolHandlers = {
     );
     // The profile goes first, so a rejected field leaves everything else unchanged for a retry.
     const updated = Object.values(profile).some(argumentGiven)
-      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context)
+      ? await updateOwnBotFromTool(deps, { ...run, ...actor }, thread.id, bot, profile, context)
       : undefined;
     if (updated && "error" in updated) return call.finish(updated);
-    if (
-      Object.entries(settings.data).some(
-        ([key, value]) => before[key as keyof typeof before] !== value,
-      )
-    ) {
+    const settingsChanged = Object.entries(settings.data).some(
+      ([key, value]) => before[key as keyof typeof before] !== value,
+    );
+    if (settingsChanged || Object.keys(workSettings.patch).length) {
       try {
         await commitBotUpdate({
           prisma: deps.prisma,
@@ -352,13 +460,18 @@ export const fleetTools: ToolHandlers = {
           threadId: thread.id,
           botId: bot.id,
           emitBotUpdated: true,
+          actor,
           expectedSettings: before,
-          data: settings.data,
+          data: { ...settings.data, ...botSettingsData(workSettings.patch) },
         });
       } catch (error) {
+        if (error instanceof ClientError || error instanceof IsolationError)
+          return call.finish({ error: error.message });
         if (!isRecordNotFound(error)) throw error;
         return call.finish({ error: "Your settings changed meanwhile; read them and try again." });
       }
+    }
+    if (settingsChanged) {
       await publishMessage(deps, run, "bot", [
         {
           kind: "ask",
@@ -390,8 +503,32 @@ export const fleetTools: ToolHandlers = {
         : {}),
       ...(settings.data.autoSpeak !== undefined ? { readAloud: settings.data.autoSpeak } : {}),
       ...(settings.data.voiceId !== undefined ? { voice: settings.data.voiceId ?? "default" } : {}),
+      ...workSettings.patch,
       ...(argumentGiven(instructions) ? { instructions: "updated" } : {}),
     });
   },
   archive_bot: archiveBot,
 };
+
+/**
+ * Every way an own update_bot call can name the model this bot runs on now: its id,
+ * provider/id, and the label update_bot's read shows. A bot without its own model runs on the
+ * space default, read fresh rather than from this run, which may record an earlier attempt.
+ */
+export async function currentModelNames(
+  ctx: RunContext,
+  bot: { modelProvider: string | null; modelId: string | null },
+): Promise<string[]> {
+  const pinned = Boolean(bot.modelProvider && bot.modelId);
+  const { provider, model } = pinned
+    ? { provider: bot.modelProvider, model: bot.modelId }
+    : await (await fleetPrepareDeps(ctx.deps, ctx.run)).modelChange.defaultModel();
+  if (!provider || !model) return pinned ? [] : ["default"];
+  const label = modelLabel(provider, model);
+  return [
+    model,
+    `${provider}/${model}`,
+    label,
+    ...(pinned ? [] : ["default", `${label} (default)`]),
+  ];
+}

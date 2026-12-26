@@ -1,36 +1,45 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useId, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AccountMenu } from "../../components/account/AccountMenu";
 import { SignupSurvey } from "../../components/account/SignupSurvey";
 import { PageLoading } from "../../components/PageLoading";
 import { useSignOut } from "../../lib/auth/sign-out";
+import { linkedPlanSearch } from "../../lib/billing/plan-selection";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { CompanyStep } from "./company-step";
-import { ensureFirstBot, FirstBotRetry } from "./first-bot";
+import { FirstBotRetry } from "./first-bot";
 import { ModelStep } from "./model-step";
 import { useOnboardingModel } from "./use-onboarding-model";
 
 export function OnboardingPage() {
   const { t } = useLingui();
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const currentSearch = useRef(search);
+  // Step reads can finish after the user dismisses the plans dialog.
+  useLayoutEffect(() => {
+    currentSearch.current = search;
+  }, [search]);
   const fieldId = useId();
-  // The URL holds the survey and model steps, so /onboarding/survey and /onboarding/model open directly.
   const { step: routeStep } = useParams();
   const linkedStep = routeStep === "survey" || routeStep === "model" ? routeStep : undefined;
   // The company step comes first and decides itself whether to hand over to the first bot.
   const [botStep, setBotStep] = useState<"loading" | "company" | "bot">("loading");
   const [surveyDone, setSurveyDone] = useState(false);
   const step = botStep !== "loading" || surveyDone ? botStep : (linkedStep ?? "loading");
+  const [starterCredits, setStarterCredits] = useState(false);
   const [billingEnabled, setBillingEnabled] = useState(false);
-  // The step after the survey; null until me loads.
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
   const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const catalogRead = useRef<AbortController | null>(null);
   const model = useOnboardingModel({
     catalog,
     billingEnabled,
+    starterCredits,
     onConnected: () => goTo("bot"),
   });
   const { error, modelProbe, setError } = model;
@@ -40,17 +49,15 @@ export function OnboardingPage() {
   useEffect(() => {
     const leaving = new AbortController();
     const { signal } = leaving;
-    void Promise.all([
-      rpc.me(undefined, { signal }),
-      rpc.models.list(undefined, { signal }).catch(() => []),
-    ])
-      .then(([me, models]) => {
+    void Promise.all([rpc.me(undefined, { signal }), loadCatalog()])
+      .then(([me]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
-        setCatalog(models);
-        const next = me.needsModel ? "model" : "bot";
+        setStarterCredits(Boolean(me.starterCredits));
+        const next = me.needsModel || me.starterCredits ? "model" : "bot";
         setAfterSurvey(next);
         if (!linkedStep) goTo(me.needsSignupSurvey ? "survey" : next);
+        else if (linkedStep === "survey" && !me.needsSignupSurvey) goTo(next);
       })
       .catch(() => {
         if (signal.aborted) return;
@@ -59,6 +66,8 @@ export function OnboardingPage() {
       });
     return () => {
       leaving.abort();
+      catalogRead.current?.abort();
+      catalogRead.current = null;
       modelProbe.invalidate();
     };
   }, []);
@@ -69,9 +78,33 @@ export function OnboardingPage() {
     goTo(afterSurvey);
   }, [surveyDone, afterSurvey]);
 
+  // Without the catalog the model step has no providers to offer. One read at a time, so a
+  // second click cannot cancel or overrule the read already running.
+  async function loadCatalog() {
+    if (catalogRead.current) return;
+    const read = new AbortController();
+    catalogRead.current = read;
+    try {
+      const models = await rpc.models.list(undefined, { signal: read.signal });
+      if (read.signal.aborted) return;
+      setCatalog(models);
+      setCatalogFailed(false);
+    } catch {
+      if (!read.signal.aborted) setCatalogFailed(true);
+    } finally {
+      if (catalogRead.current === read) catalogRead.current = null;
+    }
+  }
+
   function goTo(next: "survey" | "model" | "bot") {
     if (next === "bot") setBotStep("company");
-    navigate(next === "bot" ? "/onboarding" : `/onboarding/${next}`, { replace: true });
+    navigate(
+      {
+        pathname: next === "bot" ? "/onboarding" : `/onboarding/${next}`,
+        search: linkedPlanSearch(currentSearch.current),
+      },
+      { replace: true },
+    );
   }
 
   async function createFirstBot() {
@@ -79,17 +112,13 @@ export function OnboardingPage() {
     createStartedRef.current = true;
     setError(null);
     try {
-      const bot = await ensureFirstBot();
-      // Onboarding continues conversationally in the thread: greeting first,
-      // then the focus choice (immediate for the first bot).
-      const started = await rpc.onboarding
-        .start({ botId: bot.id })
-        .then(() => true)
-        .catch(() => false);
-      if (started) {
-        await rpc.onboarding.promptFocus({ botId: bot.id }).catch(() => undefined);
-      }
-      navigate(`/app/${bot.id}`);
+      // The server creates and greets Chief only in a Space that never held a chat; otherwise
+      // the app shows the Space as it is. This step only follows the company step's hand-over.
+      const { botId } = await rpc.onboarding.firstBot({ afterCompanyStep: true });
+      navigate({
+        pathname: botId ? `/app/${botId}` : "/app",
+        search: linkedPlanSearch(currentSearch.current),
+      });
     } catch (err) {
       createStartedRef.current = false;
       setError(errorText(err, t`Could not create your bot`));
@@ -106,19 +135,29 @@ export function OnboardingPage() {
       <CompanyStep
         accountMenu={<AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />}
         onSkip={() => setBotStep("bot")}
-        onConfirmed={(chiefBotId) => navigate(`/app/${chiefBotId}`)}
+        onConfirmed={(chiefBotId) =>
+          navigate({
+            pathname: `/app/${chiefBotId}`,
+            search: linkedPlanSearch(currentSearch.current),
+          })
+        }
       />
     );
-
-  // Loading, and creating the first bot, both wait on one spinner until the chat opens.
-  if (step === "loading" || (step === "bot" && !error)) return <PageLoading />;
+  if ((step === "model" && !afterSurvey) || step === "loading" || (step === "bot" && !error))
+    return <PageLoading />;
 
   return (
     <div className="min-h-full bg-background px-6 py-12" data-rakazo-surface="onboarding">
       <AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />
       <div className="mx-auto w-full max-w-[560px]">
         {step === "survey" ? <SignupSurvey onDone={() => setSurveyDone(true)} /> : null}
-        {step === "model" ? <ModelStep model={model} fieldId={fieldId} /> : null}
+        {step === "model" ? (
+          <ModelStep
+            model={model}
+            fieldId={fieldId}
+            onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}
+          />
+        ) : null}
         {step === "bot" ? (
           <FirstBotRetry error={error} onRetry={() => void createFirstBot()} />
         ) : null}

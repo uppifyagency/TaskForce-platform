@@ -6,6 +6,7 @@ import {
   compatibleConnectionReady,
   connectionFormFields,
   connectionFormModelId,
+  dataRetentionDirty,
   modelConnectRequest,
 } from "./model-connection-form.js";
 
@@ -79,6 +80,21 @@ describe("connectionFormModelId", () => {
     ).toBe("sonnet");
   });
 
+  it("edits the saved connection model without enabling a display-only Space pin", () => {
+    expect(
+      connectionFormModelId({
+        catalog,
+        provider: COMPATIBLE,
+        credential: credential({
+          provider: COMPATIBLE,
+          modelId: "space",
+          displayOnlyModelId: "space",
+          preferenceModelId: "saved",
+        }),
+      }),
+    ).toBe("saved");
+  });
+
   it("opens a new OpenAI-compatible connection empty instead of on another server's model", () => {
     const defaults = { defaultProvider: COMPATIBLE, defaultModel: "local-model" };
     expect(connectionFormModelId({ catalog, provider: COMPATIBLE, defaults })).toBe("");
@@ -111,6 +127,23 @@ describe("connectionFormFields", () => {
       accountId: "",
       gatewayId: "",
     });
+  });
+
+  it("starts a new preset connection on the protocol the preset names", () => {
+    const presetUrl = "https://hosted.example/v1";
+    const fields = connectionFormFields({
+      catalog: [
+        {
+          provider: COMPATIBLE,
+          id: "",
+          endpointPresets: [{ name: "Hosted", baseUrl: presetUrl, apiProtocol: "responses" }],
+        },
+      ],
+      provider: COMPATIBLE,
+      modelId: "",
+      presetBaseUrl: presetUrl,
+    });
+    expect(fields.apiProtocol).toBe("responses");
   });
 
   it("shows a saved OpenAI-compatible connection, whose models choose their own effort", () => {
@@ -261,6 +294,32 @@ describe("modelConnectRequest", () => {
     });
   });
 
+  it("changes session affinity without copying a server's cache settings to another URL", () => {
+    const saved = credential({
+      baseUrl: "https://gateway.example/v1",
+      cacheCapabilities: { scope: "account", retentionMs: 300000, sessionAffinity: true },
+    });
+    const save = (baseUrl: string, sessionAffinity: boolean) => {
+      const request = modelConnectRequest({
+        selected: { provider: COMPATIBLE, id: "m" },
+        credential: saved,
+        credentialId: saved.id,
+        form: draft({ baseUrl, modelId: "m", sessionAffinity }),
+      });
+      if (request.status !== "ready") throw new Error("Missing connection");
+      return request.input.cacheCapabilities;
+    };
+    expect(save("https://gateway.example/v1/", false)).toEqual({
+      ...saved.cacheCapabilities,
+      sessionAffinity: false,
+    });
+    expect(save("https://other.example/v1", false)).toBeUndefined();
+    expect(save("https://other.example/v1", true)).toEqual({
+      scope: "connection",
+      sessionAffinity: true,
+    });
+  });
+
   it("saves an OpenAI-compatible connection without repeating its default in the enabled list", () => {
     const request = modelConnectRequest({
       form: draft({
@@ -293,6 +352,73 @@ describe("modelConnectRequest", () => {
         credentialId: "credential-fixture",
       },
     });
+  });
+});
+
+describe("zero data retention form", () => {
+  const gateway = { provider: "example-gateway", providerName: "Gateway", id: "jev" };
+  const withControl = { ...gateway, dataRetentionControl: true as const };
+
+  it("shows the toggle only for a provider that offers it, from the saved connection", () => {
+    const catalogWithControl = [
+      { provider: "example-gateway", id: "jev", dataRetentionControl: true as const },
+    ];
+    const fields = (credentialFixture?: ModelCredential) =>
+      connectionFormFields({
+        catalog: catalogWithControl,
+        provider: "example-gateway",
+        modelId: "jev",
+        credential: credentialFixture,
+      });
+    expect(fields().zeroDataRetention).toBe(false);
+    expect(
+      fields(credential({ provider: "example-gateway", zeroDataRetention: true }))
+        .zeroDataRetention,
+    ).toBe(true);
+    expect(
+      connectionFormFields({ catalog, provider: "example-gateway", modelId: "jev" }),
+    ).not.toHaveProperty("zeroDataRetention");
+  });
+
+  it("always sends an explicit value so turning it off clears it", () => {
+    const saved = credential({
+      provider: "example-gateway",
+      modelId: "jev",
+      zeroDataRetention: true,
+    });
+    const off = modelConnectRequest({
+      form: draft({ zeroDataRetention: false }),
+      selected: withControl,
+      credential: saved,
+      credentialId: saved.id,
+    });
+    expect(off.status === "ready" && off.input).toMatchObject({ zeroDataRetention: false });
+    const omitted = modelConnectRequest({
+      form: draft({ apiKey: "sk-long-enough" }),
+      selected: withControl,
+      credentialId: null,
+    });
+    expect(omitted.status === "ready" && omitted.input).toMatchObject({ zeroDataRetention: false });
+  });
+
+  it("sends nothing for a provider without the control, even if the form holds a value", () => {
+    const request = modelConnectRequest({
+      form: draft({ apiKey: "sk-long-enough", zeroDataRetention: true }),
+      selected: gateway,
+      credentialId: null,
+    });
+    expect(request.status === "ready" && request.input).not.toHaveProperty("zeroDataRetention");
+  });
+
+  it("is dirty only when the toggle differs from the saved connection", () => {
+    const saved = credential({ provider: "example-gateway", zeroDataRetention: true });
+    expect(dataRetentionDirty(withControl, false, saved)).toBe(true);
+    expect(dataRetentionDirty(withControl, true, saved)).toBe(false);
+    expect(dataRetentionDirty(withControl, true, credential({ provider: "example-gateway" }))).toBe(
+      true,
+    );
+    expect(dataRetentionDirty(withControl, false, undefined)).toBe(false);
+    expect(dataRetentionDirty({ dataRetentionControl: undefined }, true, undefined)).toBe(false);
   });
 });
 

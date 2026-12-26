@@ -30,3 +30,39 @@ export function firstVisibleTranscriptRow(
   }
   return null;
 }
+
+/**
+ * Where following a reply must stop so its first row stays at the top of the viewport, or null
+ * while the whole reply still fits and following can go on to the end.
+ */
+export function replyStartScrollTop(
+  element: Pick<
+    HTMLElement,
+    "scrollHeight" | "scrollTop" | "clientHeight" | "getBoundingClientRect"
+  >,
+  row: Pick<HTMLElement, "getBoundingClientRect">,
+  scrollPaddingTop: number,
+): number | null {
+  const top =
+    row.getBoundingClientRect().top -
+    element.getBoundingClientRect().top +
+    element.scrollTop -
+    scrollPaddingTop;
+  return element.scrollHeight - element.clientHeight > top ? Math.max(0, top) : null;
+}
+
+/** The first reply row shown after the last of the messages in `before`; older history never counts. */
+export function firstReplyRow(
+  element: HTMLElement,
+  messages: readonly { id: string; role: string }[],
+  before: ReadonlySet<string> | null,
+): HTMLElement | null {
+  if (!before) return null;
+  const start = messages.findLastIndex((message) => before.has(message.id)) + 1;
+  for (const message of messages.slice(start)) {
+    if (message.role === "user") continue;
+    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
+    if (row) return row;
+  }
+  return null;
+}

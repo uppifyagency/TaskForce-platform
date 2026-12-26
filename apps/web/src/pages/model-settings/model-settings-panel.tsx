@@ -1,22 +1,34 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCredential, ModelSettings } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import {
+  MAX_MODEL_CONTEXT_WINDOW,
+  MAX_MODEL_MAX_TOKENS,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "@rakazo/contracts";
 import type { ModelSettingsFields as Fields } from "@rakazo/core";
 import {
-  credentialModelSettings,
   modelCapabilitiesConfigurable,
   modelHasOwnSettings,
   modelSettingsDefaults,
-  modelSettingsFields,
-  modelSettingsRequest,
+  modelSettingsForm,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { Button, ModelSettingsFields } from "@rakazo/ui-web";
+import { modelProtocolOverrides } from "@rakazo/i18n/model-provider";
+import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+import {
+  Button,
+  Field,
+  FieldLabel,
+  FormActions,
+  ModelSettingsFields,
+  OptionSelect,
+  toast,
+} from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Notice } from "../../components/Notice";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
 
 /** One model's own settings on the connection that runs it. */
 export function ModelSettingsPanel({
@@ -30,15 +42,20 @@ export function ModelSettingsPanel({
 }) {
   const { t } = useLingui();
   const provider = credential.provider;
-  const saved = modelSettingsFields(credentialModelSettings(credential, modelId), entry);
+  const protocolId = useId();
   // Unedited fields follow what is saved, including after a save or reset.
-  const [edited, setEdited] = useState<Fields | null>(null);
-  const fields = edited ?? saved;
+  const [edited, setEdited] = useState<Partial<Fields>>();
+  const { fields, thinkingLevels, request, dirty } = modelSettingsForm(
+    credential,
+    entry,
+    modelId,
+    edited,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const persist = useSave({
+    failed: t`Could not save model settings`,
     save: async (settings: ModelSettings, rpc) => {
       await rpc.models.saveModelSettings({ credentialId: credential.id, modelId, settings });
       // Shown as saved even if reading the connections again fails.
@@ -52,33 +69,29 @@ export function ModelSettingsPanel({
     },
     stale: [queries.models.credentials.key(), queries.models.list.key()],
     onSaved: () => {
-      setEdited(null);
-      setNotice(t`Saved.`);
+      setEdited(undefined);
+      toast.success(t`Saved`);
     },
   });
   const pending = persist.pending;
-  const defaults = modelSettingsDefaults(provider, entry);
+  const runs = credential.modelDefaults?.[modelId];
+  const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
-  const dirty = (Object.keys(fields) as (keyof Fields)[]).some((key) => fields[key] !== saved[key]);
-
   const customized = modelHasOwnSettings(credential, modelId);
 
   const update = (patch: Partial<Fields>) => {
-    setEdited({ ...fields, ...patch });
+    setEdited((current) => ({ ...current, ...patch }));
     setError(null);
-    setNotice(null);
     persist.reset();
   };
 
   function run(settings: ModelSettings) {
     if (pending) return;
     setError(null);
-    setNotice(null);
     persist.run(settings);
   }
 
   function save() {
-    const request = modelSettingsRequest({ fields, provider, entry });
     if (request.status === "invalid") {
       persist.reset();
       setError(
@@ -97,15 +110,10 @@ export function ModelSettingsPanel({
 
   return (
     <>
-      {persist.error || error ? (
-        <p className="mb-4 text-body text-destructive" role="alert">
-          {persist.error ? errorText(persist.error, t`Could not save model settings`) : error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="mb-4 text-body text-success" role="status">
-          {notice}
-        </p>
+      {error ? (
+        <Notice tone="error" className="mb-4">
+          {error}
+        </Notice>
       ) : null}
       <ModelSettingsFields
         disabled={pending}
@@ -124,30 +132,56 @@ export function ModelSettingsPanel({
         maxImagesPerPrompt={fields.maxImagesPerPrompt}
         onMaxImagesPerPromptChange={(maxImagesPerPrompt) => update({ maxImagesPerPrompt })}
         maxImagesLabel={t`Maximum images per request`}
-        reasoning={fields.reasoning}
-        onReasoningChange={(reasoning) => update({ reasoning })}
-        reasoningLabel={t`Supports thinking`}
+        thinkingLevel={fields.thinkingLevel}
+        thinkingLevels={thinkingLevels.map((level) => ({
+          value: level,
+          label: thinkingLevelLabel(level),
+        }))}
+        onThinkingLevelChange={(thinkingLevel) => update({ thinkingLevel })}
+        thinkingLabel={t`Thinking`}
       />
+      {provider === OPENAI_COMPATIBLE_PROVIDER_ID ? (
+        <Field orientation="horizontal" className="mt-3 flex-wrap text-body text-muted-foreground">
+          <FieldLabel htmlFor={protocolId}>
+            <Trans>Protocol</Trans>
+          </FieldLabel>
+          <OptionSelect
+            id={protocolId}
+            className="w-64 max-w-full text-foreground"
+            disabled={pending}
+            value={fields.apiProtocol ?? ""}
+            options={modelProtocolOverrides(credential.apiProtocol).map(({ key, label }) => ({
+              value: key,
+              label,
+            }))}
+            onValueChange={(value) => update({ apiProtocol: value || undefined })}
+          />
+        </Field>
+      ) : null}
       {dirty || customized ? (
-        <div className="mt-4 flex items-center gap-2">
+        <FormActions
+          className="mt-4"
+          destructive={
+            customized ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                disabled={pending}
+                onClick={() => run({})}
+              >
+                <Trans>Reset to defaults</Trans>
+              </Button>
+            ) : null
+          }
+        >
           {dirty ? (
             <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={save}>
               {pending ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
             </Button>
           ) : null}
-          {customized ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              disabled={pending}
-              onClick={() => run({})}
-            >
-              <Trans>Reset to defaults</Trans>
-            </Button>
-          ) : null}
-        </div>
+        </FormActions>
       ) : null}
     </>
   );

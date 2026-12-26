@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { UnreferencedMachine, UnreferencedMachineRecords } from "@rakazo/adapter-kit";
 import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { COMPUTER_SIZE_SPECS } from "@rakazo/contracts";
+import { COMPUTER_SIZE_SPECS, ComputerSizeSchema } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type {
   CommandResult,
@@ -10,15 +10,21 @@ import type {
   RemoteDesktop,
   RemoteDesktopSdk,
 } from "../../../computers/sandbox/remote-desktop-sandbox.js";
-import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-desktop-sandbox.js";
+import {
+  listRemoteEntries,
+  RemoteDesktopSandboxProvider,
+  remoteEntryInfo,
+} from "../../../computers/sandbox/remote-desktop-sandbox.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
 import {
   isSandboxGoneError,
+  isSandboxNotFoundError,
   isSandboxUnsafeStopError,
-  SandboxUnsafeStopError,
+  pauseAfterUnsafeCommand,
+  SandboxPausedError,
   sandboxNotFoundError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
@@ -150,7 +156,11 @@ export function instaboxSdk(
   machines?: UnreferencedMachineRecords,
 ): RemoteDesktopSdk {
   let loaded: Promise<InstaboxApi> | undefined;
-  const api = () => (loaded ??= load());
+  const api = () =>
+    (loaded ??= load().catch((error: unknown) => {
+      loaded = undefined;
+      throw error;
+    }));
   const reach = async (id: string, resume: boolean) => {
     try {
       return await (await api()).connect(id, resume);
@@ -217,9 +227,7 @@ export function instaboxSdk(
         throw translate(error, id);
       }
       const want = specOf(size);
-      const have = info.machine.spec;
-      if (info.state === "running" || (have.vcpus === want.vcpus && have.memMiB === want.memMiB))
-        return;
+      if (info.state === "running" || sameSpec(info.machine.spec, want)) return;
       try {
         await machine.resize(want);
       } catch (error) {
@@ -235,9 +243,15 @@ export function instaboxSdk(
     },
     connectRunning: async (id) => {
       const machine = await reach(id, false);
-      if ((await state(machine)) !== "running")
-        throw new Error("instabox computer is paused; start it before using it");
+      const current = await state(machine);
+      if (current === "suspended" || current === "stopped")
+        throw new SandboxPausedError("instabox computer is paused; start it before using it");
+      if (current !== "running") throw new Error("instabox computer is not running");
       return openDesktop(machine, false, pause(machine));
+    },
+    isStopped: async (id) => {
+      const current = await state(await reach(id, false));
+      return current === "suspended" || current === "stopped";
     },
     isRunning: async (id) => (await state(await reach(id, false))) === "running",
     pause: async (id) => {
@@ -245,7 +259,7 @@ export function instaboxSdk(
       try {
         machine = await reach(id, false);
       } catch (error) {
-        if (error instanceof Error && error.name === "SandboxNotFoundError") return;
+        if (isSandboxNotFoundError(error)) return;
         throw error;
       }
       const current = await state(machine);
@@ -289,6 +303,10 @@ export function instaboxDesktop(
 ): RemoteDesktop {
   return {
     sandboxId: machine.sandboxId,
+    readSize: async () => {
+      const { spec } = (await machine.getInfo()).machine;
+      return ComputerSizeSchema.options.find((size) => sameSpec(spec, specOf(size)));
+    },
     getHost: (port) => {
       if (port !== SCREEN_PORT)
         throw new Error(`instabox computer publishes port ${SCREEN_PORT} only`);
@@ -317,23 +335,16 @@ export function instaboxDesktop(
         await checked(machine, `mkdir -p -- ${shellQuote(path)}`, pause);
         return true;
       },
-      list: async (path, options) => listEntries(machine, path, pause, options.signal),
-      getInfo: async (path, options) => {
-        const result = await runCommand(
-          machine,
-          `stat -L -c '%s %a' -- ${shellQuote(path)}`,
-          { signal: options.signal },
-          pause,
-        );
-        if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `no such file: ${path}`);
-        const [size, mode] = result.stdout.trim().split(" ");
-        return {
-          name: path.split("/").at(-1) ?? path,
-          type: "file",
-          size: Number(size),
-          mode: Number.parseInt(mode ?? "0", 8),
-        };
-      },
+      list: (path, options) =>
+        listRemoteEntries(
+          (command) => runCommand(machine, command, { signal: options.signal }, pause),
+          path,
+        ),
+      getInfo: (path, options) =>
+        remoteEntryInfo(
+          (command) => runCommand(machine, command, { signal: options.signal }, pause),
+          path,
+        ),
       read: async (path, options) => {
         options.signal?.throwIfAborted();
         try {
@@ -359,35 +370,6 @@ export function instaboxDesktop(
       },
     },
   };
-}
-
-/** One entry per line: type, size, octal mode, then the name, which ends at the NUL. */
-async function listEntries(
-  machine: InstaboxMachine,
-  path: string,
-  pause: () => Promise<void>,
-  signal?: AbortSignal,
-) {
-  const result = await runCommand(
-    machine,
-    `find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %s %m %f\\0'`,
-    { signal },
-    pause,
-  );
-  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `cannot list ${path}`);
-  return result.stdout
-    .split("\0")
-    .filter(Boolean)
-    .map((line) => {
-      const [kind, size, mode] = line.split(" ", 3);
-      const name = line.split(" ").slice(3).join(" ");
-      return {
-        name,
-        type: kind === "f" ? "file" : kind === "d" ? "dir" : "other",
-        size: Number(size),
-        mode: Number.parseInt(mode ?? "0", 8),
-      };
-    });
 }
 
 async function checked(
@@ -455,7 +437,7 @@ async function runJob(
       throw translated;
     }
     // The process can start before its start result reaches us, leaving no job to kill.
-    return pauseAfterUnsafeCommand(pause, error);
+    return pauseAfterUnsafeCommand("instabox", pause, error);
   }
   if (signal?.aborted) {
     await confirmJobStopped(job, pause);
@@ -494,22 +476,7 @@ async function confirmJobStopped(job: InstaboxJob, pause: () => Promise<void>): 
     }
     if (attempt < 2) await delay(250 * 2 ** attempt);
   }
-  return pauseAfterUnsafeCommand(pause, cause);
-}
-
-async function pauseAfterUnsafeCommand(pause: () => Promise<void>, cause: unknown): Promise<never> {
-  try {
-    await pause();
-  } catch (pauseError) {
-    throw new SandboxUnsafeStopError(
-      "instabox command termination failed and the safety stop could not be completed; the computer may still be running",
-      new AggregateError([cause, pauseError]),
-    );
-  }
-  throw new SandboxUnsafeStopError(
-    "instabox computer was paused after command termination failed; the command may remain suspended",
-    cause,
-  );
+  return pauseAfterUnsafeCommand("instabox", pause, cause);
 }
 
 function commandResult(
@@ -560,6 +527,10 @@ function isFailedOperation(error: unknown): boolean {
 function specOf(size: ComputerSize): InstaboxSpec {
   const { vcpus, memoryGb } = COMPUTER_SIZE_SPECS[size];
   return { vcpus, memMiB: memoryGb * 1024 };
+}
+
+function sameSpec(left: InstaboxSpec, right: InstaboxSpec): boolean {
+  return left.vcpus === right.vcpus && left.memMiB === right.memMiB;
 }
 
 function isInsideComputerNotFound(error: Error): boolean {

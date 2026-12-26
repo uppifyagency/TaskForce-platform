@@ -112,10 +112,11 @@ preview again.
 ### 5. Submit to the marketplace
 
 1. Open [Submit a plugin](https://rakazo.com/plugins/submit/), also linked from Integrations.
-2. Enter your email, plugin name, HTTPS logo URL, public GitHub repository or folder URL,
-   description, and testing instructions. A website URL is optional.
-3. Explain how to exercise the tools and authentication without including real credentials.
-   Check **I've tested this plugin in Rakazo and it works**, then choose **Submit plugin**.
+2. Enter the public GitHub repository or folder URL and your email. Review the name and
+   description from the manifest and fill in anything missing.
+3. Add reviewer notes if access requires an invitation or there is a particular action to try.
+   To claim an existing integration page at the same time, paste its Rakazo URL and enter
+   a website to link and an email at that domain.
 
 Every submission is reviewed and the result is emailed to you. Approval checks the plugin
 preview and remote endpoint safety, requires at least one skill or MCP server, and refuses
@@ -136,16 +137,21 @@ become skills that instruct the bot to call `run_subagent`.
 
 ## Compatibility and updates
 
-Rakazo also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json` or
-`.grok-plugin/plugin.json` manifests. Legacy formats use `mcp.json` or `.mcp.json` and also
+Rakazo also reads Agent Plugins 1.0.0 and legacy `.cursor-plugin/plugin.json`,
+`.grok-plugin/plugin.json`, `.claude-plugin/plugin.json` (Claude Code) or
+`.codex-plugin/plugin.json` (Codex) manifests, in that order when a plugin ships more than
+one. Legacy formats use `mcp.json` or `.mcp.json` and also
 accept `http` as an alias for `streamable-http`. Component locations are fixed; manifest
 fields cannot relocate them.
 
-Editor hooks, rules, automations, local MCP execution, and skill scripts or binaries are
-not supported. Text references beside a `SKILL.md` can be installed with it; symlinks and
-submodules cannot. Keep the plugin small: at most 200 fetched component files, 100,000 bytes
-per file, and 4,000,000 bytes total. Each skill allows up to 40 reference files totaling
-400,000 bytes.
+Editor hooks, rules, automations, and local MCP execution are not supported. Text files
+beside a `SKILL.md` install with it, scripts included (such as `.py`, `.sh`, `.js`, or an
+extensionless file under `scripts/`). Binary files, symlinks, and submodules do not: a skill
+that has one is skipped. Nothing in a plugin runs when you preview or add it. Scripts are
+stored as text, and the preview marks a skill that has them. A bot runs one only when it
+chooses to, inside its own sandboxed [computer](./computer.md). Keep the plugin small: at most
+200 fetched component files, 100,000 bytes per file, and 4,000,000 bytes total. Each skill
+allows up to 40 files totaling 400,000 bytes.
 
 Existing installs remain pinned. To test an update, remove the installed plugin and install
 again from the updated source. Changing `version` alone does not update installs.

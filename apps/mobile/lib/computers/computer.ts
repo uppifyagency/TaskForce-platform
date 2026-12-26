@@ -1,8 +1,9 @@
 import { ph, t } from "@lingui/core/macro";
-import type { ComputerMode, ComputerStatus as ContractComputerStatus } from "@rakazo/contracts";
+import type { ComputerStatus as ContractComputerStatus } from "@rakazo/contracts";
 import { isLocalhostOrLoopbackIp, isPrivateNetworkHost } from "@rakazo/contracts";
 import type { ScreenPageState } from "@rakazo/core";
-import { isRetryableError, SCREEN_PAGE_STATES } from "@rakazo/core";
+import { isRetryableError, SCREEN_PAGE_STATES, screenProbeStatus } from "@rakazo/core";
+import { computerLabel } from "@rakazo/i18n/computer-usage";
 
 /**
  * Computer lifecycle calls create, start or stop a container (booting, switching between the
@@ -170,27 +171,10 @@ export function nextLoadedScreenUrl(
   return retainScreenSource(held, next, now);
 }
 
-export function previewPlaceholder(
-  state: string | undefined,
-  booting: boolean,
-  name: string,
-  mode?: ComputerMode,
-): string {
-  if (state === "booting" || booting) return t`Booting live desktop…`;
-  if (state === "running") return computerLabel(mode, name);
-  if (state === "suspended") return t`Computer is asleep. Take control to wake it.`;
-  if (state === "error") return t`Computer failed to boot`;
-  return t`Computer is stopped`;
-}
-
 export function controlLabel(computer: ComputerStatus | null, name: string) {
   if (computer?.busyBotName) return t`${ph({ name: computer.busyBotName })} is using it`;
   if (computer?.state === "suspended") return t`Asleep`;
   return computerLabel(computer?.mode, name);
-}
-
-export function computerLabel(mode: ComputerMode | undefined, name: string) {
-  return mode === "dedicated" ? t`${name}’s computer` : t`Team Computer`;
 }
 
 /**
@@ -219,26 +203,12 @@ export function screenPageState(data: string): ScreenPageState | null {
  * the server's status-only probe, which never redirects. React Native follows redirects
  * whatever `redirect` says, so an answer from anywhere but the URL asked counts as no page (0).
  */
-export async function screenPageStatus(
+export function screenPageStatus(
   url: string,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
 ): Promise<number | null> {
-  try {
-    const response = await fetchImpl(url, {
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "manual",
-      signal,
-    });
-    void response.body?.cancel().catch(() => undefined);
-    const elsewhere = Boolean(response.url) && response.url !== url;
-    return elsewhere || response.redirected || response.type === "opaqueredirect"
-      ? 0
-      : response.status;
-  } catch {
-    return null;
-  }
+  return screenProbeStatus(url, { fetchImpl, signal, credentials: "omit", checkResponseUrl: true });
 }
 
 /**

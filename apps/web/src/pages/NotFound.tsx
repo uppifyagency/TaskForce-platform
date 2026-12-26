@@ -2,13 +2,17 @@ import { Trans } from "@lingui/react/macro";
 import { Link } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
 import { WindowChrome } from "../components/WindowChrome";
+import { desktopBridge, windowChromeKind } from "../lib/platform/desktop";
 
 export function NotFoundPage() {
+  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
   return (
     <div className="flex min-h-full flex-col bg-background" data-rakazo-surface="not-found">
-      <div className="app-drag flex gap-2 px-5 py-[18px]">
-        <WindowChrome />
-      </div>
+      {hasWindowChrome ? (
+        <div className="app-drag flex gap-2 px-5 py-[18px]">
+          <WindowChrome />
+        </div>
+      ) : null}
       <main className="flex flex-1 flex-col items-center justify-center gap-8 px-5 pb-[90px] text-center">
         <BrandLockup />
         <div className="flex flex-col items-center gap-3">

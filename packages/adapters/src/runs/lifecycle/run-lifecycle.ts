@@ -1,20 +1,39 @@
-import { SandboxUnavailableError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
+import {
+  SandboxDiskTooLargeError,
+  SandboxRateLimitError,
+  SandboxUnavailableError,
+  SandboxUnresponsiveError,
+} from "@rakazo/adapter-kit";
 import type { RunStatus } from "@rakazo/contracts";
 import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
+  isConversationalRun,
   isTerminal,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   nextFence,
+  PERSON_RUN_TRIGGERS,
   redactSecrets,
   truncatePlainText,
   userRunError,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { databaseOutage, retryWhileDatabaseUnavailable, spaceTakesWork } from "@rakazo/db";
+import type { Bot, Prisma, PrismaClient } from "@rakazo/db";
+import {
+  appendEventInTransaction,
+  databaseOutage,
+  retryWhileDatabaseUnavailable,
+  spaceTakesWork,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
-import { sleepDeferReason } from "../../computers/computer-idle.js";
+import {
+  routineSleepNotAfter,
+  scheduleComputerSleep,
+  sleepDeferReason,
+} from "../../computers/computer-idle.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   ComputerBusyError,
@@ -22,18 +41,26 @@ import {
 } from "../../computers/computer-lifecycle.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
-import {
-  routineClaimWaitsForConversation,
-  startRoutineRunsWaitingOn,
-} from "../../routines/routine-conversation.js";
+import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import {
+  computerNeedsRecovery,
+  computerRunError,
+  RunComputerFailedError,
+} from "../assembly/run-computer.js";
 import type { RunComputerUseState, RunLeaseState } from "../assembly/run-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { TakeoverResumeCheckpoint } from "../turn/takeover-resume.js";
 import { continueRunClaimFence, TAKEOVER_RESUME_CHECKPOINTS } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import {
+  claimWaitsForChat,
+  isWaitingForFirstChatTurn,
+  startNextRunWaitingOnChat,
+} from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
+import { RunOriginUnauthorizedError } from "./run-origin.js";
 
 /**
  * Avoid an expensive remote workspace export when a turn never touched the computer. A failed
@@ -41,27 +68,54 @@ import { notifyRun } from "./run-notifications.js";
  * sleep checkpoints them again before stopping it. Only cancelling the run stops it.
  */
 export function createRunWorkspaceCheckpoint(
-  checkpoint: () => Promise<unknown>,
+  checkpoint: (target?: string) => Promise<unknown>,
   computer: { id: string; kind: string },
   signal?: AbortSignal,
+  cancellationState?: () => { shuttingDown: boolean; leaseValid: boolean },
 ) {
-  let dirty = false;
+  type Save = "clean" | "local" | { target: string };
+  let save: Save = "clean";
+  function logCancellation(phase: "before_start" | "in_progress") {
+    getLogger().info("computer.checkpoint_cancelled", {
+      "computer.id": computer.id,
+      provider: computer.kind,
+      phase,
+      ...cancellationState?.(),
+    });
+  }
   return {
+    pendingTarget() {
+      return typeof save === "object" ? save.target : undefined;
+    },
+    hasLocalChanges() {
+      return save === "local";
+    },
+    resume(target: string) {
+      if (save === "clean") save = { target };
+    },
     markDirty() {
-      dirty = true;
+      save = "local";
     },
     markFiles(files: readonly unknown[]) {
-      if (files.length > 0) dirty = true;
+      if (files.length > 0) save = "local";
     },
     async flush() {
-      if (!dirty) return false;
-      dirty = false;
+      if (save === "clean") return false;
+      if (signal?.aborted) {
+        logCancellation("before_start");
+        signal.throwIfAborted();
+      }
+      const pending = save;
+      save = "clean";
       try {
-        await checkpoint();
+        await checkpoint(pending === "local" ? undefined : pending.target);
         return true;
       } catch (error) {
-        dirty = true;
-        if (signal?.aborted) throw error;
+        if (save === "clean") save = pending;
+        if (signal?.aborted) {
+          logCancellation("in_progress");
+          throw error;
+        }
         getLogger().warn("computer.checkpoint_deferred", {
           "computer.id": computer.id,
           provider: computer.kind,
@@ -99,6 +153,7 @@ export async function failRunBeforeTurn(
   botName: string,
   lease: { attemptId: string; workerId: string; fence: number },
   message: string,
+  options?: { pauseRoutineOnRepeat?: boolean },
 ): Promise<boolean> {
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -111,9 +166,20 @@ export async function failRunBeforeTurn(
     leaseFence: lease.fence,
     outcome: "failed",
     error: message,
+    // Nothing has run yet, so the reply can start afresh once the sign-in is renewed.
+    retryable:
+      run.trigger === "user" && lease.fence === 1 && message === MODEL_SIGN_IN_EXPIRED_ERROR,
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);
+  if (options?.pauseRoutineOnRepeat && run.trigger === "routine" && run.routineId) {
+    await pauseRoutineAfterRepeatedFailures(deps, {
+      routineId: run.routineId,
+      userId: run.userId,
+      spaceId: run.spaceId,
+      botId: run.botId,
+    });
+  }
   if (run.trigger === "bot_message") {
     await returnBotMessageOutcome(
       deps,
@@ -173,13 +239,26 @@ export const RUN_SETUP_FAILURE_LIMIT = 8;
 /** The most of a setup failure's reason an attempt keeps; the log line has the whole error. */
 export const RUN_SETUP_FAILURE_REASON_MAX = 2_000;
 
-/** A paused turn's pending tool is not offered right now, such as while the user's own computer is offline. */
+/** A paused turn's pending tool is not offered right now, such as after the user unpaired their computer. */
 export class PausedTurnToolsUnavailableError extends Error {
   constructor() {
     super(
       "A tool this paused task was using is not available, so it cannot continue. Start the task again.",
     );
     this.name = "PausedTurnToolsUnavailableError";
+  }
+}
+
+/**
+ * A paused turn's saved model is not in its provider's catalog right now. A catalog that could
+ * not be read looks the same, so setup retries it quietly; past the retry limit the run fails.
+ */
+export class PausedTurnModelUnlistedError extends Error {
+  constructor() {
+    super(
+      "A model this paused task was using is no longer offered by its provider, so it cannot continue. Choose another model and start the task again.",
+    );
+    this.name = "PausedTurnModelUnlistedError";
   }
 }
 
@@ -218,23 +297,30 @@ export function providerOutageRetryDelay(priorFailures: number): number {
 /**
  * A bot uses its computer for one run at a time, and runs that found it held wait without
  * a retry timer. The run releasing it starts the next one due. Runs backing off after a
- * failure keep their delay.
+ * failure keep their delay. A person waiting for an answer goes before background work.
  */
 export async function startNextWaitingRun(
   deps: ExecutorDeps,
   botId: string,
   releasedBy: string,
 ): Promise<void> {
-  const next = await deps.prisma.run.findFirst({
-    where: {
-      botId,
-      status: "queued",
-      id: { not: releasedBy },
-      OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true },
-  });
+  const now = new Date();
+  const due: Prisma.RunWhereInput = {
+    botId,
+    id: { not: releasedBy },
+    OR: [
+      { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+      { status: "waiting_takeover", wakeAt: { lte: now } },
+    ],
+  };
+  const oldest = (where: Prisma.RunWhereInput) =>
+    deps.prisma.run.findFirst({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true },
+    });
+  const next =
+    (await oldest({ ...due, trigger: { in: [...PERSON_RUN_TRIGGERS] } })) ?? (await oldest(due));
   if (next) await wakeRun(deps.jobs, next.id);
 }
 
@@ -281,11 +367,12 @@ export async function writeComputerRunRequeue(
     leaseOwner: workerId,
     leaseFence: fence,
   };
-  // With no retry timer a queued run is due now.
-  const queuedWakeAt = retryAt ?? new Date();
+  // With no retry timer a parked run (including a due waiting_takeover steering turn)
+  // stays due for the release instead of dropping its wake.
+  const wakeAt = retryAt ?? new Date();
   const releasedHold = {
     status: "queued" as const,
-    wakeAt: queuedWakeAt,
+    wakeAt,
     error,
     leaseOwner: null,
     leaseExpiresAt: null,
@@ -301,7 +388,7 @@ export async function writeComputerRunRequeue(
   const requeue = computerRunRequeueData(resumeCheckpoint, error, heldForTakeover);
   const planned = await deps.prisma.run.updateMany({
     where: { ...whereLease, checkpoint: null },
-    data: { ...requeue, wakeAt: requeue.status === "queued" ? queuedWakeAt : retryAt },
+    data: { ...requeue, wakeAt },
   });
   if (planned.count === 1) return true;
   const retried = await deps.prisma.run.updateMany({
@@ -325,24 +412,102 @@ export async function requeueInterruptedRun(
   workerId: string,
   fence: number,
   wakeAt = new Date(),
+  quotaWait?: {
+    threadId: string;
+    bot: Pick<Bot, "id" | "spaceId" | "modelProvider" | "modelId" | "modelCredentialId">;
+  },
+  heldForTakeover = false,
 ): Promise<boolean> {
-  const released = await deps.prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    },
-    data: {
-      status: "queued",
-      error: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-      wakeAt,
-    },
-  });
-  if (released.count !== 1) return false;
-  await wakeRun(deps.jobs, runId, { at: wakeAt });
+  const leaseMatch = { id: runId, leaseOwner: workerId, leaseFence: fence };
+  const release = async (db: Prisma.TransactionClient, at: Date, waiting = false) => {
+    const baseData = { error: null, leaseOwner: null, leaseExpiresAt: null, wakeAt: at };
+    const releaseAnswered = () =>
+      db.run.updateMany({
+        where: {
+          ...leaseMatch,
+          status: "running",
+          checkpoint: { in: [...TAKEOVER_RESUME_CHECKPOINTS] },
+        },
+        data: { status: "queued", ...baseData },
+      });
+    // Preserve a takeover answer stamped while this turn ran instead of returning to
+    // waiting_takeover or overwriting the resume checkpoint with a quota marker.
+    if (heldForTakeover || waiting) {
+      const answered = await releaseAnswered();
+      if (answered.count === 1) return answered;
+    }
+    const released = await db.run.updateMany({
+      where: {
+        ...leaseMatch,
+        status: "running",
+        ...(heldForTakeover || waiting
+          ? {
+              OR: [
+                { checkpoint: null },
+                { checkpoint: { notIn: [...TAKEOVER_RESUME_CHECKPOINTS] } },
+              ],
+            }
+          : {}),
+      },
+      data: {
+        status: heldForTakeover ? "waiting_takeover" : "queued",
+        ...baseData,
+        ...(waiting && { checkpoint: "quota" }),
+      },
+    });
+    if (released.count === 1 || (!heldForTakeover && !waiting)) return released;
+    return releaseAnswered();
+  };
+
+  if (quotaWait) {
+    const result = await deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${quotaWait.threadId} FOR UPDATE`;
+      // A switch before this lock has already tried to wake the still-running turn.
+      // A later switch waits for commit and can see the queued quota wait.
+      const { bot } = quotaWait;
+      const [current] = await tx.$queryRaw<
+        Array<Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId">>
+      >`
+        SELECT "modelProvider", "modelId", "modelCredentialId" FROM bots
+        WHERE id = ${bot.id} FOR SHARE`;
+      if (!current) return null;
+      const waiting =
+        current.modelProvider === bot.modelProvider &&
+        current.modelId === bot.modelId &&
+        current.modelCredentialId === bot.modelCredentialId;
+      const at = waiting ? wakeAt : new Date();
+      const released = await release(tx, at, waiting);
+      if (released.count !== 1) return null;
+
+      if (!waiting) return { at };
+      const event = await appendEventInTransaction(tx, {
+        spaceId: bot.spaceId,
+        threadId: quotaWait.threadId,
+        botId: bot.id,
+        runId,
+        type: "thread.progress",
+        payload: {
+          text: "Waiting for model usage limit",
+          activity: true,
+          quotaRetryAt: wakeAt.getTime(),
+        },
+      });
+      return { at, event };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+
+    if (!result) return false;
+    wakeAt = result.at;
+    if (result.event)
+      await bestEffort(
+        "run.quota_wait.notify",
+        deps.events.notify(quotaWait.threadId, result.event.seq),
+      );
+  } else {
+    const released = await release(deps.prisma, wakeAt);
+    if (released.count !== 1) return false;
+  }
+
+  await wakeRun(deps.jobs, runId, { at: wakeAt, keepExisting: true });
   return true;
 }
 
@@ -384,32 +549,48 @@ export async function claimRun(
     id: string;
     spaceId: string;
     botId: string;
+    threadId: string;
     trigger: string;
+    clientNonce: string | null;
     status: string;
     checkpoint: string | null;
     leaseFence: number;
     startedAt: Date | null;
+    lateSince: Date | null;
     createdAt: Date;
   },
   workerId: string,
 ) {
   const fence = nextFence(run.leaseFence);
-  const now = new Date();
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
-  // off. Its lock comes before the run row, so a claim committing meanwhile is seen.
-  const leased = await deps.prisma.$transaction(async (tx) =>
-    !(await spaceTakesWork(tx, run.spaceId))
-      ? { count: 0 }
-      : tx.run.updateMany({
+  // off. Lock in Space, thread, run order.
+  const firstChat =
+    run.status === "queued" &&
+    run.trigger === "user" &&
+    run.leaseFence === 0 &&
+    run.checkpoint === null &&
+    run.startedAt === null;
+  const waitsForChat = isWaitingForFirstChatTurn(run);
+  const leaseRun = () =>
+    deps.prisma.$transaction(
+      async (tx) => {
+        if (!(await spaceTakesWork(tx, run.spaceId)))
+          return { count: 0, startedAt: null as Date | null };
+        // A human follow-up is created under the thread lock. Take it before checking the queue
+        // so the run sees the committed follow-up, or its own claim is seen by follow-up creation.
+        if (waitsForChat) {
+          await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+        }
+        const now = new Date();
+        const claimed = await tx.run.updateMany({
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
-            AND: [
-              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              routineClaimWaitsForConversation(run, now),
-            ],
+            ...(waitsForChat ? { AND: [claimWaitsForChat(run, now)] } : {}),
             OR: [
-              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+              { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+              // Human waits only resume on an explicit wake (answer or due retry), never a stale continue.
+              { status: { in: ["waiting_input", "waiting_takeover"] }, wakeAt: { lte: now } },
               {
                 status: { in: ["leased", "running"] },
                 leaseExpiresAt: { lte: now },
@@ -417,7 +598,10 @@ export async function claimRun(
             ],
           },
           data: {
-            status: "leased",
+            // A fresh chat has no interrupted attempt to retire. Publish its lease,
+            // running state and start time atomically under the original claim predicate.
+            status: firstChat ? "running" : "leased",
+            ...(firstChat ? { computerUseStartedAt: null, startedAt: now } : {}),
             leaseOwner: workerId,
             leaseFence: fence,
             leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
@@ -425,20 +609,60 @@ export async function claimRun(
             checkpoint: null,
             wakeAt: null,
           },
-        }),
-  );
+        });
+        // A crashed worker never reaches finishRunAttempt. Retire only attempts
+        // fenced out by this successful takeover, in the same transaction.
+        if (claimed.count === 1 && (run.status === "running" || run.status === "leased")) {
+          await tx.attempt.updateMany({
+            where: { runId: run.id, fence: { lt: fence }, status: "running" },
+            data: { status: "interrupted", finishedAt: now },
+          });
+        }
+        // For an ordinary first-turn user chat, read computerSwitching while we already hold
+        // the transaction connection so startClaimedAttempt skips a separate bot lookup, while
+        // keeping attempt creation after claim commit so post-claim DB failovers still recover.
+        let computerSwitching: boolean | undefined;
+        if (
+          claimed.count === 1 &&
+          firstChat &&
+          typeof tx.$queryRaw === "function" &&
+          typeof deps.prisma.$connect === "function"
+        ) {
+          const [row] = await tx.$queryRaw<Array<{ computerSwitching: boolean }>>`
+            SELECT "computerSwitching" FROM bots WHERE id = ${run.botId}
+          `;
+          if (row) computerSwitching = row.computerSwitching;
+        }
+        return {
+          count: claimed.count,
+          startedAt: firstChat ? now : null,
+          computerSwitching,
+        };
+      },
+      waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+    );
+  const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
-  const current = await deps.prisma.run.findUniqueOrThrow({
-    where: { id: run.id },
-  });
-  if (
-    current.status === "queued" ||
-    current.status === "leased" ||
-    current.status === "waiting_input" ||
-    current.status === "waiting_takeover"
-  ) {
-    assertTransition(current.status as RunStatus, "running");
+  // A first user turn cannot start without advancing the lease fence checked above.
+  // Re-read on retries and takeovers to preserve the original start and lateness.
+  // Keep `current.startedAt` as the prior value (`null` for fresh chats) so assembly's
+  // recovery checks still distinguish a fresh chat from a resumed attempt.
+  const current =
+    run.status === "queued" && run.trigger === "user" && run.leaseFence === 0
+      ? { startedAt: run.startedAt, lateSince: run.lateSince }
+      : await deps.prisma.run.findUniqueOrThrow({
+          where: { id: run.id },
+          select: { startedAt: true, lateSince: true },
+        });
+  assertTransition("leased", "running");
+  if (firstChat) {
+    return {
+      fence,
+      current,
+      stampedStartedAt: leased.startedAt,
+      computerSwitching: leased.computerSwitching,
+    };
   }
   const started = await deps.prisma.run.updateMany({
     where: {
@@ -450,7 +674,12 @@ export async function claimRun(
     data: { status: "running", computerUseStartedAt: null },
   });
   if (started.count !== 1) return undefined;
-  return { fence, current };
+  return {
+    fence,
+    current,
+    stampedStartedAt: null as Date | null,
+    computerSwitching: undefined as boolean | undefined,
+  };
 }
 
 /**
@@ -468,7 +697,7 @@ export async function retryRunSetup(
     leaseValid: boolean;
     secrets: string[];
   },
-  setupError: unknown,
+  failure: unknown,
 ): Promise<void> {
   const runId = run.id;
   const { workerId, fence } = attempt;
@@ -476,19 +705,34 @@ export async function retryRunSetup(
   // An abort while stopping is not a setup failure, and must not spend the
   // retry budget that eventually fails the run.
   if (deps.shutdownSignal?.aborted) return;
+  // A failed computer start is told to the user as the computer's, and classified by its cause.
+  const setupError = failure instanceof RunComputerFailedError ? failure.computerError : failure;
   const computerBusy = setupError instanceof ComputerBusyError;
   // The outage logs itself once, and waiting it out is not a failed setup.
   const databaseDown = databaseOutage.failed(setupError, "run setup");
   const retryForever = computerBusy || databaseDown;
-  const setupMessage = redactSecrets(userRunError(setupError), runSecrets);
+  // Only Recover brings this computer back, so the run ends now rather than starting it again.
+  const recoveryRequired = computerNeedsRecovery(setupError);
+  const diskTooLarge = setupError instanceof SandboxDiskTooLargeError;
+  const setupMessage = redactSecrets(
+    recoveryRequired
+      ? computerRunError(setupError)
+      : userRunError(diskTooLarge ? setupError : failure),
+    runSecrets,
+  );
   const reportedSetupError = sanitizedError(setupError, (text) => redactSecrets(text, runSecrets));
   // An outage at the computer provider or the key manager, or a paused turn's tool going
   // offline, is retried like any setup failure, but is not a Rakazo bug to report.
   const providerOutage =
     setupError instanceof SandboxUnavailableError ||
+    setupError instanceof SandboxRateLimitError ||
     setupError instanceof SandboxUnresponsiveError ||
     setupError instanceof PausedTurnToolsUnavailableError ||
+    setupError instanceof PausedTurnModelUnlistedError ||
     setupError instanceof VaultKeyUnavailableError;
+  // Computer recovery needs user action, and a task without authorization must end.
+  const cannotContinue =
+    recoveryRequired || diskTooLarge || setupError instanceof RunOriginUnauthorizedError;
   // Named here, not left to the log context, so the line is found by run wherever it is written.
   const runFields = {
     "run.id": runId,
@@ -499,7 +743,7 @@ export async function retryRunSetup(
   // A lost lease aborted setup on purpose; whatever that interrupted is not a failure.
   if (databaseDown) {
     // Logged by the outage.
-  } else if (providerOutage || !plan.leaseValid) {
+  } else if (providerOutage || cannotContinue || !plan.leaseValid) {
     getLogger().warn("run.setup_failed", { ...runFields, error: reportedSetupError });
   } else if (!computerBusy) {
     getLogger().error("run.setup_failed", reportedSetupError, runFields);
@@ -507,22 +751,23 @@ export async function retryRunSetup(
   // Every write below is fenced by this attempt's lease, so each may wait out a failover.
   const whileDatabaseDown = <T>(source: string, write: () => Promise<T>) =>
     retryWhileDatabaseUnavailable(write, { source, signal: deps.shutdownSignal });
-  const priorFailures = retryForever
-    ? 0
-    : await whileDatabaseDown("run setup", () => setupFailureStreak(deps.prisma, runId));
+  const priorFailures =
+    retryForever || cannotContinue
+      ? 0
+      : await whileDatabaseDown("run setup", () => setupFailureStreak(deps.prisma, runId));
   // The job reconciler re-enqueues a queued run whose job ran out of attempts, so a
   // setup that fails every time would retry forever. End the run instead.
-  if (!retryForever && priorFailures >= RUN_SETUP_FAILURE_LIMIT - 1) {
-    const bot = await deps.prisma.bot.findUnique({
-      where: { id: run.botId },
-      select: { name: true },
-    });
+  if (!retryForever && (cannotContinue || priorFailures >= RUN_SETUP_FAILURE_LIMIT - 1)) {
+    const bot = await whileDatabaseDown("run setup", () =>
+      deps.prisma.bot.findUnique({ where: { id: run.botId }, select: { name: true } }),
+    );
     await failRunBeforeTurn(
       deps,
       run,
       bot?.name ?? "",
       { attemptId: attempt.id, workerId, fence },
       setupMessage,
+      { pauseRoutineOnRepeat: diskTooLarge || recoveryRequired },
     );
     return;
   }
@@ -567,12 +812,13 @@ export async function retryRunSetup(
 /** Releases what an attempt held, however it ended, and lets the next waiting run start. */
 export async function finishRunAttempt(
   deps: ExecutorDeps,
-  run: { id: string; botId: string; threadId: string },
+  run: { id: string; botId: string; threadId: string; trigger?: string | null },
   attempt: { id: string; workerId: string; fence: number },
   state: {
     lease: RunLeaseState;
     computerUse: RunComputerUseState;
     computerLease: ComputerExecutionLease | null;
+    heldForTakeover?: boolean;
   },
   cleanup: { endRunConnectorState: (runId: string) => void; settleHelpers: () => Promise<void> },
 ): Promise<void> {
@@ -599,10 +845,34 @@ export async function finishRunAttempt(
         .releaseScreen?.(computerUse.screenRelease.computer, releaseContext)
         .catch(() => undefined);
     }
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      // Work started near the end of a long run gets the full background window.
+      await bestEffort(
+        "record foreground completion",
+        deps.prisma.computer.updateMany({
+          where: {
+            id: computerLease.computerId,
+            state: "running",
+            providerRef: computerUse.screenRelease.computer.providerRef,
+            executionLeases: {
+              some: { runId, botId: computerLease.botId, fence: computerLease.fence },
+            },
+          },
+          data: { lastForegroundAt: new Date() },
+        }),
+      );
+    }
     await bestEffort(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      if (isConversationalRun(run.trigger)) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId);
+      } else if (computerUse.screenRelease.computer.started) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+      }
+    }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
     if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
@@ -612,17 +882,20 @@ export async function finishRunAttempt(
     }
   }
   if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
-    await bestEffort(
-      "start routine runs waiting on the chat",
-      startRoutineRunsWaitingOn(deps, run),
-    );
+    await bestEffort("start next run waiting on the chat", startNextRunWaitingOnChat(deps, run));
   }
   if (deps.shutdownSignal?.aborted) {
     // A renewal still in flight must not treat this release as a lost lease.
     lease.completed = true;
-    await requeueInterruptedRun(deps, runId, workerId, fence).catch((error) =>
-      getLogger().error("shutdown run requeue", error),
-    );
+    await requeueInterruptedRun(
+      deps,
+      runId,
+      workerId,
+      fence,
+      undefined,
+      undefined,
+      state.heldForTakeover,
+    ).catch((error) => getLogger().error("shutdown run requeue", error));
   }
   await deps.prisma.attempt
     .updateMany({

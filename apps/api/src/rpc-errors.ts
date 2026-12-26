@@ -1,8 +1,11 @@
 import { ORPCError, ValidationError } from "@orpc/server";
 import {
+  BillingPaymentNotCompletedError,
   ConnectorAuthUnavailableError,
   SandboxAllowanceUsedError,
   SandboxDamagedError,
+  SandboxDiskTooLargeError,
+  SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
@@ -12,7 +15,7 @@ import { ComputerRecoveryRequiredError } from "@rakazo/adapters";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { databaseOutage, IsolationError, ProviderTransactionBusyError } from "@rakazo/db";
-import { enrichLogContext, getLogContext, getLogger } from "@rakazo/logging";
+import { enrichLogContext, getLogContext, getLogger, wasReportedError } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -41,7 +44,8 @@ export function requestHitDatabaseOutage(): boolean {
 
 /**
  * Hono's default prints the stack and answers 500. Requests already log their failure, and a
- * database outage answers 503 so clients try again.
+ * database outage answers 503 so clients try again, as does a client error its thrower already
+ * logged as an outage, and a client error carrying details written for the client to act on.
  */
 export function handleHttpError(error: Error, c: Context): Response {
   if (error instanceof HTTPException) return error.getResponse();
@@ -49,6 +53,13 @@ export function handleHttpError(error: Error, c: Context): Response {
     return c.text("Service Unavailable", 503, {
       "Retry-After": String(DATABASE_RETRY_AFTER_SECONDS),
     });
+  if (error instanceof ClientError && (wasReportedError(error) || error.details)) {
+    markExpectedFailure();
+    return c.json(
+      { error: error.message, code: error.code, ...error.details },
+      clientErrorStatus(error.kind),
+    );
+  }
   return c.text("Internal Server Error", 500);
 }
 
@@ -79,7 +90,8 @@ export function handleRpcError(
       cause: error,
     });
     // An outage the caller is told to wait out is still reported, unless its thrower logged it.
-    logUnexpectedRpcError(answer, path);
+    if (wasReportedError(error)) markExpectedFailure();
+    else logUnexpectedRpcError(answer, path);
     throw answer;
   }
   // What the person entered for a connection, or how their server answered its check.
@@ -88,6 +100,10 @@ export function handleRpcError(
   }
   if (error instanceof ConnectorAuthUnavailableError) {
     throw new ORPCError(error.code, { status: 400, message: error.message, cause: error });
+  }
+  // A declined or unconfirmed card leaves the billing change uncharged: theirs to fix.
+  if (error instanceof BillingPaymentNotCompletedError) {
+    throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message, cause: error });
   }
   // The user's own voice account refused the request: theirs to fix.
   if (error instanceof VoiceAccountError) {
@@ -99,6 +115,11 @@ export function handleRpcError(
       message: error.message,
       cause: error,
     });
+  }
+  // The computer provider account the person connected refused to start it: theirs to fix.
+  if (error instanceof SandboxProviderAccountError && error.ownAccount) {
+    getLogger().warn(`rpc ${path.join("/")} own computer account refused the request`);
+    throw new ORPCError("CONFLICT", { message: error.message, cause: error });
   }
   // The computer provider did not start the computer in time, or could not be reached: an outage
   // on its side the user can retry, not a server failure.
@@ -138,6 +159,11 @@ export function handleRpcError(
   // A retry cannot fix a damaged computer; its message tells the user to Recover it.
   if (error instanceof SandboxDamagedError) {
     getLogger().warn(`rpc ${path.join("/")} computer damaged`);
+    throw new ORPCError("CONFLICT", { message: error.message, cause: error });
+  }
+  // The computer's disk outgrew every machine it can start on; its message tells the user to Recover it.
+  if (error instanceof SandboxDiskTooLargeError) {
+    getLogger().warn(`rpc ${path.join("/")} computer disk too large to start`);
     throw new ORPCError("CONFLICT", { message: error.message, cause: error });
   }
   // The client went away mid-request, so whatever failed next has no one waiting for it.

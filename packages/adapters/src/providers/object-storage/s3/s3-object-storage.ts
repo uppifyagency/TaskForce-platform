@@ -2,13 +2,22 @@ import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
+import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
-import type { ObjectStorageConnection } from "../../../storage/object-storage-common.js";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
+import { warnExpectedFailure } from "@rakazo/logging";
+import type {
+  ObjectStorageConnection,
+  ObjectStorageTarget,
+} from "../../../storage/object-storage-common.js";
 import {
+  assertFederatedTokenReadable,
+  ObjectStorageUnavailableError,
   objectStorageConnectionFromEnv,
+  objectStorageTargetFromEnv,
   PART_BYTES,
   parts,
+  uploadParts,
 } from "../../../storage/object-storage-common.js";
 
 const DELETE_BATCH = 1000;
@@ -79,16 +88,84 @@ export function objectStorageRequestHandler(idleMs = IDLE_SOCKET_TIMEOUT_MS) {
   return { httpAgent: new IdleHttpAgent(options), httpsAgent: new IdleHttpsAgent(options) };
 }
 
-export interface S3ObjectStorageConfig extends ObjectStorageConnection {
+const PASSING_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+const PASSING_NAMES = new Set([
+  "SlowDown",
+  "ServiceUnavailable",
+  "InternalError",
+  "RequestTimeout",
+]);
+const PASSING_CODES = new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+]);
+
+/** A failure that outlasted the SDK's own retries but says the store, not the request, is at fault. */
+export function isPassingStorageFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const failure = error as Error & { code?: unknown; $metadata?: { httpStatusCode?: number } };
+  const status = failure.$metadata?.httpStatusCode;
+  return (
+    (status !== undefined && PASSING_STATUSES.has(status)) ||
+    PASSING_NAMES.has(failure.name) ||
+    (typeof failure.code === "string" && PASSING_CODES.has(failure.code))
+  );
+}
+
+function storageOutage(error: unknown): unknown {
+  if (!isPassingStorageFailure(error)) return error;
+  const unavailable = new ObjectStorageUnavailableError({ cause: error });
+  warnExpectedFailure("object storage unavailable", unavailable);
+  return unavailable;
+}
+
+/** A bucket reached with temporary credentials for an IAM role, issued for a platform's token. */
+interface S3FederatedConnection extends ObjectStorageTarget {
+  roleArn: string;
+  tokenFile: string;
+}
+
+export type S3ObjectStorageConfig = (ObjectStorageConnection | S3FederatedConnection) & {
   region: string;
   /** Address the bucket in the path instead of the host name. */
   pathStyle: boolean;
+};
+
+/**
+ * `OBJECT_STORAGE_AUTH` unset (or `account-key`) keeps the access key; `federated-identity` names
+ * the role and token file itself, so nothing is taken from the SDK's default chain. Any other kind
+ * is refused, and so is a client id that is not a role ARN: Azure settings without
+ * `OBJECT_STORAGE_PROTOCOL=azure-blob` should fail at startup.
+ */
+function s3ConnectionFromEnv(
+  env: NodeJS.ProcessEnv,
+): ObjectStorageConnection | S3FederatedConnection | undefined {
+  const auth = env.OBJECT_STORAGE_AUTH?.trim().toLowerCase() || "account-key";
+  if (auth === "account-key") return objectStorageConnectionFromEnv(env);
+  const target = objectStorageTargetFromEnv(env);
+  if (!target) return undefined;
+  if (auth !== "federated-identity")
+    throw new Error(
+      'OBJECT_STORAGE_AUTH must be unset or "federated-identity" for S3; other kinds need OBJECT_STORAGE_PROTOCOL=azure-blob',
+    );
+  const roleArn = env.OBJECT_STORAGE_CLIENT_ID?.trim();
+  const tokenFile = env.OBJECT_STORAGE_FEDERATED_TOKEN_FILE?.trim();
+  if (!roleArn?.startsWith("arn:") || !tokenFile)
+    throw new Error(
+      "OBJECT_STORAGE_AUTH=federated-identity for S3 requires OBJECT_STORAGE_CLIENT_ID (the IAM role's ARN) and OBJECT_STORAGE_FEDERATED_TOKEN_FILE",
+    );
+  assertFederatedTokenReadable(tokenFile);
+  return { ...target, roleArn, tokenFile };
 }
 
 export function objectStorageConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): S3ObjectStorageConfig | undefined {
-  const connection = objectStorageConnectionFromEnv(env);
+  const connection = s3ConnectionFromEnv(env);
   if (!connection) return undefined;
   const pathStyle = env.OBJECT_STORAGE_PATH_STYLE?.trim().toLowerCase();
   if (pathStyle && pathStyle !== "true" && pathStyle !== "false")
@@ -108,35 +185,72 @@ export class S3ObjectStorage implements ObjectStorage {
     private readonly client?: S3Sdk.S3Client,
   ) {}
 
+  private async credentials() {
+    const config = this.config;
+    if (!("roleArn" in config))
+      return { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey };
+    const { fromTokenFile } = await import("@aws-sdk/credential-provider-web-identity");
+    // The client caches what this returns and calls it again, rereading the token, before expiry.
+    return fromTokenFile({ roleArn: config.roleArn, webIdentityTokenFile: config.tokenFile });
+  }
+
   /** The SDK loads on first use, so deployments without object storage never load it. */
   private connect() {
-    this.s3 ??= import("@aws-sdk/client-s3").then((sdk) => ({
-      sdk,
-      client:
-        this.client ??
-        new sdk.S3Client({
-          region: this.config.region,
-          endpoint: this.config.endpoint,
-          forcePathStyle: this.config.pathStyle,
-          credentials: {
-            accessKeyId: this.config.accessKeyId,
-            secretAccessKey: this.config.secretAccessKey,
-          },
-          // Checksums only where the protocol requires them; not every S3-compatible service
-          // accepts the newer optional ones.
-          requestChecksumCalculation: "WHEN_REQUIRED",
-          responseChecksumValidation: "WHEN_REQUIRED",
-          requestHandler: objectStorageRequestHandler(),
-        }),
-    }));
+    if (!this.s3) {
+      const pending = Promise.all([import("@aws-sdk/client-s3"), this.credentials()])
+        .then(([sdk, credentials]) => ({
+          sdk,
+          client:
+            this.client ??
+            new sdk.S3Client({
+              region: this.config.region,
+              endpoint: this.config.endpoint,
+              forcePathStyle: this.config.pathStyle,
+              credentials,
+              // Checksums only where the protocol requires them; not every S3-compatible service
+              // accepts the newer optional ones.
+              requestChecksumCalculation: "WHEN_REQUIRED",
+              responseChecksumValidation: "WHEN_REQUIRED",
+              requestHandler: objectStorageRequestHandler(),
+            }),
+        }))
+        .catch((error: unknown) => {
+          if (this.s3 === pending) this.s3 = undefined;
+          throw error;
+        });
+      this.s3 = pending;
+    }
     return this.s3;
+  }
+
+  /** The SDK already retries each command; what still fails during an outage is expected. */
+  private async send<T>(command: Promise<T>): Promise<T> {
+    try {
+      return await command;
+    } catch (error) {
+      throw storageOutage(error);
+    }
   }
 
   private key(key: string) {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>): Promise<void> {
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal) {
+    return this.write(key, body, false, signal);
+  }
+
+  putIfAbsent(key: string, body: AsyncIterable<Uint8Array>) {
+    return this.write(key, body, true);
+  }
+
+  private async write(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    createOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const Bucket = this.config.bucket;
     const Key = this.key(key);
@@ -145,43 +259,65 @@ export class S3ObjectStorage implements ObjectStorage {
     try {
       const first = await source.next();
       const second = first.done ? first : await source.next();
+      signal?.throwIfAborted();
       if (second.done) {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
-        await client.send(
-          new sdk.PutObjectCommand({ Bucket, Key, Body: bytes, ContentLength: bytes.length }),
+        await this.send(
+          client.send(
+            new sdk.PutObjectCommand({
+              Bucket,
+              Key,
+              IfNoneMatch: createOnly ? "*" : undefined,
+              Body: bytes,
+              ContentLength: bytes.length,
+            }),
+            { abortSignal: signal },
+          ),
         );
         return;
       }
-      const { UploadId } = await client.send(new sdk.CreateMultipartUploadCommand({ Bucket, Key }));
+      // Finish opening the upload so even a cancelled caller can retire its upload ID.
+      const { UploadId } = await this.send(
+        client.send(new sdk.CreateMultipartUploadCommand({ Bucket, Key })),
+      );
       if (!UploadId) throw new Error("Object storage did not start a multipart upload");
-      const uploaded: Array<{ ETag: string; PartNumber: number }> = [];
-      const upload = async (bytes: Buffer) => {
-        const PartNumber = uploaded.length + 1;
-        const { ETag } = await client.send(
-          new sdk.UploadPartCommand({
-            Bucket,
-            Key,
-            UploadId,
-            PartNumber,
-            Body: bytes,
-            ContentLength: bytes.length,
-          }),
+      const upload = async (bytes: Buffer, PartNumber: number) => {
+        signal?.throwIfAborted();
+        const { ETag } = await this.send(
+          client.send(
+            new sdk.UploadPartCommand({
+              Bucket,
+              Key,
+              UploadId,
+              PartNumber,
+              Body: bytes,
+              ContentLength: bytes.length,
+            }),
+            { abortSignal: signal },
+          ),
         );
         if (!ETag) throw new Error("Object storage did not acknowledge an upload part");
-        uploaded.push({ ETag, PartNumber });
+        return { ETag, PartNumber };
       };
       try {
-        await upload((first as IteratorYieldResult<Buffer>).value);
-        await upload(second.value);
-        for (let next = await source.next(); !next.done; next = await source.next())
-          await upload(next.value);
-        await client.send(
-          new sdk.CompleteMultipartUploadCommand({
-            Bucket,
-            Key,
-            UploadId,
-            MultipartUpload: { Parts: uploaded },
-          }),
+        // Several parts at a time, so a slow link stays busy.
+        const uploaded = await uploadParts(
+          [(first as IteratorYieldResult<Buffer>).value, second.value],
+          source,
+          upload,
+        );
+        // Once completion starts, wait for its outcome so the caller can discard a late object.
+        signal?.throwIfAborted();
+        await this.send(
+          client.send(
+            new sdk.CompleteMultipartUploadCommand({
+              Bucket,
+              Key,
+              UploadId,
+              IfNoneMatch: createOnly ? "*" : undefined,
+              MultipartUpload: { Parts: uploaded },
+            }),
+          ),
         );
       } catch (error) {
         await client
@@ -189,35 +325,52 @@ export class S3ObjectStorage implements ObjectStorage {
           .catch(() => undefined);
         throw error;
       }
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
     } finally {
       await source.return?.(undefined);
     }
   }
 
-  async *get(key: string): AsyncGenerator<Uint8Array> {
+  async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+    signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
-    const { Body } = await client.send(
-      new sdk.GetObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) }),
+    const { Body } = await this.send(
+      client.send(new sdk.GetObjectCommand({ Bucket: this.config.bucket, Key: this.key(key) }), {
+        abortSignal: signal,
+      }),
     );
     if (!Body) throw new Error("Object storage returned no body");
-    yield* Body as Readable;
+    try {
+      const stream = Body as Readable;
+      yield* signal ? addAbortSignal(signal, stream) : stream;
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw storageOutage(error);
+    }
   }
 
-  async *list(prefix: string): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;
     do {
-      const page = await client.send(
-        new sdk.ListObjectsV2Command({
-          Bucket: this.config.bucket,
-          Prefix: this.key(prefix),
-          ContinuationToken,
-        }),
+      signal?.throwIfAborted();
+      const page = await this.send(
+        client.send(
+          new sdk.ListObjectsV2Command({
+            Bucket: this.config.bucket,
+            Prefix: this.key(prefix),
+            ContinuationToken,
+          }),
+          { abortSignal: signal },
+        ),
       );
       for (const object of page.Contents ?? []) {
         if (!object.Key?.startsWith(this.config.prefix)) continue;
         yield {
           key: object.Key.slice(this.config.prefix.length),
+          size: object.Size,
           lastModified: object.LastModified ?? new Date(0),
         };
       }
@@ -225,20 +378,31 @@ export class S3ObjectStorage implements ObjectStorage {
     } while (ContinuationToken);
   }
 
-  async delete(keys: readonly string[]): Promise<void> {
+  async delete(keys: readonly string[], signal?: AbortSignal): Promise<void> {
     const { sdk, client } = await this.connect();
     for (let start = 0; start < keys.length; start += DELETE_BATCH) {
-      const { Errors } = await client.send(
-        new sdk.DeleteObjectsCommand({
-          Bucket: this.config.bucket,
-          Delete: {
-            Quiet: true,
-            Objects: keys.slice(start, start + DELETE_BATCH).map((key) => ({ Key: this.key(key) })),
-          },
-        }),
+      signal?.throwIfAborted();
+      const { Errors } = await this.send(
+        client.send(
+          new sdk.DeleteObjectsCommand({
+            Bucket: this.config.bucket,
+            Delete: {
+              Quiet: true,
+              Objects: keys
+                .slice(start, start + DELETE_BATCH)
+                .map((key) => ({ Key: this.key(key) })),
+            },
+          }),
+          { abortSignal: signal },
+        ),
       );
-      if (Errors?.length)
-        throw new Error(`Object storage could not delete ${Errors.length} objects`);
+      if (Errors?.length) {
+        const failure = new Error(`Object storage could not delete ${Errors.length} objects`);
+        // Throttling or a server error on every failed object is an outage too; one refusal
+        // among them keeps the failure an ordinary error.
+        const passing = Errors.every((entry) => entry.Code && PASSING_NAMES.has(entry.Code));
+        throw passing ? storageOutage(Object.assign(failure, { name: Errors[0]!.Code })) : failure;
+      }
     }
   }
 }

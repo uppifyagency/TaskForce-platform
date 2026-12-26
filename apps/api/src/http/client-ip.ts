@@ -2,12 +2,12 @@ import { lookup } from "node:dns/promises";
 import { existsSync } from "node:fs";
 import { BlockList, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import { getConnInfo } from "@hono/node-server/conninfo";
 import { CLIENT_IP_HEADER } from "@rakazo/auth";
 import { withSecurityRequest } from "@rakazo/db";
 import type { Context, MiddlewareHandler } from "hono";
+import { socketPeer } from "./socket-peer.js";
 
-export interface ClientIpConfig {
+interface ClientIpConfig {
   /** Reverse proxies allowed to report the client address: IPs, CIDR ranges, or hostnames. */
   trustedProxies: string[];
   /** The forwarded header those proxies set, e.g. `x-forwarded-for`. */
@@ -123,7 +123,7 @@ export function createClientIpResolver(
   };
 }
 
-export type ClientIpResolver = ReturnType<typeof createClientIpResolver>;
+type ClientIpResolver = ReturnType<typeof createClientIpResolver>;
 
 function localNetworks(list: ListInterfaces): string[] {
   return Object.values(list()).flatMap((addresses) =>
@@ -160,15 +160,6 @@ export function clientIpMiddleware(resolver: ClientIpResolver, header: string): 
 
 export function requestClientIp(c: Context): string | undefined {
   return c.get(CLIENT_IP_KEY) as string | undefined;
-}
-
-function socketPeer(c: Context): string | undefined {
-  try {
-    return getConnInfo(c).remote.address;
-  } catch {
-    // In-process requests (tests, app.request) have no socket.
-    return undefined;
-  }
 }
 
 /** The request Better Auth sees: its one IP header carries the resolved address and nothing else. */
