@@ -24,11 +24,9 @@ repository or folder URL, then **Preview** and **Add**. Adding a catalog install
 skills in one action.
 
 > [!NOTE]
-> Delera never runs a skill's scripts on its own server or on your machine, and adding a skill runs
-> nothing. Scripts are stored as text, from GitHub skills and plugins alike. When a bot whose
-> [computer](./computer.md) is sandboxed reads a skill that has a script, the skill's files are
-> copied to that skill's own folder under `skills/` in the bot's home, and the bot can choose to
-> run them there. Otherwise the files are read as text.
+> When a skill from GitHub or a plugin includes scripts, a bot whose [computer](./computer.md) is
+> sandboxed copies the skill to its computer when it uses it and runs the scripts there like any
+> other command, with your usual approvals. Scripts never run on the server or on your own machine.
 
 ## Bots save skills too
 

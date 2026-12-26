@@ -20,7 +20,7 @@ export function recentDestination(item: RecentDelivery): Href {
     case "file":
       return { pathname: "/artifact", params: { artifactId: item.id } };
     case "ticket":
-      return "/board";
+      return { pathname: "/collections", params: { collectionId: item.collectionId } };
   }
 }
 

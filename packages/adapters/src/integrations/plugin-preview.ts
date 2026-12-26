@@ -1,7 +1,13 @@
 import type { PluginPreview } from "@rakazo/contracts";
 import { isAbortError, isTimeoutError } from "@rakazo/core";
-import { hasRunnableFile } from "../tools/skill-files.js";
 import type { ParsedPlugin } from "./plugin-connectors.js";
+
+/** Agent Skills keep runnable code under scripts/; some plugins keep it elsewhere, with a shebang. */
+export function hasRunnableFile(files: Record<string, string>): boolean {
+  return Object.entries(files).some(
+    ([relative, text]) => text.startsWith("#!") || /(^|\/)scripts\//.test(relative),
+  );
+}
 
 /** Public preview deliberately excludes skill bodies and all header values. */
 export function pluginPreviewDto(plugin: ParsedPlugin): PluginPreview {

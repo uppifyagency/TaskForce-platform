@@ -8,9 +8,9 @@ import type {
   RecentDelivery,
 } from "@rakazo/contracts";
 import { resolveBotAvatarSet, shiftMonth } from "@rakazo/contracts";
-import { wallClock, zonedDateTime } from "@rakazo/core";
+import { isRecord, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { HIDDEN_ARTIFACT_MIME_TYPES, Prisma } from "@rakazo/db";
+import { HIDDEN_ARTIFACT_MIME_TYPES, MIGRATED_BOARD_COLLECTION_KIND, Prisma } from "@rakazo/db";
 import { ACTIVITY_HIDDEN_TRIGGERS } from "../threads/runs.js";
 import { slotPage } from "./pages.js";
 
@@ -37,7 +37,7 @@ type CountRow = { botId: string | null; total: boolean; count: number; previous:
 function countDeliveries(
   prisma: PrismaClient,
   actor: Actor,
-  kind: DeliveryKind,
+  kind: Exclude<DeliveryKind, "ticket">,
   { start, end, previousStart }: Month,
 ): Promise<CountRow[]> {
   const counts = (thing: Prisma.Sql, at: Prisma.Sql, botId: Prisma.Sql) => Prisma.sql`
@@ -63,13 +63,6 @@ function countDeliveries(
           AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
           AND "createdAt" >= ${previousStart} AND "createdAt" < ${end}
         GROUP BY GROUPING SETS (("botId"), ())`);
-    case "ticket":
-      return prisma.$queryRaw<CountRow[]>(Prisma.sql`
-        SELECT ${counts(Prisma.sql`id`, Prisma.sql`"completedAt"`, Prisma.sql`"assigneeBotId"`)}
-        FROM "tickets"
-        WHERE "spaceId" = ${actor.spaceId} AND "assigneeBotId" IS NOT NULL AND status = 'done'
-          AND "completedAt" >= ${previousStart} AND "completedAt" < ${end}
-        GROUP BY GROUPING SETS (("assigneeBotId"), ())`);
     // The caller's own runs, as Activity lists them: a teammate's chats in a shared Space stay theirs.
     case "run":
       return prisma.$queryRaw<CountRow[]>(Prisma.sql`
@@ -82,17 +75,85 @@ function countDeliveries(
   }
 }
 
+type DoneTicket = Extract<RecentDelivery, { kind: "ticket" }>;
+
+/**
+ * Finished tickets on the Space's board, newest first; undefined without a board. The board is a
+ * collection whose values are sealed, so status and assignee are read here and not in SQL. It
+ * keeps no completion date, so a finished ticket counts when it was last changed.
+ */
+async function doneTickets(
+  prisma: PrismaClient,
+  actor: Actor,
+  { end, previousStart }: Month,
+): Promise<DoneTicket[] | undefined> {
+  const board = await prisma.collection.findFirst({
+    where: {
+      spaceId: actor.spaceId,
+      kind: MIGRATED_BOARD_COLLECTION_KIND,
+      memberUserId: null,
+      archivedAt: null,
+    },
+    select: { id: true },
+  });
+  if (!board) return undefined;
+  const [records, bots] = await Promise.all([
+    prisma.collectionRecord.findMany({
+      where: {
+        collectionId: board.id,
+        spaceId: actor.spaceId,
+        updatedAt: { gte: previousStart, lt: end },
+      },
+      select: { id: true, values: true, updatedAt: true },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    }),
+    prisma.bot.findMany({
+      where: { spaceId: actor.spaceId },
+      select: { id: true, name: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+  return records.flatMap((record) => {
+    const { status, title, assignee } = isRecord(record.values) ? record.values : {};
+    const bot = bots.find((candidate) => candidate.name === assignee);
+    if (status !== "done" || !bot) return [];
+    return [
+      {
+        kind: "ticket" as const,
+        id: record.id,
+        collectionId: board.id,
+        title: String(title ?? ""),
+        botId: bot.id,
+        at: record.updatedAt.toISOString(),
+      },
+    ];
+  });
+}
+
+function countTickets(tickets: DoneTicket[], { start }: Month): CountRow[] {
+  const total: CountRow = { botId: null, total: true, count: 0, previous: 0 };
+  const perBot = new Map<string, CountRow>();
+  for (const { botId, at } of tickets) {
+    const row = perBot.get(botId) ?? { botId, total: false, count: 0, previous: 0 };
+    perBot.set(botId, row);
+    const month = new Date(at) >= start ? "count" : "previous";
+    row[month] += 1;
+    total[month] += 1;
+  }
+  return [...perBot.values(), total];
+}
+
 type RecentRow = { id: string; title: string; botId: string; groupId: string | null; at: Date };
 
-/** Each page and file once, at its latest delivery in the month; tickets complete once. */
+/** Each page and file once, at its latest delivery in the month, with the finished tickets. */
 async function recentDeliveries(
   prisma: PrismaClient,
   actor: Actor,
   { start, end }: Month,
-  withTickets: boolean,
+  tickets: DoneTicket[],
 ): Promise<RecentDelivery[]> {
   const take = RECENT_LIMIT;
-  const [pages, files, tickets] = await Promise.all([
+  const [pages, files] = await Promise.all([
     prisma.$queryRaw<RecentRow[]>(Prisma.sql`
       SELECT p.id, p.title, p."botId", p."groupId", MAX(v."createdAt") AS "at"
       FROM "page_versions" v JOIN "pages" p ON p.id = v."pageId"
@@ -114,19 +175,6 @@ async function recentDeliveries(
       ) latest
       ORDER BY "at" DESC, id DESC
       LIMIT ${take}`),
-    withTickets
-      ? prisma.ticket.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            assigneeBotId: { not: null },
-            status: "done",
-            completedAt: { gte: start, lt: end },
-          },
-          select: { id: true, title: true, assigneeBotId: true, completedAt: true },
-          orderBy: [{ completedAt: "desc" }, { id: "desc" }],
-          take,
-        })
-      : [],
   ]);
   const items: RecentDelivery[] = [
     ...pages.map((page) => ({
@@ -144,19 +192,7 @@ async function recentDeliveries(
       botId: file.botId,
       at: file.at.toISOString(),
     })),
-    ...tickets.flatMap((ticket) =>
-      ticket.assigneeBotId && ticket.completedAt
-        ? [
-            {
-              kind: "ticket" as const,
-              id: ticket.id,
-              title: ticket.title,
-              botId: ticket.assigneeBotId,
-              at: ticket.completedAt.toISOString(),
-            },
-          ]
-        : [],
-    ),
+    ...tickets.filter((ticket) => new Date(ticket.at) >= start),
   ];
   return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECENT_LIMIT);
 }
@@ -203,20 +239,25 @@ export async function pickedMonth(
 }
 
 export async function marketingSummary(
-  deps: { prisma: PrismaClient; boardEnabled: () => Promise<boolean> },
+  prisma: PrismaClient,
   actor: Actor,
   input: { month?: string },
 ): Promise<MarketingSummary> {
-  const { prisma } = deps;
   const { month, currentMonth, timezone } = await pickedMonth(prisma, actor, input);
   const bounds = monthBounds(month, timezone);
-  const withTickets = await deps.boardEnabled();
-  const kinds: DeliveryKind[] = withTickets
+  const tickets = await doneTickets(prisma, actor, bounds);
+  const kinds: DeliveryKind[] = tickets
     ? ["page", "file", "ticket", "run"]
     : ["page", "file", "run"];
   const [counted, recent, page] = await Promise.all([
-    Promise.all(kinds.map((kind) => countDeliveries(prisma, actor, kind, bounds))),
-    recentDeliveries(prisma, actor, bounds, withTickets),
+    Promise.all(
+      kinds.map((kind) =>
+        kind === "ticket"
+          ? countTickets(tickets ?? [], bounds)
+          : countDeliveries(prisma, actor, kind, bounds),
+      ),
+    ),
+    recentDeliveries(prisma, actor, bounds, tickets ?? []),
     slotPage(prisma, actor, "marketing"),
   ]);
   const perBot = new Map<string, Partial<Record<DeliveryKind, number>>>();

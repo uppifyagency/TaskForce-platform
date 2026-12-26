@@ -228,6 +228,7 @@ async function login() {
 async function onboardWithPlaceholderModel(page) {
   if (!page.url().includes("/onboarding/model"))
     fail(`expected /onboarding/model, got ${page.url()}`);
+  await page.getByRole("button", { name: "More providers", exact: true }).click();
   await page.getByRole("combobox", { name: "Provider" }).click();
   await page.getByRole("option", { name: "OpenAI-compatible", exact: true }).click();
   await page.getByLabel("OpenAI-compatible server URL").fill("http://127.0.0.1:9/v1");

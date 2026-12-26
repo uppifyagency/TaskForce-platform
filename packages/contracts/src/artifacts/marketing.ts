@@ -68,6 +68,8 @@ export const RecentDeliverySchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("ticket"),
     id: Id,
+    /** The board it sits on. */
+    collectionId: Id,
     title: z.string(),
     botId: Id,
     at: IsoDate,
@@ -84,7 +86,7 @@ export const MarketingSummarySchema = z.object({
   /** The month it is now for the person, the last one that can be picked. */
   currentMonth: MonthSchema,
   deliveries: z.object({
-    /** Only the kinds this person can have; tickets need the board. */
+    /** Only the kinds this person can have; tickets need a board. */
     totals: z.array(DeliveryTotalSchema),
     /** Bots that delivered anything in the month, most first. */
     bots: z.array(BotDeliveriesSchema),

@@ -36,6 +36,7 @@ import {
   mergeCatalogWithConnected,
 } from "./composio-catalog-cache.js";
 import { composioSlugKey } from "./composio-connection-state.js";
+import { personalDiscovery } from "./composio-discovery.js";
 import {
   collectLogIds,
   composioResultError,
@@ -53,6 +54,7 @@ import {
   returnsToolSchemas,
   withComputerFileInputs,
 } from "./composio-file-inputs.js";
+import { COMPOSIO_CONNECTOR_CAPABILITIES, ComposioReads } from "./composio-reads.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
 import { connectedAdsProvider } from "./marketing.js";
 
@@ -108,7 +110,7 @@ export type ComposioClient = {
     };
     tools: {
       list(
-        query: { toolkit_slug: string; limit: number; cursor?: string },
+        query: { toolkit_slug?: string; tool_slugs?: string; limit: number; cursor?: string },
         options?: { signal?: AbortSignal },
       ): Promise<{
         items: unknown[];
@@ -302,15 +304,22 @@ export class ComposioConnector implements ComposioProvider {
   };
   readonly calendarProvider = connectedCalendarProvider(this.activeAccountTools);
   readonly adsProvider = connectedAdsProvider(this.activeAccountTools);
+  private readonly discovery = personalDiscovery(
+    () => this.sessionFor("__rakazo_catalog__"),
+    (userId, connections) => this.sessionForExecute(userId, connections),
+  );
   private readonly catalogSessions = new Map<string, string>();
   private readonly executeSessions = new Map<string, { sessionId: string; key: string }>();
+
+  private readonly reads = new ComposioReads(() => this.sdk());
+  declaredReads = this.reads.declaredReads.bind(this.reads);
 
   describe() {
     return {
       id: "composio",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: COMPOSIO_CONNECTOR_CAPABILITIES,
     };
   }
 
@@ -470,6 +479,7 @@ export class ComposioConnector implements ComposioProvider {
 
   async warmDirectory(): Promise<void> {
     await this.directory();
+    await this.discovery.warm();
   }
 
   private async canonicalizeToolkits(toolkits: string[]): Promise<string[]> {
@@ -637,27 +647,10 @@ export class ComposioConnector implements ComposioProvider {
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
     const [personal, shared] = await Promise.all([
-      this.discoverPersonalTools(context),
+      this.discovery.discover(context),
       this.accountTools.discoverTools(context),
     ]);
     return [...personal, ...shared];
-  }
-
-  private async discoverPersonalTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const connections = personalSessionConnections(context);
-    if (connections.length === 0) return [];
-    try {
-      const { session } = await this.sessionForExecute(context.userId, connections);
-      if (!session) return [];
-      return asConnectorTools(await session.tools());
-    } catch (error) {
-      // An outage or a cancelled request hides the tools for this turn only.
-      if (!isComposioOutage(error)) throw error;
-      getLogger().warn("composio tool discovery unavailable", {
-        error: sanitizeIntegrationError(error),
-      });
-      return [];
-    }
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {

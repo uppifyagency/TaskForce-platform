@@ -185,7 +185,7 @@ export type MarketingFigures = z.infer<typeof MarketingFiguresSchema>;
  * The offers to show: those read, plus any whose connect is still running though a later read no
  * longer offers it, so its card stays until the connect ends.
  */
-export function offersWhileConnecting(
+function offersWhileConnecting(
   read: MarketingOffer[],
   connecting: MarketingOffer[],
 ): MarketingOffer[] {
@@ -193,4 +193,22 @@ export function offersWhileConnecting(
     ...read,
     ...connecting.filter((held) => !read.some((offer) => offer.capability === held.capability)),
   ];
+}
+
+export interface MarketingSourcesProps {
+  metrics: MarketingMetrics | undefined;
+  adSources?: MarketingFigures["adSources"];
+  onConnected: () => void;
+}
+
+/** What the apps section shows: the cards still to connect, the apps, and each one's month. */
+export function marketingSourcesView(
+  { metrics, adSources }: Pick<MarketingSourcesProps, "metrics" | "adSources">,
+  connecting: MarketingOffer[],
+) {
+  return {
+    offers: offersWhileConnecting(metrics?.offers ?? [], connecting),
+    monthly: new Map(adSources?.map((source) => [source.connectionId, source.state])),
+    sources: metrics?.sources ?? [],
+  };
 }

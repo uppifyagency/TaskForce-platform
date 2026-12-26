@@ -1,11 +1,11 @@
 import { Trans } from "@lingui/react/macro";
 import type {
   MarketingFigures,
-  MarketingMetrics,
   MarketingOffer,
   MarketingSource,
+  MarketingSourcesProps,
 } from "@rakazo/contracts";
-import { offersWhileConnecting } from "@rakazo/contracts";
+import { marketingSourcesView } from "@rakazo/contracts";
 import { appConnectCard } from "@rakazo/core";
 import { SectionHeading } from "@rakazo/ui-web";
 import { useState } from "react";
@@ -16,20 +16,10 @@ import { AppConnectCard } from "../../shell/chat/message-cards";
  * The person's marketing apps, and a card for each kind still to connect. The apps do not depend
  * on the month, so the read is not keyed by it.
  */
-export function MarketingSources({
-  metrics,
-  adSources,
-  onConnected,
-}: {
-  adSources?: MarketingFigures["adSources"];
-  metrics: MarketingMetrics | undefined;
-  onConnected: () => void;
-}) {
+export function MarketingSources({ metrics, adSources, onConnected }: MarketingSourcesProps) {
   // A card stays while its connect runs, even if a read in between no longer offers it.
   const [connecting, setConnecting] = useState<MarketingOffer[]>([]);
-  const offers = offersWhileConnecting(metrics?.offers ?? [], connecting);
-  const monthly = new Map(adSources?.map((source) => [source.connectionId, source.state]));
-  const sources = metrics?.sources ?? [];
+  const { offers, monthly, sources } = marketingSourcesView({ metrics, adSources }, connecting);
   if (sources.length === 0 && offers.length === 0) return null;
   return (
     <section data-testid="marketing-sources" className="flex flex-col gap-2">

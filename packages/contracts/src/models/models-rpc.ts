@@ -145,7 +145,12 @@ export const modelsRpc = {
           apiProtocol: ModelApiProtocolSchema.optional(),
         }),
       )
-      .output(z.object({ models: z.array(z.string()) })),
+      .output(
+        z.object({
+          models: z.array(z.string()),
+          modelLabels: ModelCredentialSchema.shape.modelLabels,
+        }),
+      ),
     probeCatalog: oc
       .input(
         z.object({
@@ -252,6 +257,7 @@ export const modelsRpc = {
             /** Sent only to the transcription server; blank keeps the saved one. */
             sttApiKey: z.string().max(4096).optional(),
             ttsModel: z.string().max(200).optional(),
+            transcriptionEnabled: z.boolean().optional(),
             sttModel: z.string().max(200).optional(),
             /** Omitted keeps the hint for the same server. Blank clears it. */
             transcriptionVocabulary: z
@@ -288,6 +294,15 @@ export const modelsRpc = {
         settingsScopeInput.extend({
           provider: z.string().min(1),
           speechModel: z.string().max(64),
+        }),
+      )
+      .output(VoiceCredentialSchema),
+    /** Picks one of the catalog's `realtimeModels` for calls in the app. */
+    setRealtimeModel: oc
+      .input(
+        settingsScopeInput.extend({
+          provider: z.string().min(1),
+          realtimeModel: z.string().min(1).max(64),
         }),
       )
       .output(VoiceCredentialSchema),

@@ -141,7 +141,7 @@ function recentPath(item: RecentDelivery): string | null {
     case "file":
       return `/app/artifacts/${encodeURIComponent(item.id)}`;
     case "ticket":
-      return "/app/board";
+      return `/app/collections/${encodeURIComponent(item.collectionId)}`;
   }
 }
 

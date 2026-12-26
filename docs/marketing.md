@@ -43,7 +43,8 @@ On mobile the blocks are lists and the per-day charts are left out.
 Below the dashboard, under **Bot deliveries**, the section shows for the month:
 
 - **Totals**: pages saved, files delivered, tickets done and runs finished, each beside the month
-  before. Tickets show only while the [board](./board.md) is on.
+  before. Tickets show only in a Space whose ticket board moved to
+  **Lists**.
 - **Bots**: each bot that delivered something, with the role it was made for, most active first.
   Open one to go to its chat. An archived bot is left out here; what it delivered still counts in
   the totals.
@@ -58,7 +59,7 @@ What counts:
 | ------------ | -------------------------------------------------------------------------- | --------------------- |
 | Pages        | A bot saves one of your [pages](./pages.md); each page counts once         | You                   |
 | Files        | A bot attaches a file during a run; each file counts once, not per version | Everyone in the Space |
-| Tickets done | A ticket assigned to a bot moves to **Done**                               | Everyone in the Space |
+| Tickets done | A ticket assigned to a bot is **Done**, in the month it last changed       | Everyone in the Space |
 | Runs         | A run you started finishes without failing, as Activity lists it           | You                   |
 
 Months follow the timezone in your account settings.

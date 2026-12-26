@@ -4,7 +4,13 @@ import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor, MarketingMetrics, MarketingSummary } from "@rakazo/contracts";
 import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, createRepos, runAsTenant } from "@rakazo/db";
+import {
+  asSystem,
+  createDb,
+  createRepos,
+  MIGRATED_BOARD_COLLECTION_KIND,
+  runAsTenant,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -280,30 +286,28 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     });
     await file(outsider, stranger.id, "theirs.png", IN_MONTH);
 
-    // Tickets: done, assigned to a bot, in the Space.
-    const board = await system.board.create({ data: { spaceId } });
-    const ticket = await system.ticket.create({
+    // Tickets: done, assigned to a bot, on the board that moved to collections.
+    const board = await system.collection.create({
       data: {
-        boardId: board.id,
         spaceId,
-        number: 1,
-        title: "Write the launch post",
-        status: "done",
-        assigneeBotId: writer.id,
-        completedAt: IN_MONTH,
+        name: "Board",
+        kind: MIGRATED_BOARD_COLLECTION_KIND,
+        fields: [],
+        views: [],
       },
     });
-    await system.ticket.create({
-      data: {
-        boardId: board.id,
-        spaceId,
-        number: 2,
-        title: "Dropped",
-        status: "closed",
-        assigneeBotId: writer.id,
-        completedAt: IN_MONTH,
-      },
-    });
+    const boardTicket = (title: string, status: string, assignee: string) =>
+      system.collectionRecord.create({
+        data: {
+          collectionId: board.id,
+          spaceId,
+          values: { title, status, assignee },
+          updatedAt: IN_MONTH,
+        },
+      });
+    const ticket = await boardTicket("Write the launch post", "done", "Writer");
+    await boardTicket("Dropped", "closed", "Writer");
+    await boardTicket("Done by a person", "done", "Somebody");
 
     // Runs: the person's own finished runs.
     await finishedRun(owner, writer.id, IN_MONTH);
@@ -311,8 +315,8 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     await finishedRun(owner, writer.id, IN_MONTH, "failed");
     await finishedRun(partner, writer.id, IN_MONTH);
 
-    const withBoard = handlerWith(["board"]);
-    const seen = await summary(withBoard, owner);
+    const handler = handlerWith([]);
+    const seen = await summary(handler, owner);
     expect(seen.status).toBe(200);
     expect(seen.json.month).toBe(MONTH);
     expect(seen.json.deliveries.totals).toEqual([
@@ -348,7 +352,7 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     expect(seen.json.page).toMatchObject({ title: "Marketing", botId: designer.id });
 
     // The partner shares the Space's files and tickets, but not the owner's pages or runs.
-    const theirs = await summary(withBoard, partner);
+    const theirs = await summary(handler, partner);
     expect(theirs.json.deliveries.totals).toEqual([
       { kind: "page", count: 1, previous: 0 },
       { kind: "file", count: 2, previous: 1 },
@@ -358,23 +362,13 @@ describePostgres("marketing summary (PostgreSQL)", () => {
     expect(theirs.json.page).toBeNull();
 
     // Another Space's person sees only their own.
-    const elsewhere = await summary(withBoard, outsider);
+    const elsewhere = await summary(handler, outsider);
     expect(elsewhere.json.deliveries.totals).toEqual([
       { kind: "page", count: 1, previous: 0 },
       { kind: "file", count: 1, previous: 0 },
-      { kind: "ticket", count: 0, previous: 0 },
       { kind: "run", count: 0, previous: 0 },
     ]);
     expect(elsewhere.json.deliveries.bots.map((bot) => bot.botId)).toEqual([stranger.id]);
-
-    // Without the board, tickets are left out entirely.
-    const noBoard = await summary(handlerWith([]), owner);
-    expect(noBoard.json.deliveries.totals.map((total) => total.kind)).toEqual([
-      "page",
-      "file",
-      "run",
-    ]);
-    expect(noBoard.json.deliveries.recent.some((item) => item.kind === "ticket")).toBe(false);
   });
 
   it("reads an empty or future month as what it holds, and the current month by default", async () => {

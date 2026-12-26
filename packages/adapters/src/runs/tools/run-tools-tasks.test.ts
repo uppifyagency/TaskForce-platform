@@ -182,6 +182,15 @@ describe("routine tools in a group run", () => {
     expect(catalog.routinesNote).toBe(note);
   });
 
+  it("reads one of the bot's routines by id, and not another bot's", async () => {
+    const { ctx, call } = groupRun();
+    const read = (routineId: string) =>
+      taskTools.schedule_list!(ctx, call("schedule_list", { routineId, offset: null }));
+    const one = (await read("routine-web")) as { routines: { routineId: string }[] };
+    expect(one.routines.map((row) => row.routineId)).toEqual(["routine-web"]);
+    await expect(read("routine-peer")).resolves.toEqual({ error: "Schedule not found." });
+  });
+
   it("refuses to change a listed routine from another chat, saying where it is", async () => {
     const { ctx, call, deleteMany } = groupRun();
     const error = {
@@ -235,6 +244,11 @@ function skillRun(options: {
   const writeFile = vi.fn(async (_computer: unknown, file: PortableFile) => {
     disk.set(file.path, new TextDecoder().decode(file.content));
   });
+  const readFile = vi.fn(async (_computer: unknown, path: string) => {
+    const text = disk.get(path);
+    if (text === undefined) throw new Error("no such file");
+    return new TextEncoder().encode(text);
+  });
   const getComputer = vi.fn(async () => ({
     id: "c",
     botId: "b",
@@ -253,13 +267,14 @@ function skillRun(options: {
           ),
         },
       },
-      sandbox: { writeFile },
+      sandbox: { writeFile, readFile },
     },
     run: { id: "run-1", spaceId: "s", userId: "u", threadId: "t" },
     bot: { id: "b", name: "Bot" },
     thread: { id: "t", groupId: null },
     tools: { offered: [], builtins: options.shell === false ? [] : [{ name: "shell" }] },
     computer: {
+      available: true,
       kind: options.kind,
       stored: { kind: options.kind },
       mode: "personal",
@@ -280,34 +295,19 @@ function skillRun(options: {
 describe("skill_read on a bot's computer", () => {
   const files = { "scripts/hello.sh": "#!/bin/sh\necho hello", "README.md": "Read me" };
 
-  it("writes the skill's files to its folder and answers the folder, the same on every read", async () => {
-    const { read, writeFile } = skillRun({ kind: "fake", files });
+  it("copies the skill to its folder, answers the folder, and copies it once", async () => {
+    const { read, writeFile, disk } = skillRun({ kind: "fake", files });
     const first = await read({ name: "Hello world" });
     expect(first).toMatchObject({
-      folderOnComputer: expect.stringMatching(/^skills\/hello-world-[0-9a-f]{8}$/),
+      folder: expect.stringMatching(/^\.\/\.skills\/hello-world-[0-9a-f]{8}$/),
       files: ["README.md", "scripts/hello.sh"],
     });
-    const { folderOnComputer } = first as { folderOnComputer: string };
-    const written = writeFile.mock.calls.map((args) => (args as unknown[])[1]);
-    expect(written).toEqual(
-      expect.arrayContaining([
-        {
-          path: `${folderOnComputer}/scripts/hello.sh`,
-          content: expect.any(Uint8Array),
-          executable: true,
-        },
-        {
-          path: `${folderOnComputer}/README.md`,
-          content: expect.any(Uint8Array),
-          executable: false,
-        },
-      ]),
-    );
+    const { folder } = first as { folder: string };
+    expect(disk.get(`${folder.slice(2)}/scripts/hello.sh`)).toBe(files["scripts/hello.sh"]);
+    expect(disk.get(`${folder.slice(2)}/README.md`)).toBe(files["README.md"]);
+    const written = writeFile.mock.calls.length;
     expect(await read({ name: "Hello world" })).toEqual(first);
-    expect(writeFile.mock.calls.map((args) => (args as unknown[])[1])).toEqual([
-      ...written,
-      ...written,
-    ]);
+    expect(writeFile).toHaveBeenCalledTimes(written);
   });
 
   it("keeps each skill's script when two names reduce to the same folder name", async () => {
@@ -320,18 +320,18 @@ describe("skill_read on a bot's computer", () => {
         skillRow("skill-b", "Checker!", check("b")),
       ],
     });
-    const first = (await read({ name: "checker" })) as { folderOnComputer: string };
-    const second = (await read({ name: "Checker!" })) as { folderOnComputer: string };
-    expect(first.folderOnComputer).not.toEqual(second.folderOnComputer);
-    expect(disk.get(`${first.folderOnComputer}/scripts/check.sh`)).toBe("#!/bin/sh\necho a");
-    expect(disk.get(`${second.folderOnComputer}/scripts/check.sh`)).toBe("#!/bin/sh\necho b");
+    const first = (await read({ name: "checker" })) as { folder: string };
+    const second = (await read({ name: "Checker!" })) as { folder: string };
+    expect(first.folder).not.toEqual(second.folder);
+    expect(disk.get(`${first.folder.slice(2)}/scripts/check.sh`)).toBe("#!/bin/sh\necho a");
+    expect(disk.get(`${second.folder.slice(2)}/scripts/check.sh`)).toBe("#!/bin/sh\necho b");
   });
 
   it("writes nothing when one path leaves the skill folder", async () => {
     for (const bad of ["../escape.sh", "scripts/../../escape.sh", "/etc/passwd", "C:/x", "a\\b"]) {
       const { read, writeFile } = skillRun({ kind: "fake", files: { ...files, [bad]: "x" } });
       const answer = await read({ name: "Hello world" });
-      expect(answer).not.toHaveProperty("folderOnComputer");
+      expect(answer).not.toHaveProperty("folder");
       expect(answer).toMatchObject({ content: expect.stringContaining("hello.sh") });
       expect(writeFile).not.toHaveBeenCalled();
     }
@@ -345,7 +345,7 @@ describe("skill_read on a bot's computer", () => {
     const { read, writeFile } = skillRun({ ...options, files });
     const answer = await read({ name: "Hello world" });
     expect(answer).toMatchObject({ files: ["README.md", "scripts/hello.sh"] });
-    expect(answer).not.toHaveProperty("folderOnComputer");
+    expect(answer).not.toHaveProperty("folder");
     expect(writeFile).not.toHaveBeenCalled();
   });
 
@@ -369,9 +369,9 @@ describe("skill_read on a bot's computer", () => {
   it("places a skill whose only runnable file is under scripts/", async () => {
     const { read, writeFile } = skillRun({ kind: "fake", files: { "scripts/run.py": "print(1)" } });
     expect(await read({ name: "Hello world" })).toMatchObject({
-      folderOnComputer: expect.stringMatching(/^skills\/hello-world-[0-9a-f]{8}$/),
+      folder: expect.stringMatching(/^\.\/\.skills\/hello-world-[0-9a-f]{8}$/),
     });
-    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(writeFile).toHaveBeenCalled();
   });
 
   it("reads one file as text without writing", async () => {

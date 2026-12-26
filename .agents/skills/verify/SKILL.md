@@ -77,11 +77,11 @@ export default async ({ page, expect, shot }) => {
 };
 ```
 
-Selectors. Prefer roles and accessible names (read them from any `.aria.txt`), then `data-testid` handles the e2e suite already uses (`user-menu-trigger`, `create-menu-trigger`, `bot-settings-trigger`, `user-settings`, `settings-nav-<section>`, `board-columns`, `create-bot-dialog`), then `data-rakazo-surface` (`auth`, `onboarding`, `not-found`) and `data-rakazo-app-state`. `apps/web/e2e/*.spec.ts` and `apps/web/e2e/helpers.ts` hold tested recipes for most features; read the spec for your area before writing a journey.
+Selectors. Prefer roles and accessible names (read them from any `.aria.txt`), then `data-testid` handles the e2e suite already uses (`user-menu-trigger`, `create-menu-trigger`, `bot-settings-trigger`, `user-settings`, `settings-nav-<section>`, `create-bot-dialog`), then `data-rakazo-surface` (`auth`, `onboarding`, `not-found`) and `data-rakazo-app-state`. `apps/web/e2e/*.spec.ts` and `apps/web/e2e/helpers.ts` hold tested recipes for most features; read the spec for your area before writing a journey.
 
 Base UI selects (Provider, Language, model pickers) are not native selects. Open with `getByRole("combobox", { name })`, then `page.getByRole("option", { name, exact: true }).click()`. Playwright's click works; the chrome-devtools MCP accessibility click often reports these options as not interactive. The Timezone field is a native select, so use `selectOption`.
 
-Routes: `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/onboarding/model`, `/app` (redirects to the last bot), `/app/:botId`, `/app/g/:groupId`, `/app/board`, `/app/artifacts`, `/app/artifacts/:id`, `/p/:slugToken` (shared page), `/admin/access`, `/admin/plugins`. Overlays live in the URL: `?settings=<section>` with `general`, `organization`, `space`, `models`, `memory`, `voice`, `confirmations` (shown as Approvals), `vault`, `messaging`, `wallet`, `usage`, `computer`, `billing`, `updates` (sections the deployment lacks are hidden), plus `?integrations`, `?skills`, `?templates`, `?mcp`.
+Routes: `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/onboarding/model`, `/app` (redirects to the last bot), `/app/:botId`, `/app/g/:groupId`, `/app/collections` (`/app/board` redirects there), `/app/artifacts`, `/app/artifacts/:id`, `/p/:slugToken` (shared page), `/admin/access`, `/admin/plugins`. Overlays live in the URL: `?settings=<section>` with `general`, `organization`, `space`, `models`, `memory`, `voice`, `confirmations` (shown as Approvals), `vault`, `messaging`, `wallet`, `usage`, `computer`, `billing`, `updates` (sections the deployment lacks are hidden), plus `?integrations`, `?skills`, `?templates`, `?mcp`.
 
 ## Evidence
 
