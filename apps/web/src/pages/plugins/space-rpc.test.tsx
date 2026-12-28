@@ -269,3 +269,44 @@ it("resolves connector sharing organization via me.spaceId when bound to the def
     await view.cleanup();
   }
 });
+
+it("opens the sign-in window at the click and offers a link when the browser blocks it", async () => {
+  responses["connections/catalog"] = [
+    {
+      connectorId: "conn-1",
+      slug: "calendar",
+      name: "Calendar",
+      description: "Events",
+      logo: null,
+      categories: [],
+      authSchemes: [],
+    },
+  ];
+  responses["connections/begin"] = {
+    connectionId: "conn-id",
+    authorizationUrl: "https://id.example.test/a",
+  };
+  responses["connections/complete"] = { status: "pending" };
+  vi.spyOn(window, "open").mockReturnValue(null);
+  const view = await mount(<PluginsOverlay onClose={() => {}} />);
+  try {
+    await vi.waitFor(() => button("Add Calendar"));
+    await act(async () => button("Add Calendar").click());
+    expect(window.open).toHaveBeenNthCalledWith(
+      1,
+      "about:blank",
+      "rakazo-plugin-connect",
+      "popup,width=560,height=720",
+    );
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('a[href="https://id.example.test/a"]')?.textContent).toBe(
+        "Open sign-in page",
+      ),
+    );
+  } finally {
+    await view.cleanup();
+    responses["connections/begin"] = { connectionId: "conn-id", authorizationUrl: null };
+    responses["connections/complete"] = { status: "connected" };
+    vi.restoreAllMocks();
+  }
+});

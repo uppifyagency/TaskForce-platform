@@ -19,7 +19,6 @@ import {
 import {
   BotAvatar,
   Button,
-  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -34,7 +33,7 @@ import { UserRound, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
-import { AppLogo } from "../../../components/integrations/AppLogo";
+import { SignInPageLink } from "../../../components/integrations/SignInPageLink";
 import { OptionRow } from "../../../components/messages/OptionRow";
 import { useCopyText } from "../../../lib/copy-text";
 import { connectMcpEndpoint, connectMcpOauth } from "../../../lib/integrations/mcp-connect";
@@ -42,12 +41,14 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { chartViewport } from "../../../lib/pages/chart-viewport";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { importChunk } from "../../../lib/platform/preload-recovery";
+import { openSignInWindow } from "../../../lib/platform/sign-in-window";
 import { queryClient, useSave, useSpaceQueries } from "../../../lib/query/query";
 import { useBoundSpaceId, useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../../lib/query/user-error";
 import { errorDetails, errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
+import { ConnectionCard } from "./connection-card";
 import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
 
 const LazyMcpOAuthClientSetup = lazy(() =>
@@ -171,54 +172,6 @@ function OnboardingFocusOptionLabel({
   }
 }
 
-function ConnectionCard({
-  name,
-  title,
-  subtitle,
-  logo,
-  site,
-  action,
-  children,
-  testId,
-  className,
-}: {
-  name: string;
-  title: string;
-  subtitle: React.ReactNode;
-  logo?: string | null;
-  site?: string | null;
-  action: React.ReactNode;
-  children: React.ReactNode;
-  testId?: string;
-  className?: string;
-}) {
-  const { t } = useLingui();
-  return (
-    <BuiCard
-      role="group"
-      data-testid={testId}
-      aria-label={t`${name} connection`}
-      className={cn("w-[440px] min-w-0 max-w-full px-4 py-3.5", className)}
-    >
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
-        <div className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-3.5">
-          <AppLogo name={name} logo={logo} site={site} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-body-lg font-medium text-foreground">{title}</span>
-            {subtitle ? (
-              <span className="block text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
-                {subtitle}
-              </span>
-            ) : null}
-          </span>
-        </div>
-        {action ? <div className="ms-auto shrink-0">{action}</div> : null}
-      </div>
-      {children}
-    </BuiCard>
-  );
-}
-
 /**
  * In a chat it tells the thread when the app connects; elsewhere `onConnected` is all it does.
  * `onConnectingChange` says when a connect starts and ends, so a list can keep the card meanwhile.
@@ -287,6 +240,7 @@ export function AppConnectCard({
   } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
+  const [signInUrl, setSignInUrl] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
   const readOnReturn = useRef<(() => void) | null>(null);
   const rpc = useSpaceRpc();
@@ -320,6 +274,7 @@ export function AppConnectCard({
     setBusy(true);
     onConnectingChange?.(true);
     setError(null);
+    setSignInUrl(null);
     try {
       if (preset) {
         if (hasDeviceFlow) {
@@ -384,13 +339,16 @@ export function AppConnectCard({
         return;
       }
       const request = appConnectRequest(block);
-      const started =
-        request.procedure === "connections/reconnectOrganization"
-          ? await rpc.connections.reconnectOrganization(request.input)
-          : await rpc.connections.begin(request.input);
-      if (started.authorizationUrl) {
-        window.open(started.authorizationUrl, "rakazo-app-connect", "popup,width=560,height=720");
-      }
+      const signIn = openSignInWindow("rakazo-app-connect");
+      const started = await (request.procedure === "connections/reconnectOrganization"
+        ? rpc.connections.reconnectOrganization(request.input)
+        : rpc.connections.begin(request.input)
+      ).catch((error: unknown) => {
+        signIn.close();
+        throw error;
+      });
+      if (!started.authorizationUrl || controller.signal.aborted) signIn.close();
+      else if (!signIn.show(started.authorizationUrl)) setSignInUrl(started.authorizationUrl);
       const result = await waitForSignIn(
         started.connectionId,
         (input) => rpc.connections.complete(input, { signal: controller.signal }),
@@ -522,6 +480,7 @@ export function AppConnectCard({
           ) : null}
         </div>
       ) : null}
+      {status !== "connected" && signInUrl ? <SignInPageLink url={signInUrl} /> : null}
       {status !== "connected" && devicePrompt ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
           <code className="font-mono text-body-lg font-medium tracking-wider text-foreground">

@@ -43,6 +43,7 @@ import type {
   PluginSelection,
 } from "../../components/integrations/plugin-marketplace";
 import { PluginDetail, pluginSelection } from "../../components/integrations/plugin-marketplace";
+import { SignInPageLink } from "../../components/integrations/SignInPageLink";
 import { reachesOtherSpaces, useOwnSpaces } from "../../components/integrations/space-availability";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -137,6 +138,7 @@ export function PluginsOverlay({
     setCatalogError,
     itemConnected,
     connect,
+    signInUrl,
   } = state;
   const browse = useCatalogBrowse({
     catalog,
@@ -603,6 +605,7 @@ export function PluginsOverlay({
               ) : null}
             </div>
           ) : null}
+          {signInUrl ? <SignInPageLink url={signInUrl} className="mb-4" /> : null}
 
           {plugin ? (
             <PluginDetail

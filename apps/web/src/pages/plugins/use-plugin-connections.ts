@@ -20,6 +20,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { optionalCatalogFeedProbe } from "../../lib/integrations/optional-catalog-feed";
+import { openSignInWindow } from "../../lib/platform/sign-in-window";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -63,6 +64,7 @@ export function usePluginConnections({
   const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
   const [sourcePending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [signInUrl, setSignInUrl] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
   const queries = useSpaceQueries();
   const spaceRpc = useSpaceRpc();
@@ -183,14 +185,20 @@ export function usePluginConnections({
       { item, target }: { item: ConnectionCatalogItem; target: CatalogConnectionTarget },
       client,
     ) => {
+      // Still inside the click: a save already running never gets here.
+      const signIn = openSignInWindow("rakazo-plugin-connect");
       connectionAttempt.current?.abort();
       const controller = new AbortController();
       connectionAttempt.current = controller;
+      let shown = false;
       try {
         const result = await connectCatalogItem(item, connections, {
           begin: catalogConnectionBegin(item, target, client.connections),
           complete: (input) => client.connections.complete(input),
-          openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
+          openUrl: (url) => {
+            shown = true;
+            if (!signIn.show(url)) setSignInUrl(url);
+          },
           signal: controller.signal,
         });
         if (result.status === "connected" && activeBotId)
@@ -207,11 +215,13 @@ export function usePluginConnections({
           );
         return result;
       } finally {
+        if (!shown) signIn.close();
         if (connectionAttempt.current === controller) connectionAttempt.current = null;
       }
     },
     stale,
     onSaved: (result, { item, target }) => {
+      if (result.status === "connected") setSignInUrl(null);
       if (result.status === "pending")
         setNotice(
           target === "me"
@@ -277,6 +287,7 @@ export function usePluginConnections({
   }
   function connect(item: ConnectionCatalogItem, target: CatalogConnectionTarget = "me") {
     setCatalogError(null);
+    setSignInUrl(null);
     connectSave.run({ item, target });
   }
   function revokeAccount(row: Connection) {
@@ -328,6 +339,7 @@ export function usePluginConnections({
     labelDrafts,
     setLabelDrafts,
     pending,
+    signInUrl,
     setPending,
     catalogError,
     setCatalogError,
