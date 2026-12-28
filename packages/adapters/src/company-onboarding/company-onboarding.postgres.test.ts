@@ -436,7 +436,7 @@ describePostgres("company onboarding (PostgreSQL)", () => {
       }),
       runs: await prisma.run.findMany({
         where: { spaceId: actor.spaceId, trigger: "created" },
-        select: { botId: true, task: { select: { prompt: true } } },
+        select: { botId: true, prompt: true },
       }),
     }));
 
@@ -475,7 +475,7 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     );
     expect(runs).toHaveLength(1);
     expect(runs[0]!.botId).toBe(confirmed.chiefBotId);
-    expect(runs[0]!.task.prompt).toContain("first goal");
+    expect(runs[0]!.prompt).toContain("first goal");
 
     const cards = await runAsSystem("read the cards", () =>
       prisma.message.findMany({
@@ -727,13 +727,10 @@ describePostgres("company onboarding (PostgreSQL)", () => {
     );
     await runAsSystem("test fixture", async () => {
       const target = { spaceId: other.spaceId, botId: chief.id, threadId: chief.threadId! };
-      const task = await prisma.task.create({
-        data: { ...target, userId: other.userId, prompt: "Hello", status: "completed" },
-      });
       await prisma.run.create({
         data: {
           ...target,
-          taskId: task.id,
+          prompt: "Hello",
           userId: other.userId,
           status: "completed",
           trigger: "created",

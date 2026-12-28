@@ -1,6 +1,7 @@
-import { LifecycleEmailKind } from "@rakazo/contracts";
+import type { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
+import { lifecycleEmailPayload } from "./jobs/lifecycle-email.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
@@ -91,6 +92,8 @@ export interface BackgroundJobPayloads {
      * ahead makes it due now.
      */
     follower?: boolean;
+    /** Its transport cannot prove the sender (`MessagingInboundMessage.senderUnverified`). */
+    senderUnverified?: true;
   };
   /** Backup for recording and sending what an ended run said where its turn came from. */
   "messaging.reply": { runId: string };
@@ -271,18 +274,6 @@ export type BackgroundJobHandlers = Omit<JobHandlers, "billing.sync-seats"> &
  */
 export const MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS = 20;
 
-const lifecycleEmailPayload = z.object({
-  kind: LifecycleEmailKind,
-  organizationId: z.string().min(1),
-  userId: z.string().min(1),
-  message: z.object({
-    subject: z.string().min(1),
-    text: z.string().min(1),
-    html: z.string().optional(),
-    headers: z.record(z.string(), z.string()).optional(),
-  }),
-});
-
 const memorySubmission = z.object({
   runId: z.string().min(1),
   messageIds: z.array(z.string().min(1)).optional(),
@@ -382,6 +373,7 @@ const payloadSchemas = {
       )
       .max(MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS),
     follower: z.boolean().optional(),
+    senderUnverified: z.literal(true).optional(),
   }),
   "messaging.reply": z.object({ runId: z.string().min(1) }),
   "messaging.deliver": z.object({ runId: z.string().min(1).optional() }),
