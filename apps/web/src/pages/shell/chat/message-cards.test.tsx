@@ -11,7 +11,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => ({
   list: vi.fn(async () => [] as Array<{ id: string; status: string; manageable: boolean }>),
   reconnect: vi.fn(async () => ({ connectionId: "shared-connection", authorizationUrl: null })),
-  begin: vi.fn(async () => ({ connectionId: "connection", authorizationUrl: null })),
+  begin: vi.fn(async () => ({
+    connectionId: "connection",
+    authorizationUrl: null as string | null,
+  })),
   complete: vi.fn(async () => ({ status: "connected" })),
   mark: vi.fn(async () => ({ ok: true })),
   oauthBegin: vi.fn(
@@ -303,6 +306,88 @@ it("authorizes a card in a normal chat and marks its thread connected", async ()
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+async function renderGmailCard(host: HTMLElement) {
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <AppConnectCard
+        botId="bot"
+        threadId="normal-chat"
+        block={{
+          kind: "app_connect",
+          connectorId: "fake",
+          provider: "gmail",
+          name: "Gmail",
+          description: "",
+          logo: null,
+          status: "pending",
+        }}
+      />,
+    ),
+  );
+  return root;
+}
+
+it("opens the sign-in window during the click and sends it to the page once the server answers", async () => {
+  const started = deferred<{ connectionId: string; authorizationUrl: string | null }>();
+  calls.begin.mockImplementationOnce(() => started.promise);
+  const popup = { closed: false, opener: {}, location: { href: "about:blank" }, close: vi.fn() };
+  vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  const host = document.createElement("div");
+  const root = await renderGmailCard(host);
+  try {
+    act(() => host.querySelector("button")?.click());
+    expect(window.open).toHaveBeenCalledWith(
+      "about:blank",
+      "rakazo-app-connect",
+      "popup,width=560,height=720",
+    );
+    await act(async () =>
+      started.resolve({
+        connectionId: "connection",
+        authorizationUrl: "https://id.example.test/a",
+      }),
+    );
+    expect(popup.location.href).toBe("https://id.example.test/a");
+    expect(popup.opener).toBeNull();
+    expect(window.open).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("offers the sign-in page as a link when the browser blocks the window", async () => {
+  calls.begin.mockResolvedValueOnce({
+    connectionId: "connection",
+    authorizationUrl: "https://id.example.test/a",
+  });
+  calls.complete.mockResolvedValueOnce({ status: "pending" });
+  vi.spyOn(window, "open").mockReturnValue(null);
+  const host = document.createElement("div");
+  const root = await renderGmailCard(host);
+  try {
+    await act(async () => host.querySelector("button")?.click());
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("https://id.example.test/a");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("closes the blank sign-in window and says why when the server refuses", async () => {
+  calls.begin.mockRejectedValueOnce(new Error("Connections are off"));
+  const popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() };
+  vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  const host = document.createElement("div");
+  const root = await renderGmailCard(host);
+  try {
+    await act(async () => host.querySelector("button")?.click());
+    expect(popup.close).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("Connections are off");
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 
