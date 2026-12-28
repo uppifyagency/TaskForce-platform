@@ -11,7 +11,7 @@ import {
   sandboxKindCapabilities,
   selectConfiguredModel,
 } from "@rakazo/adapters";
-import type { Actor, Me } from "@rakazo/contracts";
+import type { Actor, Me, SettingsScope } from "@rakazo/contracts";
 import {
   AccountChatPreferencesSchema,
   attachmentMaxBytes,
@@ -447,4 +447,13 @@ export async function canStartFirstTurn(deps: RouterDeps, actor: Actor): Promise
   // queued response.
   if (deps.env.agentRuntime === "scripted") return false;
   return !(await modelSetup(deps, actor)).needsModel;
+}
+
+export function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    vault,
+    ...(everySpace ? { everySpace } : {}),
+  };
 }

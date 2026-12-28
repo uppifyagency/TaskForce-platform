@@ -198,9 +198,8 @@ describePostgres("marketing summary (PostgreSQL)", () => {
   ) {
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });
     const ids = { userId: actor.userId, spaceId: actor.spaceId, botId, threadId: thread.id };
-    const task = await system.task.create({ data: { ...ids, prompt: "fixture", status } });
     await system.run.create({
-      data: { ...ids, taskId: task.id, trigger, status, completedAt },
+      data: { ...ids, prompt: "fixture", trigger, status, completedAt },
     });
   }
 

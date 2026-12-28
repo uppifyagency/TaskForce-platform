@@ -1,4 +1,5 @@
 import type { SpaceBot } from "@rakazo/contracts";
+import { field, modelGraph } from "@rakazo/core/node/test-model";
 import { describe, expect, it } from "vitest";
 import type { MobileBot, MobileSpace } from "../api/mobile-types";
 import { accountKey } from "../preferences/all-accounts";
@@ -212,25 +213,74 @@ describe("inbox-cache", () => {
     expect(workBootstrap?.spaces.find((s) => s.id === "space-work")?.bots).toEqual([workBot]);
   });
 
-  it("patches confirmed pin changes across active and parked snapshots without reviving forgotten accounts", () => {
+  it("patches confirmed chat updates and removals across active and parked snapshots without reviving forgotten accounts", () => {
     const store = createInboxCacheStore();
     const key = accountKey({ apiBase: SERVER_A, userId: "user-1" });
-    const bot = makeBot("b1", "Helper", { pinned: false });
+    const bot = makeBot("b1", "Helper", { pinned: false, unread: true });
+    const bot2 = makeBot("b2", "Keeper", { pinned: false });
     store.commitLive(key, store.epoch(key), {
-      active: makeActive(SERVER_A, "user-1", "space-1", [bot]),
+      active: makeActive(SERVER_A, "user-1", "space-1", [bot, bot2]),
     });
 
-    expect(store.updateChatPin({ apiBase: SERVER_A, userId: "user-1" }, "bot", "b1", true)).toBe(
-      true,
-    );
-    expect(store.get(key).parked?.bots[0]?.pinned).toBe(true);
-    expect(store.get(key).active?.bots[0]?.pinned).toBe(true);
-    expect(store.get(key).active?.spaces[0]?.bots[0]?.pinned).toBe(true);
+    expect(
+      store.patchAccountChat(
+        { apiBase: SERVER_A, userId: "user-1" },
+        { type: "update", kind: "bot", chatId: "b1", update: { pinned: true, unread: false } },
+      ),
+    ).toBe(true);
+    expect(store.get(key).parked?.bots[0]).toMatchObject({ pinned: true, unread: false });
+    expect(store.get(key).active?.bots[0]).toMatchObject({ pinned: true, unread: false });
+    expect(store.get(key).active?.spaces[0]?.bots[0]).toMatchObject({
+      pinned: true,
+      unread: false,
+    });
+
+    expect(
+      store.patchAccountChat(
+        { apiBase: SERVER_A, userId: "user-1" },
+        { type: "remove", kind: "bot", chatId: "b1" },
+      ),
+    ).toBe(true);
+    expect(store.get(key).parked?.bots.map((b) => b.id)).toEqual(["b2"]);
+    expect(store.get(key).active?.bots.map((b) => b.id)).toEqual(["b2"]);
+    expect(store.get(key).active?.spaces[0]?.bots.map((b) => b.id)).toEqual(["b2"]);
 
     store.forgetAccount(SERVER_A, "user-1");
-    expect(store.updateChatPin({ apiBase: SERVER_A, userId: "user-1" }, "bot", "b1", false)).toBe(
-      false,
-    );
+    expect(
+      store.patchAccountChat(
+        { apiBase: SERVER_A, userId: "user-1" },
+        { type: "update", kind: "bot", chatId: "b2", update: { pinned: true } },
+      ),
+    ).toBe(false);
     expect(store.get(key).source).toBe("empty");
   });
+});
+
+it("matches late disk and live completions across sign-out (NoSignedOutDataInMemory, NoStaleOverwrite)", async () => {
+  const { initial, follow } = await modelGraph("inbox-cache", { Accounts: "{1}" });
+  for (const race of [
+    ["CommitLive(1)", "CommitHydrate(1)"],
+    ["SignOutAccount(1)", "CommitLive(1)", "CommitHydrate(1)"],
+    ["CommitHydrate(1)", "SignOutAccount(1)", "CommitLive(1)"],
+    ["CommitLive(1)", "SignOutAccount(1)", "CommitHydrate(1)"],
+  ]) {
+    const store = createInboxCacheStore();
+    const key = accountKey({ apiBase: SERVER_A, userId: "user-a" });
+    const diskEpoch = store.epoch(key);
+    const liveEpoch = store.syncStart(key);
+    let step = follow(initial(), "StartHydrate(1)", "StartSync(1)");
+    for (const action of race) {
+      step = follow(step, action);
+      if (action === "SignOutAccount(1)") store.forgetAccount(SERVER_A, "user-a");
+      if (action === "CommitHydrate(1)")
+        store.hydrate(key, diskEpoch, { parked: makeParked("space", [makeBot("a", "Disk")]) });
+      if (action === "CommitLive(1)")
+        store.commitLive(key, liveEpoch, { parked: makeParked("space", [makeBot("a", "Live")]) });
+      const source = field(step.state.memSource, 1);
+      expect(store.get(key).source, action).toBe(source);
+      expect(store.get(key).parked?.bots[0]?.name, action).toBe(
+        source === "empty" ? undefined : source === "live" ? "Live" : "Disk",
+      );
+    }
+  }
 });

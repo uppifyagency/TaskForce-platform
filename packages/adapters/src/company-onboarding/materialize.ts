@@ -17,7 +17,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { createGroupRepos, createRepos } from "@rakazo/db";
 import { companyProfileDocument } from "./company-team.prompt.js";
 
-/** Today's web flow gives the first bot this key, so a Space never gets two Chiefs. */
+/** One Chief per Space. The private bot a new account starts with has its own key. */
 const CHIEF_SPAWN_KEY = "onboarding:first";
 const CHIEF_NAME = "Chief";
 

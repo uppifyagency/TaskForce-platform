@@ -27,6 +27,8 @@ Duet.
 
 Learn more at [rakazo.com](https://rakazo.com).
 
+Looking for the experimental clients? See [Blood Bot](./apps/blood-bot/) (pre-alpha) or [Rakazo Exact](./apps/exact/) (alpha).
+
 ## Features
 
 - Routines

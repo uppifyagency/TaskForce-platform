@@ -123,6 +123,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "DesktopPushDevice",
   "WorkActivityStartToken",
   "EmailSend",
+  "ExternalEffect",
   "Thread",
   "ThreadRead",
   "Message",
@@ -173,7 +174,6 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Bot",
   "BotMember",
   "Run",
-  "Task",
   "TaskCallback",
   "Routine",
   "Connection",
@@ -229,6 +229,17 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "CollectionRecordKey",
   "CollectionRecordRelation",
   "CollectionRecordActivity",
+  "AgentHome",
+  "SpaceModelPreference",
+  "BrowserProfile",
+  "NotificationPreference",
+  "ActionAutoReviewPreference",
+  "AiDataDecision",
+  "SpaceMemoryConfig",
+  "BotSection",
+  "ChatGroup",
+  "BotDeletion",
+  "CloudAgent",
 ]);
 
 /**

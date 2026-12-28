@@ -10,12 +10,10 @@ export async function recordFirstTurn(
   tx: Prisma.TransactionClient,
   target: { spaceId: string; botId: string; threadId: string; userId: string; prompt: string },
 ): Promise<string | null> {
-  const { prompt, ...owner } = target;
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${owner.threadId} FOR UPDATE`;
-  if (await tx.run.findFirst({ where: { botId: owner.botId }, select: { id: true } })) return null;
-  const task = await tx.task.create({ data: { ...owner, prompt, status: "queued" } });
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+  if (await tx.run.findFirst({ where: { botId: target.botId }, select: { id: true } })) return null;
   const run = await tx.run.create({
-    data: { ...owner, taskId: task.id, status: "queued", trigger: "created" },
+    data: { ...target, status: "queued", trigger: "created" },
     select: { id: true },
   });
   return run.id;
