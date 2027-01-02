@@ -60,6 +60,7 @@ import {
   serverWindowClosed,
   showSetupWindow,
 } from "./setup/setup-window.js";
+import { withDeferredThemeSync } from "./system/appearance.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
 import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
@@ -229,6 +230,8 @@ const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
 const installApplicationMenu = applicationMenuInstaller({
   activatePointAsk: () => deepLinks?.activatePointAsk(),
+  isOpening: () => appOpener.busy(),
+  reopen: reopenAppWindow,
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
@@ -382,6 +385,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
       previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
+    if (desktop.replacedAppWindow) refreshTray?.();
     // On launch the window stays up: the web app shows its own loading, reconnecting or error
     // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
     const state = await created.loaded;
@@ -404,14 +408,14 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     }
     desktop.replacedAppWindow = null;
     // Keep the previous app window so Cancel / close can restore it.
-    if (previous !== null && !previous.isDestroyed()) {
-      desktop.mainWindow = previous;
+    const survivingWindow = previous?.isDestroyed() ? null : previous;
+    if (survivingWindow) {
+      desktop.mainWindow = survivingWindow;
+      refreshTray?.();
     }
     // Closing the window while it loads is the user leaving, not a failure to explain.
     if (closed) {
-      abandonAppAppearance(
-        previous !== null && !previous.isDestroyed() ? previous.webContents : null,
-      );
+      abandonAppAppearance(survivingWindow?.webContents ?? null);
       return false;
     }
     // On launch, stay in the app window with automatic reconnect instead of returning to setup.
@@ -454,9 +458,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       );
       return true;
     }
-    abandonAppAppearance(
-      previous !== null && !previous.isDestroyed() ? previous.webContents : null,
-    );
+    abandonAppAppearance(survivingWindow?.webContents ?? null);
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
@@ -502,7 +504,7 @@ function commitServerSession(win: BrowserWindow) {
 
 function commitPendingAppSwitch(alongside = false) {
   const win = desktop.mainWindow;
-  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
+  commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed, withDeferredThemeSync);
   if (win && !isSetupSaveInProgress()) commitServerSession(win);
   syncHostComputerAccess();
   void commitAppAppearance();
@@ -564,12 +566,11 @@ async function recoverFromCrashedSave(
 }
 function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow) => void) {
   if (isSetupSaveInProgress()) return;
-  if (desktop.currentTargetUrl === null) {
-    showSetupWindow(desktop.setupError);
-    return;
-  }
-  const joining = appOpener.busy();
-  void appOpener.open(desktop.currentTargetUrl).then((opened) => {
+  const joining = appOpener.pending();
+  const url = desktop.currentTargetUrl;
+  const opening = joining ?? (url === null ? null : appOpener.open(url));
+  if (opening === null) return showSetupWindow(desktop.setupError);
+  void opening.then((opened) => {
     if (!opened || desktop.quitting) return;
     if (!joining) commitPendingAppSwitch();
     deepLinks?.applyPending();

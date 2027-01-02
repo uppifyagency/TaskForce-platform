@@ -1,6 +1,12 @@
-import { ORPCError } from "@orpc/server";
+import { ClientError } from "@rakazo/core";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
+
+class CompanyOnboardingNotOfferedError extends ClientError {
+  constructor() {
+    super("NOT_FOUND", "Not Found");
+  }
+}
 
 /** The service while the server offers the company step; undefined while it has it off. */
 export function offeredCompanyOnboarding(deps: RouterDeps) {
@@ -12,7 +18,7 @@ export function companyOnboardingRoutes(ctx: RouterContext) {
   const company = offeredCompanyOnboarding(deps);
   // A write on a server that has it off does not exist, like the calls procedures.
   const offered = () => {
-    if (!company) throw new ORPCError("NOT_FOUND");
+    if (!company) throw new CompanyOnboardingNotOfferedError();
     return company;
   };
   return {

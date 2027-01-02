@@ -13,10 +13,12 @@ import {
   reserveCredits,
   settleCreditsTx,
 } from "../billing/model-credits.js";
+import { pendingTimedHoldsWhere } from "../billing/timed-holds.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import type { DbContext } from "../database/row-security.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
 import { storedText } from "../database/text-sanitization.js";
+import { CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 
 export interface SpeechPrice {
   model: string;
@@ -186,6 +188,14 @@ export async function admitSpeech(
 }
 
 /** How many seconds one live hold covers: the price's largest hold, the longest, and the funds. */
+/** The most one live hold covers at `price`; a shorter hold is all the credits allow. */
+export function largestLiveHoldSeconds(price: SpeechPrice, longestSeconds: number): number {
+  const rate = price.microsPerUnit;
+  return rate > 0
+    ? Math.min(longestSeconds, Math.floor(price.maxRequestMicros / rate))
+    : longestSeconds;
+}
+
 async function liveHoldSeconds(
   prisma: PrismaClient,
   billing: { organizationId: string; metered: boolean },
@@ -194,8 +204,7 @@ async function liveHoldSeconds(
   longestSeconds: number,
 ) {
   const rate = price.microsPerUnit;
-  const largest =
-    rate > 0 ? Math.min(longestSeconds, Math.floor(price.maxRequestMicros / rate)) : longestSeconds;
+  const largest = largestLiveHoldSeconds(price, longestSeconds);
   if (!billing.metered || rate <= 0) return { largest, seconds: largest };
   const fundable = await fundableCreditMicros(prisma, "speech", billing.organizationId, userId);
   // A micro less, so rounding the reservation up never asks for more than there is.
@@ -309,8 +318,7 @@ export async function recordLiveSpeechProgress(prisma: PrismaClient, id: string,
 
 /**
  * Charges `micros` of provider cost, or the holds in full when unknown, across a request's holds
- * in the order they were reserved; the last takes any overage. Speech the previous release
- * admitted against its separate allowance has no hold and is settled in `speech_costs` alone.
+ * in the order they were reserved; the last takes any overage.
  */
 async function settleSpeechHoldsTx(
   tx: Prisma.TransactionClient,
@@ -318,11 +326,11 @@ async function settleSpeechHoldsTx(
   micros: number | null,
   reconcile = false,
 ) {
+  const base = speechCallId(id);
   const entries = await tx.billingEntry.findMany({
-    where: {
-      OR: [{ id: speechCallId(id) }, { id: { startsWith: `${speechCallId(id)}:` } }],
-      ...(reconcile ? {} : { pending: true }),
-    },
+    where: reconcile
+      ? { OR: [{ id: base }, { id: { startsWith: `${base}:` } }] }
+      : pendingTimedHoldsWhere(base),
     select: { id: true, amountMicros: true, priceMultiple: true },
     orderBy: { createdAt: "asc" },
   });
@@ -351,7 +359,10 @@ export async function settleSpeech(
   const context = currentDbContext();
   if (!context) throw new Error("Speech settlement requires account context");
   await runAsSystem("Settle operator-funded speech within the authenticated scope", () =>
-    prisma.$transaction((tx) => settleSpeechTx(tx, context, id, usage, providerRequestId)),
+    prisma.$transaction(
+      (tx) => settleSpeechTx(tx, context, id, usage, providerRequestId),
+      CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+    ),
   );
 }
 
@@ -429,7 +440,10 @@ export async function reconcileSpeechHold(
     select: { state: true, operation: true, model: true, units: true, updatedAt: true },
   });
   if (row?.state !== "pending") {
-    await prisma.$transaction((tx) => settleSpeechHoldsTx(tx, id, 0));
+    await prisma.$transaction(
+      (tx) => settleSpeechHoldsTx(tx, id, 0),
+      CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
+    );
     return null;
   }
   const quietUntil = row.updatedAt.getTime() + SPEECH_STALE_MS;
@@ -438,8 +452,9 @@ export async function reconcileSpeechHold(
     row.operation === "live"
       ? { model: row.model, unit: "seconds" as const, units: row.units ?? 0 }
       : undefined;
-  await prisma.$transaction((tx) =>
-    settleSpeechTx(tx, { kind: "system", reason: "reconcile speech" }, id, usage),
+  await prisma.$transaction(
+    (tx) => settleSpeechTx(tx, { kind: "system", reason: "reconcile speech" }, id, usage),
+    CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS,
   );
   return null;
 }
@@ -486,5 +501,5 @@ export async function confirmSpeechCost(
       "confirmationSource" = ${source}, "confirmationReference" = ${reference},
       "updatedAt" = now() WHERE id = ${id}`;
     await settleSpeechHoldsTx(tx, id, Number(evidence.costMicros), true);
-  });
+  }, CREDIT_ACCOUNT_LOCK_TRANSACTION_OPTIONS);
 }

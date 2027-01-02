@@ -1,21 +1,12 @@
-import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
-import { linuxComputerBrowsers, raw } from "../../../computers/computer-provider-descriptor.js";
+import {
+  REMOTE_LINUX_COMPUTER_CAPABILITIES,
+  raw,
+} from "../../../computers/computer-provider-descriptor.js";
 
 export const e2bComputer: ComputerProviderDefinition = {
   capabilities: {
-    browsers: linuxComputerBrowsers,
-    terminal: true,
-    inPlaceUpdate: true,
-    forceRestart: false,
-    nativeShell: false,
-    runsOnUserMachine: false,
-    screen: DEFAULT_COMPUTER_SCREEN,
-    serverHomeMount: "never",
-    serverOwnsStoredTeamHome: true,
-    storedHomeIsBackup: false,
-    sandboxed: true,
-    refNamesLatestDisk: true,
+    ...REMOTE_LINUX_COMPUTER_CAPABILITIES,
     remoteDiskMount: "in-guest",
   },
   env: { e2bApiKey: { name: "E2B_API_KEY", read: raw, required: true } },

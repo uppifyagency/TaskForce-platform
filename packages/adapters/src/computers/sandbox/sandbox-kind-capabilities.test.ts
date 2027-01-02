@@ -20,7 +20,6 @@ type Row = [
   serverHomeMount: SandboxKindCapabilities["serverHomeMount"],
   serverOwnsStoredTeamHome: boolean,
   storedHomeIsBackup: boolean,
-  sandboxed: boolean,
   readStoppedFiles?: true,
   sizedUsage?: true,
   maxFileBytes?: number,
@@ -30,36 +29,34 @@ type Row = [
 // What the per-kind id lists in shared code answered before providers declared these themselves,
 // except boxd and railway: those lists had left out their terminal and stored team home.
 const EXPECTED: Record<KnownSandboxKind, Row> = {
-  none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false, false],
-  docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true, true],
-  e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  boat: [
-    true,
-    true,
+  none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false],
+  docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true],
+  e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true, true, undefined, true],
+  boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
+  railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],
+  incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  wuying: [
     false,
     false,
-    LARGE_SCREEN,
+    true,
+    false,
+    DEFAULT_SCREEN,
     "never",
-    true,
     false,
-    true,
-    true,
     true,
     undefined,
-    true,
+    undefined,
+    16 * 1024 * 1024,
   ],
-  boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true, undefined, true],
-  railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false, true],
-  incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true, false],
   desktop: [
     false,
     false,
@@ -69,12 +66,11 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
     "never",
     false,
     true,
-    false,
     undefined,
     undefined,
     8 * 1024 * 1024,
   ],
-  fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false, true],
+  fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false],
 };
 const OPTIONAL_BROWSERS: KnownSandboxKind[] = [
   "boat",
@@ -119,8 +115,10 @@ const UNAVAILABLE: string[] = ["none"];
 const STREAMED_WORKSPACE_ARCHIVE: string[] = ["boat"];
 const SYSTEMD_ON_RESUME: string[] = ["boat"];
 const DEV_SANDBOXES: string[] = ["boat", "fake"];
+// A person's own machine, a shared cloud desktop and no computer get no skill scripts.
+const NOT_SANDBOXED: string[] = ["desktop", "none", "wuying"];
 const FORCE_RESTART: string[] = ["boat", "daytona", "docker", "fake"];
-const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false, false];
+const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
   terminal,
@@ -131,7 +129,6 @@ function capabilities([
   serverHomeMount,
   serverOwnsStoredTeamHome,
   storedHomeIsBackup,
-  sandboxed,
   readStoppedFiles,
   sizedUsage,
   maxFileBytes,
@@ -146,7 +143,7 @@ function capabilities([
     serverHomeMount,
     serverOwnsStoredTeamHome,
     storedHomeIsBackup,
-    sandboxed,
+    sandboxed: false,
     forceRestart: false,
     ...(readStoppedFiles ? { readStoppedFiles } : {}),
     ...(sizedUsage ? { sizedUsage } : {}),
@@ -163,6 +160,7 @@ describe("sandbox kind capabilities", () => {
   it.each(knownSandboxKinds)("%s declares the pinned values", (kind) => {
     expect(sandboxKindCapabilities(kind)).toEqual({
       ...capabilities(EXPECTED[kind]),
+      sandboxed: !NOT_SANDBOXED.includes(kind),
       forceRestart: FORCE_RESTART.includes(kind),
       ...(OPTIONAL_BROWSERS.includes(kind)
         ? { browsers: [{ id: "camouwolf", name: "Camouwolf", experimental: true }] }

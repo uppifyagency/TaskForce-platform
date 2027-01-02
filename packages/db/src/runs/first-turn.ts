@@ -1,4 +1,5 @@
 import type { Prisma } from "../database/client.js";
+import { lockRows } from "../database/row-locks.js";
 
 /**
  * Records a new bot's opening turn: the hidden prompt of a `created` run. A bot gets one, so
@@ -10,7 +11,7 @@ export async function recordFirstTurn(
   tx: Prisma.TransactionClient,
   target: { spaceId: string; botId: string; threadId: string; userId: string; prompt: string },
 ): Promise<string | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+  await lockRows(tx, { threads: target.threadId });
   if (await tx.run.findFirst({ where: { botId: target.botId }, select: { id: true } })) return null;
   const run = await tx.run.create({
     data: { ...target, status: "queued", trigger: "created" },
