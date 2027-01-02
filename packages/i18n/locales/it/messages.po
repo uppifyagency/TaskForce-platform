@@ -21062,7 +21062,7 @@ msgstr "{tokens} token"
 #: apps/mobile/app/(settings)/appearance/custom-theme.tsx
 #: apps/web/src/pages/settings/appearance/CustomThemePopover.tsx
 msgid "Accent"
-msgstr "Colore principale"
+msgstr "Colore d'accento"
 
 #: packages/i18n/src/account/signup-survey.ts
 msgid "AI (ChatGPT, Claude, etc.)"
@@ -21335,7 +21335,7 @@ msgstr "evento"
 
 #: packages/i18n/src/workspace-apps.ts
 msgid "Follow-up"
-msgstr "Seguito"
+msgstr "Da seguire"
 
 #: packages/i18n/src/account/ui-theme.ts
 msgid "Forest"
