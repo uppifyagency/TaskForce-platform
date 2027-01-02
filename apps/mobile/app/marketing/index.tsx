@@ -7,11 +7,11 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-nat
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MarketingDashboard } from "../../components/marketing/marketing-dashboard";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { ErrorText } from "../../components/ui/error-text";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { formatActivityRelativeTime } from "../../lib/inbox/activity";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -86,9 +86,7 @@ export default function MarketingScreen() {
           </View>
         )}
         {query.isRefetchError ? (
-          <Text accessibilityRole="alert" style={local.error}>
-            {errorText(query.error, t`Try again.`)}
-          </Text>
+          <ErrorText>{errorText(query.error, t`Try again.`)}</ErrorText>
         ) : null}
         <MarketingDashboard month={month} locale={locale} />
         {summary &&
@@ -168,7 +166,6 @@ function createStyles() {
       paddingHorizontal: 32,
       backgroundColor: native.groupedPage,
     },
-    error: { color: mobileTokens().destructive, fontSize: 15 },
     counts: { flexDirection: "row", gap: 8 },
     count: { color: native.secondaryLabel, fontSize: 15 },
   });

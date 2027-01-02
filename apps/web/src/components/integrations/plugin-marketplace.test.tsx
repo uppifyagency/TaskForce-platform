@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { CapabilityInstall, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { BRAND } from "@rakazo/contracts/brand";
@@ -231,6 +231,7 @@ async function render(
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("IntersectionObserver", undefined);
   vi.resetAllMocks();
   api.preview.mockResolvedValue(preview);
   api.bots.mockResolvedValue([
@@ -245,6 +246,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("plugin detail", () => {

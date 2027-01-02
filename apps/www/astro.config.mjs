@@ -8,6 +8,7 @@ import { docsCallouts } from "./src/docs-callouts.ts";
 import { LOCALE_HREFLANG, LOCALES } from "./src/i18n/locales.ts";
 import { deleraDocsConfig } from "./delera-docs/config.ts";
 import { marketing } from "./src/marketing-site.ts";
+import { placeholderHome } from "./src/placeholder-home/integration.ts";
 import { sitemapEntry } from "./src/sitemap.ts";
 import { resolveWwwPort } from "./www-port.mjs";
 
@@ -24,7 +25,7 @@ export default defineConfig({
     },
   },
   integrations: [
-    ...(marketing.integration ? [marketing.integration] : []),
+    ...(marketing.integration ? [marketing.integration] : [placeholderHome]),
     buildChecks(),
     react(),
     sitemap({

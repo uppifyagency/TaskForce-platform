@@ -28,7 +28,7 @@ export function MarketingSources({ metrics, adSources, onConnected }: MarketingS
           key={offer.capability}
           className="max-w-none"
           block={appConnectCard(offer.item)}
-          onConnected={onConnected}
+          onDone={onConnected}
           onConnectingChange={(started) =>
             setConnecting((held) => [
               ...held.filter((item) => item.capability !== offer.capability),

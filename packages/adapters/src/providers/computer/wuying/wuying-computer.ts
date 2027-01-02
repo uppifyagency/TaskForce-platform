@@ -1,6 +1,9 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 
+/** Largest file the sandbox reads or writes in one transfer. */
+export const WUYING_MAX_FILE_BYTES = 16 * 1024 * 1024;
+
 export const wuyingComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
@@ -13,6 +16,7 @@ export const wuyingComputer: ComputerProviderDefinition = {
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: true,
     sandboxed: false,
+    maxFileBytes: WUYING_MAX_FILE_BYTES,
   },
   env: {
     wuyingAccessKeyId: { name: "WUYING_ACCESS_KEY_ID", required: true },

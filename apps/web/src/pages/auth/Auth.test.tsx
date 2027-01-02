@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { BRAND } from "@rakazo/contracts/brand";
 import type { ReactNode } from "react";
 import { act } from "react";

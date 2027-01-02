@@ -4,10 +4,14 @@ import type {
   ByokInterval,
   ByokTier,
   ComputerSize,
+  DevSandboxSize,
 } from "@rakazo/contracts";
 import { BillingConfigurationSchema, ByokTierSchema } from "@rakazo/contracts";
+import { createCachedJsonParser } from "@rakazo/core";
 
-let cached: { raw: string; value: BillingConfiguration } | undefined;
+const parseBillingConfiguration = createCachedJsonParser("BILLING_CONFIGURATION", (value) =>
+  BillingConfigurationSchema.parse(value),
+);
 
 /**
  * The deployment's prices and plans, from `BILLING_CONFIGURATION`. Undefined when unset: the
@@ -17,17 +21,7 @@ let cached: { raw: string; value: BillingConfiguration } | undefined;
 export function billingConfiguration(
   env: NodeJS.ProcessEnv = process.env,
 ): BillingConfiguration | undefined {
-  const raw = env.BILLING_CONFIGURATION;
-  if (raw === undefined) return undefined;
-  if (cached?.raw === raw) return cached.value;
-  try {
-    const value = BillingConfigurationSchema.parse(JSON.parse(raw));
-    cached = { raw, value };
-    return value;
-  } catch {
-    // Configuration errors must not echo input, which could contain misplaced secrets.
-    throw new Error("Invalid BILLING_CONFIGURATION configuration");
-  }
+  return parseBillingConfiguration(env.BILLING_CONFIGURATION);
 }
 
 /**
@@ -44,6 +38,36 @@ export function requireBillingConfiguration(billingEnabled: boolean) {
 export function customerPriceUsd(kind: BillingKind, costUsd: number): number {
   const price = billingConfiguration()?.kinds[kind];
   return price && "multiple" in price ? costUsd * price.multiple : costUsd;
+}
+
+/**
+ * What an hour of computer time at `size` costs the customer, in micros, or null without a
+ * configuration. A size the provider cannot confirm is priced as the largest; a small dev sandbox
+ * as half a Standard one.
+ */
+export function computerHourPriceMicros(size: DevSandboxSize | undefined): number | null {
+  const price = billingConfiguration()?.kinds.computer;
+  if (!price || !("unitPricesUsd" in price)) return null;
+  const hour = (unit: ComputerSize) => (price.unitPricesUsd[`${unit}-hour`] ?? 0) * 1_000_000;
+  return Math.round(size === "small" ? hour("standard") / 2 : hour(size ?? "xlarge"));
+}
+
+/**
+ * What an hour of a per-minute kind costs the customer, in micros: the deployment's price per
+ * minute when it sets one, else the provider's cost per minute times the kind's multiple. Zero
+ * when the deployment pays the provider nothing, or bills nothing without a configuration.
+ */
+export function minuteKindHourMicros(
+  kind: "meeting" | "telephony",
+  providerMinuteCostUsd: number | undefined,
+): number {
+  const price = billingConfiguration()?.kinds[kind];
+  if (!price || !providerMinuteCostUsd || providerMinuteCostUsd <= 0) return 0;
+  const minuteUsd =
+    "unitPricesUsd" in price
+      ? (price.unitPricesUsd.minute ?? 0)
+      : providerMinuteCostUsd * price.multiple;
+  return Math.round(minuteUsd * 60 * 1_000_000);
 }
 
 /** The most one hold of this kind may cover, in seconds, or undefined when the deployment sets none. */
@@ -80,11 +104,6 @@ export function byokTierComputerSize(tier: ByokTier): ComputerSize {
 /** The trial's terms, or null where no plans are sold. */
 export function trialTerms() {
   return billingConfiguration()?.plans.trial ?? null;
-}
-
-/** The allowances kept apart from the wallet, or null where nothing is metered. */
-export function allowanceTerms() {
-  return billingConfiguration()?.allowances ?? null;
 }
 
 /** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
